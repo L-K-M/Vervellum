@@ -79,9 +79,9 @@ Flatpak and tests that bundle. The macOS job downloads both Linux artifacts
 before publishing all four files together.
 
 Run `ruby Tests/Integration/release_versions.rb` on macOS to check both version
-steps without publishing. This also runs in Mac CI. The Linux container defaults
-to `sh`, so the step that converts a prerelease hyphen to a Debian tilde explicitly
-selects Bash.
+steps without publishing. This also runs in Mac CI. Both steps use `sed` to
+replace the first prerelease hyphen with a Debian tilde because the Linux
+container uses `sh` and Bash versions differ in how they escape tildes.
 
 `scripts/release.sh` does the bump, commit, tag and (with `--push`) the push:
 

@@ -46,14 +46,12 @@ jobs:
             libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils python3
 
       - name: Version from tag
-        # Container steps default to sh, which rejects Bash replacement syntax.
-        shell: bash
         # DEB_VERSION is what build-deb.sh names the package: a pre-release's hyphen
         # becomes a tilde so it sorts below the release that follows it.
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "DEB_VERSION=${VERSION/-/\~}" >> "$GITHUB_ENV"
+          printf 'DEB_VERSION=%s\n' "$VERSION" | sed 's/-/~/' >> "$GITHUB_ENV"
 
       # The same gate the macOS job applies: with no signing downstream, the suite is
       # the only automated quality check, and these are the shared rules.
@@ -169,7 +167,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "DEB_VERSION=${VERSION/-/\~}" >> "$GITHUB_ENV"
+          printf 'DEB_VERSION=%s\n' "$VERSION" | sed 's/-/~/' >> "$GITHUB_ENV"
 
       - name: Fetch the Debian package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -14,8 +14,8 @@ VERSION="${1:-0.1.0}"
 # would outrank the 1.1.0 that follows it, and apt would refuse the stable package as
 # a downgrade. A tilde sorts below everything, which is exactly what a pre-release is:
 # 1.1.0~beta.1 < 1.1.0. The tag keeps its hyphen; only the package sees the tilde.
-# (Escaped, because bash tilde-expands an unquoted `~` in the replacement to $HOME.)
-DEB_VERSION="${VERSION/-/\~}"
+# Match both release jobs, independent of the shell's tilde expansion rules.
+DEB_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
 APP_ID="ch.lkmc.Vervellum"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE="$ROOT/build/deb/vervellum_${DEB_VERSION}"
