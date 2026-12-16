@@ -28,7 +28,9 @@ jobs:
     # else produces a package that will not install on 24.04. A container also pins the
     # whole userland, which `swift-actions/setup-swift` on a bare runner does not.
     container:
-      image: swift:6.1-noble
+      # Docker Hub can rate-limit shared runners before checkout. Try its
+      # mirror first, then the origin on reruns, always with the same digest.
+      image: ${{ github.run_attempt == 1 && 'mirror.gcr.io' || 'docker.io' }}/library/swift:6.1-noble@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e
     steps:
       # Actions are pinned to immutable commit SHAs: a mutable tag like @v4 can be
       # repointed at tampered code after the fact, a commit SHA cannot.

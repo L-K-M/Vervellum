@@ -60,7 +60,9 @@ failure the job uploads the `.xcresult` bundle instead.
 One job in the **official Swift container for the target Ubuntu release**, not
 `swift-actions/setup-swift` on a bare runner. A `.deb` links against the library
 versions present at build time, so the container is what guarantees the package
-targets 24.04. The `swift:6.1-noble` image tag is still mutable, not digest-pinned.
+targets 24.04. Linux CI and tagged releases use the same digest of
+`swift:6.1-noble`. They pull from `mirror.gcr.io` first because Docker Hub can
+rate-limit shared runners. Rerunning a job pulls that digest from Docker Hub.
 
 The job builds the executable, runs shared tests and loopback provider fixtures,
 checks native-close/reopen under Xvfb, validates the desktop entry, and packages

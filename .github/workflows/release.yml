@@ -32,7 +32,9 @@ jobs:
     # library versions present at build time, so building on anything newer produces a
     # package that will not install on 24.04.
     container:
-      image: swift:6.1-noble
+      # Docker Hub can rate-limit shared runners before checkout. Try its
+      # mirror first, then the origin on reruns, always with the same digest.
+      image: ${{ github.run_attempt == 1 && 'mirror.gcr.io' || 'docker.io' }}/library/swift:6.1-noble@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
