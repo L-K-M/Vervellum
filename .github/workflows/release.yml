@@ -140,7 +140,9 @@ jobs:
   release:
     name: Build & publish (unsigned)
     needs: [linux, flatpak]
-    runs-on: macos-26
+    # The arm64 runner pool has timed out before starting jobs. The Release
+    # build targets both architectures and package-macos.sh checks both.
+    runs-on: macos-26-intel
     timeout-minutes: 45   # don't let a wedged xcodebuild stall a release for 6h
     steps:
       # Actions are pinned to immutable commit SHAs: a mutable tag can be repointed

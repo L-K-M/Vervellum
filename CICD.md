@@ -19,7 +19,8 @@ exact bytes the in-app updater offers to every user, so it gets the same discipl
 
 ## Continuous integration (`ci.yml`)
 
-One job on `macos-26` with Xcode pinned to `26.0`:
+The CI and release workflows use `macos-26-intel` with Xcode pinned to `26.0`.
+Tests run on Intel. Both workflows build a universal app for Intel and Apple Silicon.
 
 ```bash
 xcodebuild -project Vervellum.xcodeproj -scheme Vervellum \
