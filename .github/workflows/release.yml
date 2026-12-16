@@ -32,9 +32,9 @@ jobs:
     # library versions present at build time, so building on anything newer produces a
     # package that will not install on 24.04.
     container:
-      # Docker Hub can rate-limit shared runners before checkout. Try its
-      # mirror first, then the origin on reruns, always with the same digest.
-      image: ${{ github.run_attempt == 1 && 'mirror.gcr.io' || 'docker.io' }}/library/swift:6.1-noble@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e
+      # Use the origin for one retry if the mirror misses. Subsequent retries
+      # can still use the mirror when Docker Hub rate-limits shared runners.
+      image: ${{ github.run_attempt == 2 && 'docker.io' || 'mirror.gcr.io' }}/library/swift:6.1-noble@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +42,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # A security mirror can advertise a new package before it serves
+          # the file. Keep noble-security and its keyring, with a second URI.
+          sed -i 's|http://security.ubuntu.com/ubuntu/|https://security.ubuntu.com/ubuntu/ https://azure.archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources
           apt-get update
           # python3 runs the license notice generator in build-deb.sh.
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
