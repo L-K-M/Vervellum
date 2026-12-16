@@ -5,7 +5,7 @@
 
 A hotkey-summoned research panel for macOS and Linux. It looks things up, then shows its work.
 
-**Latest release:** v<!-- version -->0.3.1<!-- /version --> · [Download](https://github.com/L-K-M/Vervellum/releases/latest)
+**Latest release:** v<!-- version -->0.4.0<!-- /version --> · [Download](https://github.com/L-K-M/Vervellum/releases/latest)
 
 ![Screenshot of Vervellum researching the claim that Julius Caesar's nose was three inches long](media-sources/screenshot.png)
 
@@ -167,7 +167,7 @@ runs the searches and answers based on current sources.
 ### Linux (Ubuntu 24.04+)
 
 ```bash
-sudo apt install ./vervellum_0.1.0_amd64.deb
+sudo apt install ./vervellum_0.4.0_amd64.deb
 vervellum --install-shortcut          # binds ⌃⌥⌘Space in GNOME
 
 # or sandboxed (any distro with Flatpak):

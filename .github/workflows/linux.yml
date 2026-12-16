@@ -28,7 +28,9 @@ jobs:
     # else produces a package that will not install on 24.04. A container also pins the
     # whole userland, which `swift-actions/setup-swift` on a bare runner does not.
     container:
-      image: swift:6.1-noble
+      # Use the origin for one retry if the mirror misses. Subsequent retries
+      # can still use the mirror when Docker Hub rate-limits shared runners.
+      image: ${{ github.run_attempt == 2 && 'docker.io' || 'mirror.gcr.io' }}/library/swift:6.1-noble@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e
     steps:
       # Actions are pinned to immutable commit SHAs: a mutable tag like @v4 can be
       # repointed at tampered code after the fact, a commit SHA cannot.
@@ -38,6 +40,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # A security mirror can advertise a new package before it serves
+          # the file. Keep noble-security and its keyring, with a second URI.
+          sed -i 's|http://security.ubuntu.com/ubuntu/|https://security.ubuntu.com/ubuntu/ https://azure.archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources
           apt-get update
           # libgtk-4-dev brings the headers pkg-config resolves for the CGtk target;
           # the rest are the packaging tools.
