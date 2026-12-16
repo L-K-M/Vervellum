@@ -9,7 +9,7 @@ import Foundation
 ///
 /// The version is read from the bundle where there is one — that is where the macOS
 /// release process stamps `MARKETING_VERSION` — and falls back to a constant the Linux
-/// build keeps in step through its own packaging script.
+/// build uses because it has no app bundle.
 enum AppIdentity {
 
     static let name = "Vervellum"
@@ -20,7 +20,7 @@ enum AppIdentity {
     static let bundleIdentifier = "ch.lkmc.Vervellum"
 
     /// The fallback version, kept in step with `MARKETING_VERSION` and the `.deb`.
-    static let fallbackVersion = "0.1.0"
+    static let fallbackVersion = "0.4.0"
 
     static let version: String = {
         let fromBundle = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String

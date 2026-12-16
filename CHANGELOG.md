@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+- The release includes a universal Mac disk image and ZIP, a Debian
+  package for Ubuntu 24.04 or later, and a Flatpak for Linux.
 
 - The macOS app's update checks now use the shared Updraft package, like the
   sibling apps. Downloads are verified (HTTPS GitHub hosts including
