@@ -39,6 +39,9 @@ jobs:
         with:
           persist-credentials: false   # nothing here runs git after checkout
 
+      - name: Check release version handling
+        run: ruby Tests/Integration/release_versions.rb
+
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
@@ -67,3 +70,17 @@ jobs:
           name: TestResults
           path: TestResults.xcresult
           if-no-files-found: ignore
+
+      - name: Build and package the universal app
+        run: |
+          set -o pipefail
+          scripts/package-macos.sh "$RUNNER_TEMP/Vervellum-macos-universal.zip" | xcbeautify
+
+      # Upload the ditto archive as-is so the app keeps its executable bits
+      # and users only have to unzip it once.
+      - name: Upload the Mac app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/Vervellum-macos-universal.zip
+          archive: false
+          if-no-files-found: error

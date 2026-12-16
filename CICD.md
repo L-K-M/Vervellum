@@ -6,9 +6,9 @@ pushes to `main`; releases are produced by pushing a version tag. Everything wor
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | PRs, pushes to `main`, manual dispatch | Build and test on macOS. |
+| `.github/workflows/ci.yml` | PRs, pushes to `main`, manual dispatch | Test and upload a universal macOS ZIP. |
 | `.github/workflows/linux.yml` | PRs, pushes to `main`, manual dispatch | Build, test and package on Ubuntu. |
-| `.github/workflows/release.yml` | Pushing a `v*` tag | Build both platforms, publish a GitHub Release with a `.dmg`, a `.zip` and a `.deb`, and verify what was published. |
+| `.github/workflows/release.yml` | Pushing a `v*` tag | Build both platforms, publish a GitHub Release with a `.dmg`, a `.zip`, a `.deb` and a Flatpak, and verify what was published. |
 | `.github/workflows/glm-review.yml` | PRs from this repository | Starts automated review. |
 | `.github/workflows/zai-code-review.yml` | Reusable workflow | Implements automated review. |
 
@@ -49,7 +49,10 @@ Notes on the shape of this job, each of which is there for a reason:
 - **Xcode is pinned**, so a runner-image bump cannot silently change the toolchain.
   Liquid Glass needs Xcode 26.
 
-On failure the `.xcresult` bundle is uploaded as an artifact.
+After tests pass, `scripts/package-macos.sh` builds the Release configuration,
+checks for Apple Silicon and Intel code, and ad-hoc signs the app. Download
+`Vervellum-macos-universal.zip` from the run's **Artifacts** section. On test
+failure the job uploads the `.xcresult` bundle instead.
 
 ## Linux (`linux.yml`)
 
@@ -71,9 +74,14 @@ in the shared core compiles fine on a Mac and fails here immediately.
 
 ## Releases (`release.yml`)
 
-Triggered by pushing a tag matching `v*`. Two jobs: the Linux package is built **first**
-and handed to the macOS job as an artifact, so a broken `.deb` fails the tag before a
-GitHub Release exists to attach anything to.
+Pushing a `v*` tag builds and installs the Debian package, then repacks it as a
+Flatpak and tests that bundle. The macOS job downloads both Linux artifacts
+before publishing all four files together.
+
+Run `ruby Tests/Integration/release_versions.rb` on macOS to check both version
+steps without publishing. This also runs in Mac CI. The Linux container defaults
+to `sh`, so the step that converts a prerelease hyphen to a Debian tilde explicitly
+selects Bash.
 
 `scripts/release.sh` does the bump, commit, tag and (with `--push`) the push:
 
@@ -103,7 +111,7 @@ The job then:
    `v1.1.0-beta.1`) is marked as a prerelease and is *not* made "latest", or the
    updater's `releases/latest` fetch would offer the beta to every stable user and
    silently defeat its own prerelease gate.
-6. **Verifies what was published.** All three assets are downloaded back from GitHub and
+6. **Verifies what was published.** All four assets are downloaded back from GitHub and
    byte-compared against what was built. A mismatched asset is deleted from the release
    before the job fails, so the updater cannot keep serving corrupt bytes while someone
    investigates.

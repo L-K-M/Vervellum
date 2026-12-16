@@ -46,6 +46,8 @@ jobs:
             libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils python3
 
       - name: Version from tag
+        # Container steps default to sh, which rejects Bash replacement syntax.
+        shell: bash
         # DEB_VERSION is what build-deb.sh names the package: a pre-release's hyphen
         # becomes a tilde so it sorts below the release that follows it.
         run: |
@@ -67,7 +69,7 @@ jobs:
       # copyright) on install.
       - name: Check the license notices
         run: |
-          dpkg-deb -x build/vervellum_${DEB_VERSION}_*.deb /tmp/deb
+          dpkg-deb -x build/vervellum_"${DEB_VERSION}"_*.deb /tmp/deb
           DOC=/tmp/deb/usr/share/doc/vervellum
           test -s "$DOC/copyright"
           test -s "$DOC/Third-Party-Notices.txt"
@@ -77,7 +79,7 @@ jobs:
 
       - name: Install the package
         run: |
-          dpkg --install --force-depends build/vervellum_${DEB_VERSION}_*.deb
+          dpkg --install --force-depends build/vervellum_"${DEB_VERSION}"_*.deb
           /usr/bin/vervellum --version
 
       - name: Upload the package
@@ -201,31 +203,16 @@ jobs:
           path: TestResults.xcresult
           if-no-files-found: ignore
 
-      - name: Build (Release, no Developer ID signing)
+      - name: Build and package the universal app
         run: |
           set -o pipefail
-          xcodebuild build \
-            -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -destination 'generic/platform=macOS' \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify
-
-      - name: Locate & ad-hoc sign the app
-        run: |
-          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release" -maxdepth 1 -name "$APP_NAME.app" -print -quit)
-          [ -n "$APP" ] || { echo "::error::built $APP_NAME.app not found"; exit 1; }
-          # Ad-hoc sign (identity "-"): no certificate, keychain, or API key required,
-          # but it IS required for the app to launch on Apple Silicon. This is not a
-          # Developer ID signature and the app is not notarized — Gatekeeper still warns.
-          codesign --force --deep --sign - "$APP"
-          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
-
-      - name: Package zip + DMG
-        run: |
           ZIP="$RUNNER_TEMP/$APP_NAME-$VERSION-macos-universal.zip"
+          scripts/package-macos.sh "$ZIP" MARKETING_VERSION="$VERSION" | xcbeautify
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Package DMG
+        run: |
           DMG="$RUNNER_TEMP/$APP_NAME-$VERSION-macos-universal.dmg"
-          ditto -c -k --keepParent "$APP_PATH" "$ZIP"
           # create-dmg can exit non-zero on a headless runner even on success — verify the file.
           create-dmg \
             --volname "$APP_NAME $VERSION" \
@@ -233,12 +220,11 @@ jobs:
             --icon-size 100 \
             --icon "$APP_NAME.app" 150 185 \
             --app-drop-link 390 185 \
-            "$DMG" "$APP_PATH" || true
+            "$DMG" "$RUNNER_TEMP/dmg-root" || true
           [ -f "$DMG" ] || { echo "::error::DMG was not created"; exit 1; }
           # create-dmg's exit code is unreliable, so verify the image itself: a
           # truncated/corrupt DMG must not ship as the release's preferred asset.
           hdiutil verify "$DMG" || { echo "::error::DMG failed hdiutil verification — the image is corrupt or truncated"; exit 1; }
-          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
           echo "DMG=$DMG" >> "$GITHUB_ENV"
           DEB=$(find "$RUNNER_TEMP/linux" -name '*.deb' -print -quit)
           [ -n "$DEB" ] || { echo "::error::the Debian package was not produced"; exit 1; }
