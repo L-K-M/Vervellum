@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centers. scripts/build-flatpak.sh fills in
+     the version and the date and adds the file to the Flatpak. -->
+<component type="desktop-application">
+  <id>ch.lkmc.Vervellum</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Unlicense</project_license>
+  <name>Vervellum</name>
+  <summary>Ask a question and get an answer with its sources</summary>
+  <description>
+    <p>
+      Vervellum opens a panel at the edge of the screen. Type a question
+      and it searches the web, writes an answer that cites the pages it
+      found, and then checks its own claims against them.
+    </p>
+    <p>
+      It needs a language model and a web search service of your choice.
+      Enter both in its settings file before you ask the first question.
+    </p>
+  </description>
+  <developer id="ch.lkmc">
+    <name>L-K-M</name>
+  </developer>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <url type="homepage">https://github.com/L-K-M/Vervellum</url>
+  <url type="bugtracker">https://github.com/L-K-M/Vervellum/issues</url>
+  <launchable type="desktop-id">ch.lkmc.Vervellum.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

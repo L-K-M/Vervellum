@@ -4,6 +4,8 @@
 
 - Releases include an `.rpm` for Fedora and openSUSE. It installs the same files
   as the `.deb`.
+- The Flatpak carries its description and version, so software centers and
+  `flatpak list` show them.
 
 ## 0.4.0
 

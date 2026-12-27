@@ -79,6 +79,12 @@ if ! find "$WORK/stage/share/icons" "$WORK/stage/share/pixmaps" -name "$APP_ID.*
   cp "$ICON" "$WORK/stage/share/icons/hicolor/256x256/apps/$APP_ID.png"
 fi
 
+# Software centers and `flatpak list` read the version from here.
+VERSION="$(dpkg-deb -f "$DEB" Version)"
+mkdir -p "$WORK/stage/share/metainfo"
+sed -e "s|@VERSION@|$VERSION|" -e "s|@DATE@|$(date -u +%F)|" "$ROOT/flatpak/$APP_ID.metainfo.xml" \
+  > "$WORK/stage/share/metainfo/$APP_ID.metainfo.xml"
+
 flatpak remote-add --user --if-not-exists flathub "$FLATHUB_REPO"
 # --disable-rofiles-fuse: containers (CI) have no FUSE, and a copy-only build
 # gains nothing from it.
