@@ -339,6 +339,24 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertFalse(session.isRunning)
     }
 
+    func testReturnedAttachmentsMustFitOneQuestionBeforeSendingOrQueuing() {
+        let hops = HopQueue()
+        let session = makeSession(runner: StubRunner(), deliver: hops.deliver)
+        let files = (0...AttachmentIntake.maximumPerQuestion).map { i in
+            let file = Attachment(kind: .image, name: "file-\(i).png", mediaType: "image/png", byteCount: 1)
+            return PendingAttachment(attachment: file, data: Data([UInt8(i)]))
+        }
+        XCTAssertEqual(session.ask("combined", attachments: files), .ignored)
+        XCTAssertFalse(session.isRunning)
+        XCTAssertTrue(session.thread.turns.isEmpty)
+        XCTAssertEqual(session.ask("first"), .started)
+        XCTAssertEqual(session.ask("combined", attachments: files), .ignored)
+        XCTAssertTrue(session.queue.isEmpty)
+        XCTAssertEqual(session.ask("smaller", attachments: Array(files.dropLast())), .queued)
+        XCTAssertEqual(session.queue.first?.attachments.count, AttachmentIntake.maximumPerQuestion)
+        session.discard()
+    }
+
     func testCancelReturnsAttachmentsBeforePublishingTheStoppedRun() {
         let hops = HopQueue()
         let gate = Gate()

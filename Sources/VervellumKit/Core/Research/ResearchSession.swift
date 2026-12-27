@@ -165,7 +165,8 @@ final class ResearchSession {
     func ask(_ question: String, mode: Mode? = nil,
              attachments: [PendingAttachment] = []) -> AskOutcome {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isDiscarded else { return .ignored }
+        guard !trimmed.isEmpty, !isDiscarded,
+              AttachmentIntake.submissionNotice(for: attachments) == nil else { return .ignored }
         // Resolved before the queue, not after it. A question that waits is asked at the
         // level in force when it was *typed*: moving the chip while three questions are
         // queued must not silently re-price the two the reader has stopped thinking about.

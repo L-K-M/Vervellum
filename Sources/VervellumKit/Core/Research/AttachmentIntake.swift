@@ -15,6 +15,12 @@ enum AttachmentIntake {
     /// usually a drag that went wrong rather than a question about eight pictures.
     static let maximumPerQuestion = 4
 
+    /// Stop may return several questions to one draft. Keep every file
+    /// there until the user chooses which ones belong to this question.
+    static func submissionNotice(for attachments: [PendingAttachment]) -> String? {
+        attachments.count > maximumPerQuestion ? overCapMessage : nil
+    }
+
     /// The name a pasted image is given, since an image on a clipboard has none.
     ///
     /// The extension is for the reader, never for the media type: clipboard images are

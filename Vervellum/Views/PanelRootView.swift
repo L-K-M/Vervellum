@@ -990,6 +990,11 @@ struct PanelRootView: View {
         case .none:
             return
         case .ask(let question, let level):
+            if let message = AttachmentIntake.submissionNotice(for: attachments) {
+                notice = message
+                announce(message)
+                return
+            }
             notice = nil
             // The composer is live while the history list and the level list are open,
             // and a question asked from there must not run invisibly behind either. The
