@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Releases include an `.rpm` for Fedora and openSUSE. It installs the same files
+  as the `.deb`.
+
 ## 0.4.0
 
 - The release includes a universal Mac disk image and ZIP, a Debian

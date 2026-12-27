@@ -13,8 +13,9 @@ It ships for **two platforms from one core**:
 
 - **macOS** — a menu-bar agent (`LSUIElement`), non-sandboxed, SwiftUI + AppKit, built
   from `Vervellum.xcodeproj`. The panel floats over another app's full-screen window.
-- **Linux (Ubuntu 24.04+)** — a GTK4 window plus a `--ask` command line, packaged as a
-  `.deb`, built from `Package.swift`.
+- **Linux (Ubuntu 24.04+, Fedora, openSUSE)** — a GTK4 window plus a `--ask` command
+  line, built from `Package.swift` and packaged as a `.deb`. The `.rpm` and the Flatpak
+  repack that `.deb`.
 
 Everything that decides what a research turn *does* is shared; only the front ends
 differ. See "The portability rule" below — it is the constraint most easily broken by a
@@ -281,7 +282,7 @@ and the resolved versions are committed in its `Package.resolved`. A fix to upda
 hotkey behaviour belongs in the package: release it there, then raise the pin here.
 Do not copy package code back into this repository.
 
-`Package.swift` (the Linux build, the `.deb` and the Flatpak) has no dependencies at
+`Package.swift` (the Linux build and its packages) has no dependencies at
 all. Beyond those two packages there are no SwiftPM packages, no CocoaPods and no
 vendored source. Everything else is system frameworks, including the markdown renderer
 (`AttributedString(markdown:)` for inline syntax, a hand-written block parser above
@@ -302,7 +303,8 @@ that.
   that changes ICU needs that version's `LICENSE` in `packaging/licenses/`.
 - Anything else that ends up in a package (a library, vendored file, font or icon) needs
   a license that allows redistribution and an entry in that spec. Keep the CI checks on
-  the `.deb` and the Flatpak passing.
+  the `.deb`, the `.rpm` and the Flatpak passing. A new file also goes into
+  `rpm/vervellum.spec`.
 
 ## Critical Constraints
 

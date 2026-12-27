@@ -164,17 +164,19 @@ runs the searches and answers based on current sources.
    `/model` switch between them.
 3. Press **⌃⌥⌘Space** and ask something.
 
-### Linux (Ubuntu 24.04+)
+### Linux
 
 ```bash
-sudo apt install ./vervellum_0.4.0_amd64.deb
+sudo apt install ./vervellum_*_amd64.deb                             # Ubuntu 24.04+
+sudo dnf install ./vervellum-*.x86_64.rpm                            # Fedora
+sudo zypper install --allow-unsigned-rpm ./vervellum-*.x86_64.rpm    # openSUSE
 vervellum --install-shortcut          # binds ⌃⌥⌘Space in GNOME
 
 # or sandboxed (any distro with Flatpak):
 flatpak install --user ./vervellum-linux-amd64.flatpak
 ```
 
-Configure a native `.deb` install by editing:
+Configure a native `.deb` or `.rpm` install by editing:
 
 ```text
 ~/.config/vervellum/settings.json
@@ -298,6 +300,7 @@ swift build -c release --product vervellum
 swift test --parallel            # the shared core's tests
 packaging/build-deb.sh 0.1.0     # -> build/vervellum_0.1.0_<arch>.deb
 scripts/build-flatpak.sh build/vervellum_0.1.0_*.deb   # repacks it -> dist/vervellum-linux-amd64.flatpak
+scripts/build-rpm.sh build/vervellum_0.1.0_*.deb dist  # repacks it -> dist/vervellum-0.1.0-1.<arch>.rpm
 ```
 
 ### macOS
@@ -374,7 +377,7 @@ dependencies with `dpkg-shlibdeps` instead of a hand-written list.
 ## License
 
 Vervellum's own code is released under the [Unlicense](LICENSE). The macOS app bundles
-no third-party code: it links only system frameworks. The Linux `.deb` and Flatpak
+no third-party code: it links only system frameworks. The Linux packages
 statically link the Swift standard library, Foundation and libdispatch (Apache License
 2.0 with the Swift Runtime Library Exception) and ICU (Unicode License V3, plus the
 terms for its dictionaries and data) into the binary. These keep their own licenses.
