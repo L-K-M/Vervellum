@@ -6,6 +6,12 @@
   as the `.deb`.
 - The Flatpak carries its description and version, so software centers and
   `flatpak list` show them.
+- The Flatpak names the settings file it reads,
+  `~/.var/app/ch.lkmc.Vervellum/config/vervellum/settings.json`. It used to send
+  you to `~/.config/vervellum`, which it never opens.
+- "Set Up Keyboard Shortcut" says how to add the shortcut by hand where Vervellum
+  cannot set it: in the Flatpak, and on desktops other than GNOME. It did nothing
+  there. The Flatpak no longer asks for access to the desktop's settings.
 
 ## 0.4.0
 

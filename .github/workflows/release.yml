@@ -317,9 +317,10 @@ jobs:
             ```
 
             Or sandboxed: `flatpak install --user ./vervellum-linux-amd64.flatpak`
-            (pulls the GNOME runtime from Flathub; the GNOME custom-shortcut
-            backend still works — it writes host dconf through the session bus;
-            settings live in ~/.var/app/ch.lkmc.Vervellum/config/vervellum/).
+            (pulls the GNOME runtime from Flathub; settings live in
+            ~/.var/app/ch.lkmc.Vervellum/config/vervellum/). The Flatpak cannot set
+            the shortcut: bind `gapplication action ch.lkmc.Vervellum toggle` in your
+            desktop's keyboard settings.
 
             The packages are not signed either. `vervellum --ask "…"` works with no
             desktop session at all.

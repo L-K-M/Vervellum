@@ -139,7 +139,8 @@ jobs:
       - name: Build the bundle
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils \
+            xvfb xauth xdotool dbus
           # Ubuntu 24.04 denies the unprivileged user namespaces bubblewrap
           # (flatpak's sandbox helper) builds in.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true   # absent on kernels without the knob
@@ -157,6 +158,9 @@ jobs:
           flatpak run --command=sh ch.lkmc.Vervellum -c 'command -v secret-tool'
           # The repack must carry the .deb's notices under /app.
           flatpak run --command=sh ch.lkmc.Vervellum -c 'test -s /app/share/doc/vervellum/copyright && test -s /app/share/doc/vervellum/Third-Party-Notices.txt && grep -q "Unicode, Inc" /app/share/doc/vervellum/Third-Party-Notices.txt'
+
+      - name: Start it
+        run: scripts/test-flatpak.sh dist/vervellum-linux-amd64.flatpak ch.lkmc.Vervellum
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

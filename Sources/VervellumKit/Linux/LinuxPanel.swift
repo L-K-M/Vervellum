@@ -164,6 +164,15 @@ final class LinuxPanel {
         gtk_widget_grab_focus(composer)
     }
 
+    /// Answers "Set Up Keyboard Shortcut" where Vervellum cannot do it: in a Flatpak, and
+    /// on every desktop but GNOME.
+    func explainShortcut() {
+        appendNotice("Vervellum could not set up a keyboard shortcut here. In your desktop's "
+                     + "keyboard settings, add one that runs this command:\n\n"
+                     + "`\(ShortcutInstaller.command)`")
+        show()
+    }
+
     // MARK: Chrome
 
     private func header() -> GTK.Widget {
@@ -414,10 +423,11 @@ final class LinuxPanel {
             newThread()
         case .showHelp:
             GTK.setText(composer, "")
-            appendNotice(ComposerCommand.helpText(legend: .linux))
+            appendNotice(ComposerCommand.helpText(
+                legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
         case .openSettings:
             GTK.setText(composer, "")
-            appendNotice("Settings live in `~/.config/vervellum/settings.json`. "
+            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
                          + "Edit it and the next run reads the new values.")
         case .openHistory:
             GTK.setText(composer, "")
@@ -1053,7 +1063,7 @@ final class LinuxPanel {
         guard problems.isEmpty else {
             return "<span weight=\"bold\">Not configured yet</span>\n\n"
                 + GTK.escape(problems.joined(separator: " ")) + "\n\n"
-                + GTK.escape("Edit ~/.config/vervellum/settings.json to resolve the items above. "
+                + GTK.escape("Edit \(LinuxPaths.display(LinuxPaths.settingsFile)) to resolve the items above. "
                              + "When a configured provider needs a key, store it with secret-tool "
                              + "or export VERVELLUM_MODEL_KEY / VERVELLUM_SEARCH_KEY. Keys are read from "
                              + environment.secrets.backendDescription + ".")

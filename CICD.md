@@ -159,6 +159,9 @@ containers without recommended packages, checks that every linked library exists
 and runs `vervellum --version`. The binary needs glibc 2.38, so distributions older than
 Fedora 39 or openSUSE Leap 16 are refused at installation.
 
+`scripts/test-flatpak.sh` installs the Flatpak and starts it: the app must open a window
+and stay up.
+
 ## Automated review (`zai-code-review.yml`)
 
 Runs on `pull_request_target`, which exposes repository secrets and a write-capable

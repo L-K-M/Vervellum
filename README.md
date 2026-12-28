@@ -176,6 +176,10 @@ vervellum --install-shortcut          # binds ⌃⌥⌘Space in GNOME
 flatpak install --user ./vervellum-linux-amd64.flatpak
 ```
 
+The Flatpak cannot set the shortcut, and neither can the packages on desktops other than
+GNOME. There, open your desktop's keyboard settings and add a shortcut that runs
+`gapplication action ch.lkmc.Vervellum toggle`.
+
 Configure a native `.deb` or `.rpm` install by editing:
 
 ```text

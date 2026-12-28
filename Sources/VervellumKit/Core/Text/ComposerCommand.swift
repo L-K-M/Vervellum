@@ -519,21 +519,25 @@ enum ComposerCommand: Equatable {
             hiddenCommands: [],
             providersGuidance: "Add and remove providers in Settings ▸ Providers.")
 
-        static let linux = KeyLegend(
-            submitKey: "Return",
-            newlineKeys: "Shift-Return / Alt-Return",
-            alwaysSubmitKey: "Ctrl-Return",
-            closeNoun: "window",
-            hasRecall: false,
-            newThreadKey: nil,
-            historyKey: nil,
-            stopKey: nil,
-            settingsKey: nil,
-            windowCloseKey: nil,
-            scrollKeys: nil,
-            // `/history` and `/copy` work here; `/settings` has no window to open, so
-            // the legend points at the settings file instead.
-            hiddenCommands: ["settings"],
-            providersGuidance: "Edit ~/.config/vervellum/settings.json to add or remove providers.")
+        /// `settingsFile` is where this install keeps its settings, which the XDG
+        /// variables and the Flatpak move.
+        static func linux(settingsFile: String) -> KeyLegend {
+            KeyLegend(
+                submitKey: "Return",
+                newlineKeys: "Shift-Return / Alt-Return",
+                alwaysSubmitKey: "Ctrl-Return",
+                closeNoun: "window",
+                hasRecall: false,
+                newThreadKey: nil,
+                historyKey: nil,
+                stopKey: nil,
+                settingsKey: nil,
+                windowCloseKey: nil,
+                scrollKeys: nil,
+                // `/history` and `/copy` work here; `/settings` has no window to open, so
+                // the legend points at the settings file instead.
+                hiddenCommands: ["settings"],
+                providersGuidance: "Edit \(settingsFile) to add or remove providers.")
+        }
     }
 }
