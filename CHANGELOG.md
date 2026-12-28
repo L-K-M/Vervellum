@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Releases include an `.rpm` for Fedora and openSUSE. It installs the same files
   as the `.deb`.
