@@ -4,6 +4,10 @@ Vervellum uses GitHub Actions for builds, releases, and optional review. CI runs
 pushes to `main`; releases are produced by pushing a version tag. Everything works with
 **no secrets configured** — the only optional secret is the automated reviewer's key.
 
+**Mac jobs.** GitHub has few Mac machines, so the Mac jobs run only for releases and
+when started by hand (`gh workflow run ci.yml --ref <branch>`). On pull requests and
+pushes to `main` they are skipped.
+
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | PRs, pushes to `main`, manual dispatch | Test and upload a universal macOS ZIP. |
