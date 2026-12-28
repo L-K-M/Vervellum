@@ -152,8 +152,9 @@ public enum VervellumLinuxApp {
               gapplication action \(applicationID) toggle
 
             CONFIGURATION
-              Settings live in ~/.config/vervellum/settings.json; threads in
-              ~/.local/share/vervellum/threads.json (both honour the XDG variables).
+              Settings live in \(LinuxPaths.display(LinuxPaths.settingsFile));
+              threads in \(LinuxPaths.display(LinuxPaths.threadsFile))
+              (both honour the XDG variables).
               API keys go in your login keyring when one is available. They can also be
               supplied as VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, which is the
               right answer for a script or a container.
@@ -282,7 +283,8 @@ public enum VervellumLinuxApp {
         // the name below must therefore match exactly — the same is true of "toggle".
         let installShortcut = g_simple_action_new("install-shortcut", nil)!
         GTK.onActionActivated(UnsafeMutableRawPointer(installShortcut)) {
-            _ = ShortcutInstaller.install()
+            guard !ShortcutInstaller.install() else { return }
+            ensurePanel().explainShortcut()
         }
         g_action_map_add_action(vv_action_map(application), vv_action(installShortcut))
 

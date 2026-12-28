@@ -55,5 +55,13 @@ final class LinuxPathsTests: XCTestCase {
     func testConfigAndDataAreSeparate() {
         XCTAssertNotEqual(LinuxPaths.configDirectory, LinuxPaths.dataDirectory)
     }
+
+    func testDisplayShortensOnlyPathsInsideTheHomeDirectory() {
+        let home = NSHomeDirectory()
+        XCTAssertEqual(LinuxPaths.display(URL(fileURLWithPath: home + "/.config/vervellum/settings.json")),
+                       "~/.config/vervellum/settings.json")
+        XCTAssertEqual(LinuxPaths.display(URL(fileURLWithPath: home + "-other/settings.json")),
+                       home + "-other/settings.json")
+    }
 }
 #endif

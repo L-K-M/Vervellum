@@ -47,6 +47,12 @@ enum ShortcutInstaller {
     /// Adds or updates the binding. Returns false when this is not a GNOME session.
     @discardableResult
     static func install(accelerator: String = defaultAccelerator) -> Bool {
+        // The runtime has `gsettings`, but not GNOME's shortcut schema, and its settings
+        // are not the desktop's.
+        guard !LinuxPaths.isFlatpak else {
+            report("a Flatpak cannot set the shortcut — bind it yourself, to: \(command)")
+            return false
+        }
         guard gsettingsPath != nil else {
             report("gsettings was not found — bind the shortcut yourself, to: \(command)")
             return false

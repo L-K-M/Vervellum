@@ -151,12 +151,14 @@ Vervellum does not monitor the keyboard. On first launch it asks GNOME to run
 keybinding through `gsettings`; the desktop owns the grab and Vervellum only sees the
 resulting request. It writes that binding once and never overwrites a shortcut you have
 since changed. `vervellum --install-shortcut` re-runs it; the entry is visible and
-removable in Settings ▸ Keyboard ▸ Custom Shortcuts.
+removable in Settings ▸ Keyboard ▸ Custom Shortcuts. The Flatpak has no access to the
+desktop's settings, so there you add the shortcut yourself.
 
 ## Removal
 
 Removing Vervellum and its application data removes the stored threads and preferences —
-`~/.config/vervellum` and `~/.local/share/vervellum` on Linux. API keys are removed by
+`~/.config/vervellum` and `~/.local/share/vervellum` on Linux, or
+`~/.var/app/ch.lkmc.Vervellum` for the Flatpak. API keys are removed by
 clearing them in Settings ▸ Providers on macOS, by deleting the "Vervellum" items from
 Keychain Access, or on Linux by unlocking the login keyring and running:
 

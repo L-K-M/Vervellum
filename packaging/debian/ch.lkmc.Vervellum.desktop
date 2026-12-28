@@ -31,4 +31,4 @@ Exec=gapplication action ch.lkmc.Vervellum toggle
 
 [Desktop Action install-shortcut]
 Name=Set Up Keyboard Shortcut
-Exec=vervellum --install-shortcut
+Exec=gapplication action ch.lkmc.Vervellum install-shortcut

@@ -8,7 +8,7 @@ pushes to `main`; releases are produced by pushing a version tag. Everything wor
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | PRs, pushes to `main`, manual dispatch | Test and upload a universal macOS ZIP. |
 | `.github/workflows/linux.yml` | PRs, pushes to `main`, manual dispatch | Build, test and package on Ubuntu. |
-| `.github/workflows/release.yml` | Pushing a `v*` tag | Build both platforms, publish a GitHub Release with a `.dmg`, a `.zip`, a `.deb` and a Flatpak, and verify what was published. |
+| `.github/workflows/release.yml` | Pushing a `v*` tag | Build both platforms, publish a GitHub Release with a `.dmg`, a `.zip`, a `.deb`, an `.rpm` and a Flatpak, and verify what was published. |
 | `.github/workflows/glm-review.yml` | PRs from this repository | Starts automated review. |
 | `.github/workflows/zai-code-review.yml` | Reusable workflow | Implements automated review. |
 
@@ -79,8 +79,8 @@ in the shared core compiles fine on a Mac and fails here immediately.
 ## Releases (`release.yml`)
 
 Pushing a `v*` tag builds and installs the Debian package, then repacks it as a
-Flatpak and tests that bundle. The macOS job downloads both Linux artifacts
-before publishing all four files together.
+Flatpak and an `.rpm` and tests both. The macOS job downloads the three Linux
+artifacts before publishing all five files together.
 
 Run `ruby Tests/Integration/release_versions.rb` on macOS to check both version
 steps without publishing. This also runs in Mac CI. Both steps use `sed` to
@@ -115,7 +115,7 @@ The job then:
    `v1.1.0-beta.1`) is marked as a prerelease and is *not* made "latest", or the
    updater's `releases/latest` fetch would offer the beta to every stable user and
    silently defeat its own prerelease gate.
-6. **Verifies what was published.** All four assets are downloaded back from GitHub and
+6. **Verifies what was published.** All five assets are downloaded back from GitHub and
    byte-compared against what was built. A mismatched asset is deleted from the release
    before the job fails, so the updater cannot keep serving corrupt bytes while someone
    investigates.
@@ -142,6 +142,25 @@ script writes `copyright` and `Third-Party-Notices.txt` into `/usr/share/doc/ver
 from `packaging/licenses/components.json`, and fails if the binary links a runtime or
 ICU version those notices do not name. Both workflows check the files inside the built
 `.deb`, and again under `/app/share/doc/vervellum/` in the Flatpak smoke step.
+
+### The RPM package
+
+`scripts/build-rpm.sh` unpacks the `.deb` and builds the `.rpm` from the same files, so
+there is one Linux build to test. `rpm/vervellum.spec` holds what the `.deb` cannot
+supply: the license tag, the dependencies under their rpm names and the file list. A
+file added to the `.deb` fails the rpm build until the spec lists it.
+
+`rpmbuild` reads the library dependencies from the binary. One is removed: Ubuntu's
+libcurl versions its symbols (`CURL_OPENSSL_4`) and Fedora's does not, so a package that
+asked for them could not be installed on Fedora. The program runs with either library.
+
+`scripts/test-rpm.sh` installs the package in clean Fedora and openSUSE Tumbleweed
+containers without recommended packages, checks that every linked library exists there,
+and runs `vervellum --version`. The binary needs glibc 2.38, so distributions older than
+Fedora 39 or openSUSE Leap 16 are refused at installation.
+
+`scripts/test-flatpak.sh` installs the Flatpak and starts it: the app must open a window
+and stay up.
 
 ## Automated review (`zai-code-review.yml`)
 

@@ -139,7 +139,8 @@ jobs:
       - name: Build the bundle
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils \
+            xvfb xauth xdotool dbus
           # Ubuntu 24.04 denies the unprivileged user namespaces bubblewrap
           # (flatpak's sandbox helper) builds in.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true   # absent on kernels without the knob
@@ -158,8 +159,47 @@ jobs:
           # The repack must carry the .deb's notices under /app.
           flatpak run --command=sh ch.lkmc.Vervellum -c 'test -s /app/share/doc/vervellum/copyright && test -s /app/share/doc/vervellum/Third-Party-Notices.txt && grep -q "Unicode, Inc" /app/share/doc/vervellum/Third-Party-Notices.txt'
 
+      - name: Start it
+        run: scripts/test-flatpak.sh dist/vervellum-linux-amd64.flatpak ch.lkmc.Vervellum
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vervellum-flatpak
           path: dist/vervellum-linux-amd64.flatpak
+          if-no-files-found: error
+
+  # Repack the same .deb as an .rpm and install it on Fedora and openSUSE. The
+  # bare runner has the Docker daemon those installations need.
+  rpm:
+    name: RPM package
+    needs: build-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing here runs git after checkout
+
+      - name: Fetch the Debian package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vervellum-deb
+          path: ${{ runner.temp }}/deb
+
+      - name: Build the package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          scripts/build-rpm.sh "$(find "$RUNNER_TEMP/deb" -maxdepth 1 -type f -name '*.deb' -print -quit)" dist
+
+      - name: Install it on Fedora and openSUSE
+        run: scripts/test-rpm.sh dist/vervellum-*.rpm vervellum --version
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vervellum-rpm
+          path: dist/vervellum-*.rpm
           if-no-files-found: error

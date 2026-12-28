@@ -31,6 +31,20 @@ enum LinuxPaths {
     static var secretsFile: URL { configDirectory.appendingPathComponent("secrets.json") }
     static var threadsFile: URL { dataDirectory.appendingPathComponent("threads.json") }
 
+    /// Whether this copy runs as a Flatpak. Every Flatpak sandbox has this file.
+    static let isFlatpak = FileManager.default.fileExists(atPath: "/.flatpak-info")
+
+    /// A path as the reader would type it, with `~` for the home directory.
+    ///
+    /// Text that names one of these files must come from here instead of spelling out
+    /// `~/.config/vervellum`: the XDG variables move it, and a Flatpak always sets them,
+    /// to `~/.var/app/ch.lkmc.Vervellum/config`.
+    static func display(_ url: URL) -> String {
+        let prefix = home.path + "/"
+        guard url.path.hasPrefix(prefix) else { return url.path }
+        return "~/" + url.path.dropFirst(prefix.count)
+    }
+
     private static func directory(environment key: String, fallback: String) -> URL {
         if let value = ProcessInfo.processInfo.environment[key],
            !value.isEmpty,

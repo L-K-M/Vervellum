@@ -46,12 +46,13 @@ final class LinuxSecretStore: SecretStore {
     }
 
     var backendDescription: String {
+        let directory = LinuxPaths.display(fileURL.deletingLastPathComponent())
         switch lastWriteBackend {
         case .secretService: return "your login keyring"
-        case .file: return "an unencrypted file in ~/.config/vervellum (no keyring was available)"
+        case .file: return "an unencrypted file in \(directory) (no keyring was available)"
         case nil:
             return Self.secretToolPath == nil
-                ? "an unencrypted file in ~/.config/vervellum (install libsecret-tools for a keyring)"
+                ? "an unencrypted file in \(directory) (install libsecret-tools for a keyring)"
                 : "your login keyring, or an unencrypted file if none is running"
         }
     }

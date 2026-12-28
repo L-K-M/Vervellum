@@ -211,13 +211,13 @@ final class ComposerCommandTests: XCTestCase {
     /// keys; its `/help` must not teach presses that do nothing there, and must name
     /// the commands it does have.
     func testTheLinuxHelpNamesOnlyKeysAndCommandsThatExist() {
-        let help = ComposerCommand.helpText(legend: .linux)
+        let help = ComposerCommand.helpText(legend: .linux(settingsFile: "~/elsewhere/settings.json"))
         XCTAssertTrue(help.contains("Ctrl-Return"))
         XCTAssertFalse(help.contains("⌘"), "no Command keys exist on this platform")
         XCTAssertTrue(help.contains("- `/history`"), "the Linux panel has a history list")
         XCTAssertFalse(help.contains("- `/settings`"))
         XCTAssertTrue(help.contains("- `/copy`"), "the Linux panel copies the last answer")
-        XCTAssertTrue(help.contains("~/.config/vervellum/settings.json"))
+        XCTAssertTrue(help.contains("~/elsewhere/settings.json"), "the file this install reads")
         // The levels and the model command are shared and still explained.
         XCTAssertTrue(help.contains("How hard to look"))
         XCTAssertTrue(help.contains("/model"))
@@ -233,7 +233,7 @@ final class ComposerCommandTests: XCTestCase {
     /// The transcript scroll keys are macOS-only: the Linux window has no panel commands
     /// behind them, so its help must not teach them (the legend's nil keeps every "⌘" out).
     func testTheLinuxHelpHasNoTranscriptScrollKeys() {
-        let help = ComposerCommand.helpText(legend: .linux)
+        let help = ComposerCommand.helpText(legend: .linux(settingsFile: "settings.json"))
         for key in ["⌘↑", "⌘↓", "top / bottom of the thread"] {
             XCTAssertFalse(help.contains(key), "Linux help unexpectedly mentions \(key)")
         }

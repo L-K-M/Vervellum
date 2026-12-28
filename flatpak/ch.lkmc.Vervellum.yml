@@ -17,14 +17,10 @@ finish-args:
   # API tokens go through secret-tool → Secret Service. secret-tool itself
   # ships in the runtime (part of libsecret); CI asserts it is present.
   - --talk-name=org.freedesktop.secrets
-  # The GNOME shortcut installer runs gsettings against the host session:
-  # org.gnome.settings-daemon.plugins.media-keys custom-keybindings live in
-  # dconf. The installed shortcut itself invokes `gapplication action
-  # ch.lkmc.Vervellum toggle` on the host, which activates the sandboxed
-  # app through its exported D-Bus service file.
-  - --talk-name=ca.desrt.dconf
-  - --filesystem=xdg-run/dconf
-  - --filesystem=xdg-config/dconf
+  # No permission lets the app set GNOME's shortcut: the runtime has neither
+  # its schema nor dconf. The user binds `gapplication action
+  # ch.lkmc.Vervellum toggle`, which reaches the sandboxed app through its
+  # exported D-Bus service file.
 modules:
   - name: vervellum
     buildsystem: simple
