@@ -10,7 +10,7 @@ pushes to `main` they are skipped.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | PRs, pushes to `main`, manual dispatch | Test and upload a universal macOS ZIP. |
+| `.github/workflows/ci.yml` | Manual dispatch; skipped on PRs and pushes to `main` | Test and upload a universal macOS ZIP. |
 | `.github/workflows/linux.yml` | PRs, pushes to `main`, manual dispatch | Build, test and package on Ubuntu. |
 | `.github/workflows/release.yml` | Pushing a `v*` tag | Build both platforms, publish a GitHub Release with a `.dmg`, a `.zip`, a `.deb`, an `.rpm` and a Flatpak, and verify what was published. |
 | `.github/workflows/glm-review.yml` | PRs from this repository | Starts automated review. |
