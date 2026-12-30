@@ -2334,6 +2334,89 @@ final class ResearchRunnerTests: XCTestCase {
         XCTAssertEqual(turn.searches.count, 2)
     }
 
+    /// Stop while the second answer is being written goes back to the first one.
+    ///
+    /// Asked of the session rather than of the runner, because the session stops
+    /// listening the moment Stop is pressed: whatever the runner restores afterwards
+    /// never reaches the screen.
+    func testStopDuringASecondAnswerKeepsTheFirst() async throws {
+        let turn = try await stopDuringRegather { $0.stage == .answering && $0.answer.isEmpty }
+
+        XCTAssertEqual(turn.stage, .cancelled)
+        XCTAssertEqual(turn.answer, "First answer [1].")
+        XCTAssertEqual(turn.sources.count, 1, "the first answer keeps its own source list")
+        XCTAssertEqual(turn.findings.first?.verdict, .insufficient)
+        XCTAssertEqual(turn.searches.count, 2, "the round's searches did run")
+    }
+
+    /// The second answer is there, its check is not. The findings on the turn still grade
+    /// the first answer, so that is the one that stays.
+    func testStopDuringTheSecondCheckKeepsTheFirstAnswer() async throws {
+        let turn = try await stopDuringRegather { $0.stage == .assessing }
+
+        XCTAssertEqual(turn.stage, .cancelled)
+        XCTAssertEqual(turn.answer, "First answer [1].")
+        XCTAssertEqual(turn.sources.count, 1)
+        XCTAssertEqual(turn.findings.first?.verdict, .insufficient)
+    }
+
+    /// Runs a deep question through a session, presses Stop at the first snapshot of the
+    /// second answer that satisfies `moment`, and returns the turn as it is left.
+    private func stopDuringRegather(
+        when moment: @escaping (ResearchTurn) -> Bool) async throws -> ResearchTurn {
+        let transport = Self.regatherTransport(
+            secondAssessment: .completion(json: Self.assessment))
+        let providers = environment()
+        let queue = DispatchQueue(label: "ResearchRunnerTests.session")
+        let ended = expectation(description: "the run reported back")
+        let session = ResearchSession(
+            thread: ResearchThread(),
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: EphemeralSecretStore(),
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, trace, bytes in
+                ReportingRunner(ResearchRunner(environment: providers, trace: trace,
+                                               transport: transport, attachmentBytes: bytes)) {
+                    ended.fulfill()
+                }
+            },
+            deliver: { queue.async(execute: $0) },
+            after: { _, work in work() })
+        session.onChange = { session in
+            guard session.isRunning, let turn = session.thread.turns.last,
+                  turn.sources.count == 2, moment(turn) else { return }
+            XCTAssertEqual(session.persistableThread.turns.last?.answer, "First answer [1].",
+                           "quitting now must not lose the first answer either")
+            session.cancel()
+        }
+
+        queue.sync { _ = session.ask("Does it hold?", mode: .deep) }
+        await fulfillment(of: [ended], timeout: 20)
+        return try queue.sync { try XCTUnwrap(session.thread.turns.last) }
+    }
+
+    /// Says when the run it wraps has returned, so a test can look at what is left after
+    /// everything the runner had to report has been delivered.
+    private struct ReportingRunner: ResearchRunning {
+        let inner: ResearchRunner
+        let ended: () -> Void
+
+        init(_ inner: ResearchRunner, ended: @escaping () -> Void) {
+            self.inner = inner
+            self.ended = ended
+        }
+
+        func run(_ turn: ResearchTurn, mode: ResearchRunner.Mode, history: [ResearchTurn],
+                 onUpdate: @escaping (ResearchTurn) -> Void) async -> ResearchTurn {
+            let finished = await inner.run(turn, mode: mode, history: history, onUpdate: onUpdate)
+            ended()
+            return finished
+        }
+    }
+
     func testReadsOnlyRegatherSpendsAnotherAnswerOnlyWhenPageTextFits() async {
         for tightBudget in [false, true] {
             // The rank-order read fails. The planner asks to retry that same page
