@@ -1236,12 +1236,21 @@ final class ResearchRunner: ResearchRunning {
             if !attachments.payload.isEmpty { extra["attachments"] = attachments.payload }
             let context = ResearchContext.assemble(
                 question: question, history: history, today: today, extra: extra)
+            // The pictures go with every step, as they go with the staged plan. A step is
+            // a request of its own: what an earlier one was shown, this one has not seen.
+            let withheldContext = attachments.images.isEmpty ? nil : ResearchContext.assemble(
+                question: question, history: history, today: today,
+                extra: Self.namingImagesUnavailable(extra, attachments))
             // `try?`: a step the parser cannot read ends the loop rather than the
             // turn — what has been gathered is real, and the tail can answer over it.
             let step = try? await chain.perform("Agent step \(steps + 1)") { chat in
+                let images = chat.imagesWillBeSent ? attachments.images : []
                 let object = try await chat.completeJSON(
                     system: ResearchPrompts.agentLoop(today: today),
-                    payload: context.payload, label: "Agent step \(steps + 1)")
+                    payload: images.isEmpty ? (withheldContext ?? context).payload
+                                            : context.payload,
+                    withoutImages: images.isEmpty ? nil : withheldContext?.payload,
+                    label: "Agent step \(steps + 1)", images: images)
                 return try AgentStepParser.parse(object)
             }
             try Task.checkCancellation()

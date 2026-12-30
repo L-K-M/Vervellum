@@ -2575,6 +2575,107 @@ final class ResearchRunnerTests: XCTestCase {
         XCTAssertFalse(transport.calls.contains { $0.url.path == "/search" })
     }
 
+    /// Each step is a request of its own, so each one carries the picture. A step that
+    /// only names it as sent is planning searches about a screenshot it never saw.
+    func testAgentResearchShowsTheImageToEveryStep() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: true)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertFalse(turn.notices.contains(.imagesNotSent))
+        XCTAssertEqual(steps.count, 2)
+        for step in steps {
+            XCTAssertTrue(step.hasImage, "a step went without the picture: \(step.text)")
+            XCTAssertTrue(step.text.contains("shot.png"), step.text)
+            XCTAssertFalse(step.text.contains("unavailable"), step.text)
+        }
+    }
+
+    /// Without the picture, no step may say that it came along.
+    func testAgentResearchNamesAWithheldImageAsUnavailable() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: false)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertTrue(turn.notices.contains(.imagesNotSent), "notices: \(turn.notices)")
+        XCTAssertEqual(steps.count, 2)
+        for step in steps {
+            XCTAssertFalse(step.hasImage)
+            XCTAssertTrue(step.text.contains("shot.png"), step.text)
+            XCTAssertTrue(step.text.contains("unavailable"), step.text)
+            XCTAssertFalse(step.text.contains("\"sent\""), step.text)
+        }
+    }
+
+    /// A provider that refuses the picture is asked again without it. The steps after
+    /// that do not offer it another time.
+    func testAgentResearchContinuesWhenAProviderRejectsTheImage() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: true, rejectsImages: true)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertEqual(turn.searches.count, 1)
+        XCTAssertTrue(turn.notices.contains(.imagesNotSent), "notices: \(turn.notices)")
+        XCTAssertTrue(steps.first?.hasImage == true)
+        let withoutImage = steps.drop { $0.hasImage }
+        XCTAssertEqual(withoutImage.count, 2, "the first step again, then the second")
+        for step in withoutImage {
+            XCTAssertFalse(step.hasImage)
+            XCTAssertTrue(step.text.contains("unavailable"), step.text)
+            XCTAssertFalse(step.text.contains("\"sent\""), step.text)
+        }
+    }
+
+    /// One agent turn with a screenshot attached: a search, then the answer. Returns what
+    /// each step's request carried.
+    private func runAgentWithImage(sendsImages: Bool, rejectsImages: Bool = false)
+        async -> (turn: ResearchTurn, steps: [(hasImage: Bool, text: String)]) {
+        let transport = StubTransport { call in
+            if rejectsImages, Self.userMessage(of: call).hasImage {
+                return .failure(ResearchError.badRequest)
+            }
+            switch call.kind {
+            case .fetch:
+                return .html("<p>Text.</p>")
+            case .json where call.url.path == "/search":
+                return .json(Self.searxng([(url: "https://a.example/hit", title: "The hit")]))
+            case .json:
+                switch Self.stage(of: call) {
+                case .agentStep:
+                    if Self.userMessage(of: call).text.contains("\"step\":1") {
+                        return .completion(json: [
+                            "thought": "Look up the message in the screenshot.",
+                            "action": "search",
+                            "arguments": ["q": "the message"],
+                        ])
+                    }
+                    return .completion(json: ["thought": "Settled.", "action": "answer"])
+                case .assess:
+                    return .completion(json: Self.assessment)
+                default:
+                    return .unrouted
+                }
+            case .stream:
+                return .stream(["The gathered evidence settles it [1]."])
+            }
+        }
+        let turn = await run("What does this error mean?", mode: .agent, transport: transport,
+                             sendsImages: sendsImages, attachments: [Self.image],
+                             attachmentBytes: { _ in Data([0x89, 0x50, 0x4E, 0x47]) })
+        let steps = transport.calls.filter { Self.stage(of: $0) == .agentStep }
+            .map { Self.userMessage(of: $0) }
+        return (turn, steps)
+    }
+
+    /// The user message of a request, whether it went as plain text or as parts beside
+    /// a picture.
+    private static func userMessage(of call: StubTransport.Call)
+        -> (hasImage: Bool, text: String) {
+        let messages = call.body?["messages"] as? [[String: Any]]
+        let content = messages?.last?["content"]
+        if let text = content as? String { return (false, text) }
+        let parts = content as? [[String: Any]] ?? []
+        return (parts.contains { $0["type"] as? String == "image_url" },
+                parts.compactMap { $0["text"] as? String }.joined())
+    }
+
 
     // MARK: Revision
 
