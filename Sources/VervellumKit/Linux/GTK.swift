@@ -499,7 +499,7 @@ enum GTK {
             g_object_unref(UnsafeMutableRawPointer(box.dialog))
             if response == 1 { box.action() }
         }
-        vv_confirmation_choose(box.dialog, vv_window(parent), callback,
+        vv_confirmation_choose(dialog, vv_window(parent), callback,
                                Unmanaged.passUnretained(box).toOpaque())
     }
 
