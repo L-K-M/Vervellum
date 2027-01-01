@@ -225,6 +225,22 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testBoldItalicDelimiterRunsNestInsteadOfLeavingLiteralStars() {
+        XCTAssertEqual(PangoMarkup.emphasis("***bold italic***"),
+                       "<b><i>bold italic</i></b>")
+    }
+
+    func testBoldItalicEmphasisCanContainACitation() {
+        let markup = PangoMarkup.inline("***read [1] carefully***", sources: sources)
+        XCTAssertTrue(markup.hasPrefix("<b><i>read <a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a> carefully</i></b>"), markup)
+        XCTAssertFalse(markup.contains("*"), markup)
+    }
+
+    func testAnIncompleteBoldItalicRunStaysLiteral() {
+        XCTAssertEqual(PangoMarkup.emphasis("***still streaming"), "***still streaming")
+    }
+
     /// Markup characters in the prose are escaped, on both sides of a citation.
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
