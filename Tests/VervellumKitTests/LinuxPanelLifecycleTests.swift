@@ -9,7 +9,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
     func testAttachmentRemovalButtonNamesTheFileForAssistiveTechnology() throws {
         guard try requireDisplay() else { return }
 
-        let button = LinuxPanel.attachmentRemovalButton(named: "report.pdf") {}
+        let button = LinuxPanel.removalButton(.attachment("report.pdf")) {}
         _ = g_object_ref_sink(button)
         defer { g_object_unref(button) }
 
@@ -17,6 +17,22 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the compact visual treatment should stay unchanged")
         XCTAssertEqual(vv_test_accessible_label_matches(button, "Remove report.pdf attachment"), 1,
                        "the ✕ button should announce which file it removes")
+    }
+
+    func testRemovalButtonsDistinguishQueueFromHistory() throws {
+        guard try requireDisplay() else { return }
+
+        let queued = LinuxPanel.removalButton(.queuedQuestion("A & B?")) {}
+        let saved = LinuxPanel.removalButton(.thread("A & B?")) {}
+        _ = g_object_ref_sink(queued)
+        _ = g_object_ref_sink(saved)
+        defer {
+            g_object_unref(queued)
+            g_object_unref(saved)
+        }
+
+        XCTAssertEqual(vv_test_accessible_label_matches(queued, "Remove queued question A & B?"), 1)
+        XCTAssertEqual(vv_test_accessible_label_matches(saved, "Delete thread A & B?"), 1)
     }
 
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {

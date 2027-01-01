@@ -644,7 +644,7 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = pending.id
-            GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
+            GTK.append(row, Self.removalButton(.attachment(pending.attachment.name)) { [weak self] in
                 guard let self else { return }
                 self.pendingAttachments.removeAll { $0.id == id }
                 self.renderAttachments()
@@ -680,19 +680,30 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.removalButton(.queuedQuestion(item.question)) { [weak self] in
                 self?.active.removeQueued(id)
             })
             GTK.append(queueBox, row)
         }
     }
 
-    /// The file-specific semantics behind the deliberately compact visual button.
-    /// Internal so the Linux GTK smoke test exercises the exact control the row uses.
-    static func attachmentRemovalButton(named name: String,
-                                        action: @escaping () -> Void) -> GTK.Widget {
+    enum RemovalTarget {
+        case attachment(String)
+        case queuedQuestion(String)
+        case thread(String)
+
+        var label: String {
+            switch self {
+            case .attachment(let name): return "Remove \(name) attachment"
+            case .queuedQuestion(let question): return "Remove queued question \(question.prefix(90))"
+            case .thread(let title): return "Delete thread \(title)"
+            }
+        }
+    }
+
+    static func removalButton(_ target: RemovalTarget, action: @escaping () -> Void) -> GTK.Widget {
         let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
+        GTK.setAccessibleLabel(target.label, on: button)
         return button
     }
 
@@ -877,7 +888,7 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.removalButton(.thread(thread.title)) { [weak self] in
                 self?.deleteThread(id: id)
             })
             GTK.append(threadBox, row)
