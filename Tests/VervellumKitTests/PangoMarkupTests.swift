@@ -31,6 +31,21 @@ final class PangoMarkupTests: XCTestCase {
         }
     }
 
+    func testResearchDetailsIncludeEscapedPlanSearchesAndPageCounts() {
+        var turn = ResearchTurn(question: "Question")
+        turn.reading = "Check <sources>"
+        turn.searches = [PlannedSearch(purpose: "Verify <claim>",
+                                      argumentsJSON: "{\"query\":\"fixture & evidence\"}")]
+        turn.pagesAttempted = 3
+        turn.pagesRead = 2
+
+        let details = PangoMarkup.researchDetails(turn)!
+        XCTAssertTrue(details.contains("Check &lt;sources&gt;"), details)
+        XCTAssertTrue(details.contains("Verify &lt;claim&gt;: fixture &amp; evidence"), details)
+        XCTAssertTrue(details.contains("2 of 3 pages read"), details)
+        XCTAssertNil(PangoMarkup.researchDetails(ResearchTurn(question: "Empty")))
+    }
+
     func testRendersACitationAsALink() {
         let markup = PangoMarkup.inline("As shown [1].", sources: sources)
         XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\" title="))

@@ -306,15 +306,37 @@ enum PangoMarkup {
                 parts.append("\(turn.findings.count) claim\(turn.findings.count == 1 ? "" : "s") checked")
             }
             if let duration = turn.duration { parts.append(Formatting.duration(duration)) }
-            var line = small(parts.joined(separator: " · "))
-            // When nothing was searched, the planner's reading is the explanation of
-            // why — and, on this platform, the only place it is shown.
-            if turn.searches.isEmpty, !turn.reading.isEmpty {
-                line += "\n" + small(GTK.escape(turn.reading))
-            }
-            return line
+            return small(parts.joined(separator: " · "))
         }
         return small(turn.runningProgressLabel + "…")
+    }
+
+    /// The evidence-gathering decisions behind the one-line trail. Everything from the
+    /// model is escaped here; `displayQuery` is presentation data, not a new command.
+    static func researchDetails(_ turn: ResearchTurn) -> String? {
+        var sections: [String] = []
+        if !turn.reading.isEmpty {
+            sections.append("<span size=\"small\"><b>Plan</b>\n"
+                + GTK.escape(turn.reading) + "</span>")
+        }
+        if !turn.searches.isEmpty {
+            let rows = turn.searches.enumerated().map { index, search in
+                let purpose = search.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+                let query = search.displayQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                let text: String
+                if purpose.isEmpty { text = query }
+                else if query.isEmpty || query == purpose { text = purpose }
+                else { text = purpose + ": " + query }
+                if text.isEmpty { text = "Search" }
+                return "\(index + 1). " + GTK.escape(text)
+            }.joined(separator: "\n")
+            sections.append("<span size=\"small\"><b>Searches</b>\n" + rows + "</span>")
+        }
+        if turn.pagesAttempted > 0 {
+            sections.append("<span size=\"small\"><b>Pages</b>\n"
+                + "\(turn.pagesRead) of \(turn.pagesAttempted) pages read</span>")
+        }
+        return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
     }
 
     static func notices(_ notices: [TurnNotice]) -> String? {

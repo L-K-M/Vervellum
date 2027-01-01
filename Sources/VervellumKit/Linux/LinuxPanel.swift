@@ -71,6 +71,8 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
+    /// Disclosure toggles repaint without pulling a reader away from the open section.
+    private var preserveScrollOnNextRender = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
 
@@ -91,6 +93,8 @@ final class LinuxPanel {
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
     private var expandedDrafts: Set<UUID> = []
+    /// Terminal turns whose search and page-reading details are open.
+    private var expandedTrails: Set<UUID> = []
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
@@ -723,6 +727,8 @@ final class LinuxPanel {
     /// already paces published snapshots to ~10 Hz — the same rule `lastRender` used
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
+        let preserveScroll = preserveScrollOnNextRender
+        preserveScrollOnNextRender = false
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
@@ -737,7 +743,7 @@ final class LinuxPanel {
             lastRenderedTurns = turns
             // The same scroll contract as a full render, sampled before the label's
             // height changes: follow the growth only from the bottom.
-            let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+            let follow = !preserveScroll && (scrollToNewest || GTK.isScrolledToBottom(threadScroller))
             scrollToNewest = false
             gtk_label_set_markup(vv_label(label),
                                  PangoMarkup.answer(live.answer, sources: live.sources))
@@ -752,7 +758,7 @@ final class LinuxPanel {
         // had scrolled up to re-read is left where they were; one who was at the end
         // follows the answer as it grows. The rebuild keeps the scroller's value, so
         // without this a new question and its answer landed below the fold.
-        let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+        let follow = !preserveScroll && (scrollToNewest || GTK.isScrolledToBottom(threadScroller))
         scrollToNewest = false
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
@@ -924,6 +930,30 @@ final class LinuxPanel {
                 && (!turn.stage.isTerminal || !turn.searches.isEmpty
                     || !turn.reading.isEmpty || turn.stage == .failed) {
                 GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn)))
+                if let details = PangoMarkup.researchDetails(turn) {
+                    if !turn.stage.isTerminal {
+                        GTK.append(box, GTK.markupLabel(details))
+                    } else {
+                        let id = turn.id
+                        let open = expandedTrails.contains(id)
+                        let toggle = GTK.button(open ? "Hide research details" : "Show research details") { [weak self] in
+                            guard let self else { return }
+                            if self.expandedTrails.contains(id) {
+                                self.expandedTrails.remove(id)
+                            } else {
+                                self.expandedTrails.insert(id)
+                            }
+                            self.preserveScrollOnNextRender = true
+                            self.render()
+                        }
+                        gtk_widget_set_halign(toggle, GTK_ALIGN_START)
+                        gtk_widget_set_tooltip_text(toggle, open
+                            ? "Hide research details"
+                            : "Show the plan, search queries, and page-reading counts")
+                        GTK.append(box, toggle)
+                        if open { GTK.append(box, GTK.markupLabel(details)) }
+                    }
+                }
             }
         }
 
