@@ -101,11 +101,11 @@ enum GTK {
         // The dialog keeps its own reference while presented. Release the constructor's
         // reference after the response signal, exactly once.
         let box = Unmanaged.passRetained(ConfirmBox(onConfirm)).toOpaque()
-        let trampoline: @convention(c) (UnsafeMutableRawPointer?, Int32,
+        let trampoline: @convention(c) (UnsafeMutablePointer<GtkWidget>?, Int32,
                                         UnsafeMutableRawPointer?) -> Void = { instance, response, data in
             guard let instance, let data else { return }
             let confirm = Unmanaged<ConfirmBox>.fromOpaque(data).takeRetainedValue().call
-            gtk_window_destroy(vv_window(instance))
+            gtk_window_destroy(instance)
             g_object_unref(instance)
             if response == Int32(GTK_RESPONSE_ACCEPT.rawValue) { confirm() }
         }
