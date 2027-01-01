@@ -82,13 +82,18 @@ enum GTK {
     /// it as the boxed closure. That is a crash, not a warning.
     static func onActionActivated(_ action: UnsafeMutableRawPointer,
                                   _ handler: @escaping () -> Void) {
+        onThreeArgumentSignal(action, "activate", handler)
+    }
+
+    private static func onThreeArgumentSignal(_ instance: UnsafeMutableRawPointer, _ name: String,
+                                              _ handler: @escaping () -> Void) {
         let box = Unmanaged.passRetained(Box(handler)).toOpaque()
         let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
                                         UnsafeMutableRawPointer?) -> Void = { _, _, data in
             guard let data else { return }
             Unmanaged<Box>.fromOpaque(data).takeUnretainedValue().call()
         }
-        vv_connect(action, "activate",
+        vv_connect(instance, name,
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
 
@@ -503,6 +508,28 @@ enum GTK {
     static func hasAlt(_ modifiers: UInt32) -> Bool { modifiers & vv_mask_alt() != 0 }
 
     // MARK: Styling
+
+    /// How long a theme change takes to reach the widgets' computed styles.
+    private static let themeSettleDelay: TimeInterval = 0.05
+
+    /// Whether the theme draws light text, which is what makes it a dark one. Asked of the
+    /// widget rather than read from the theme's name: names follow no rule.
+    static func hasDarkTheme(_ widget: Widget) -> Bool {
+        var colour = GdkRGBA()
+        gtk_widget_get_color(widget, &colour)
+        return 0.299 * colour.red + 0.587 * colour.green + 0.114 * colour.blue > 0.5
+    }
+
+    /// Calls back after the theme, or the choice of its dark variant, has changed.
+    static func onThemeChanged(_ handler: @escaping () -> Void) {
+        guard let settings = gtk_settings_get_default() else { return }
+        for property in ["gtk-theme-name", "gtk-application-prefer-dark-theme"] {
+            // "notify" has the same three-argument shape as an action's "activate".
+            onThreeArgumentSignal(UnsafeMutableRawPointer(settings), "notify::" + property) {
+                after(themeSettleDelay, handler)
+            }
+        }
+    }
 
     static func applyStylesheet(_ css: String) {
         guard let display = gdk_display_get_default() else { return }

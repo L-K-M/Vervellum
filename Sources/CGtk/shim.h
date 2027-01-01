@@ -95,6 +95,11 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
+/* g_object_set() is variadic. */
+static inline void vv_settings_prefer_dark(GtkSettings *settings) {
+    g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+}
+
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),

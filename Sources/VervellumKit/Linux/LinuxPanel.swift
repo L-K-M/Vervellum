@@ -132,10 +132,20 @@ final class LinuxPanel {
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
         buildLevelSelector()
+        GTK.onThemeChanged { [weak self] in self?.adoptThemeColours() }
+        PangoMarkup.Colour.current = GTK.hasDarkTheme(window) ? .dark : .light
         // Forced here, once `init` is done and `environment` exists — see the
         // property for why it is lazy. Registering is what retains a session after
         // it is detached: the map is the only strong owner of one nobody can see.
         sessions[active.id] = active
+        render()
+    }
+
+    /// Draws again in the other set of colours when the theme turned light or dark.
+    private func adoptThemeColours() {
+        let colours: PangoMarkup.Colours = GTK.hasDarkTheme(window) ? .dark : .light
+        guard colours != PangoMarkup.Colour.current else { return }
+        PangoMarkup.Colour.current = colours
         render()
     }
 
@@ -665,7 +675,7 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\" foreground=\"\(PangoMarkup.Colour.mixed)\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove one below.</span>"))
         }

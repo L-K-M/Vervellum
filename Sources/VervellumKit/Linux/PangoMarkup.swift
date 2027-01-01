@@ -17,17 +17,44 @@ import Foundation
 /// paragraph renders as an error message.
 enum PangoMarkup {
 
-    /// Colours, as hex, mirroring the macOS palette's meaning rather than its exact
-    /// values — GTK draws on a themed background, so these are chosen to read on both
-    /// the light and dark Adwaita palettes.
+    /// Colours, as hex, mirroring the macOS palette's meaning rather than its exact values.
+    ///
+    /// Two sets, because no one colour reads on both a light and a dark background: the
+    /// reds and violets that are clear on white were under 2:1 on dark Adwaita. A test
+    /// holds every one of them to 4.5:1.
+    struct Colours: Equatable {
+        let accent: String
+        let secondary: String
+        let supported: String
+        let contradicted: String
+        let mixed: String
+        let insufficient: String
+        let opinion: String
+
+        static let light = Colours(accent: "#a34f08", secondary: "#666666", supported: "#217a4a",
+                                   contradicted: "#b32d2d", mixed: "#85590a",
+                                   insufficient: "#5a6a80", opinion: "#6a54a8")
+        static let dark = Colours(accent: "#f2a65e", secondary: "#b4b4b4", supported: "#6fcf97",
+                                  contradicted: "#ff9a94", mixed: "#e5b85c",
+                                  insufficient: "#a9b8cf", opinion: "#c4b3f2")
+
+        var all: [String] {
+            [accent, secondary, supported, contradicted, mixed, insufficient, opinion]
+        }
+    }
+
     enum Colour {
-        static let accent = "#c4630f"
-        static let secondary = "#7a7a7a"
-        static let supported = "#217a4a"
-        static let contradicted = "#b32d2d"
-        static let mixed = "#9a6a10"
-        static let insufficient = "#5a6a80"
-        static let opinion = "#6a54a8"
+        /// The set for the theme on screen. Main thread only, like the widgets it colours;
+        /// the panel sets it and draws again when the theme changes.
+        static var current = Colours.light
+
+        static var accent: String { current.accent }
+        static var secondary: String { current.secondary }
+        static var supported: String { current.supported }
+        static var contradicted: String { current.contradicted }
+        static var mixed: String { current.mixed }
+        static var insufficient: String { current.insufficient }
+        static var opinion: String { current.opinion }
 
         static func verdict(_ verdict: Verdict) -> String {
             switch verdict {

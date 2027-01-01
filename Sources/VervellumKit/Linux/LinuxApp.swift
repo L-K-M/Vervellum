@@ -311,6 +311,11 @@ public enum VervellumLinuxApp {
             return 0
         }
 
+        // Before any window exists, so the first one normally opens in the right style.
+        if let connection = g_application_get_dbus_connection(gapp) {
+            DesktopColourScheme.follow(over: connection)
+        }
+
         GTK.onSignal(UnsafeMutableRawPointer(application), "activate") {
             ensurePanel().show()
         }
