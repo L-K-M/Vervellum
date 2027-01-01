@@ -32,7 +32,7 @@ enum LinuxCommand: Equatable {
         case "--ask":
             self = .ask(flag: first, level: .standard, arguments: Array(arguments.dropFirst()))
         default:
-            if first.hasPrefix("-"), let level = ResearchLevel.named(String(first.dropFirst(2))) {
+            if first.hasPrefix("--"), let level = ResearchLevel.named(String(first.dropFirst(2))) {
                 self = .ask(flag: first, level: level, arguments: Array(arguments.dropFirst()))
             } else if first.hasPrefix("--"),
                       let level = ResearchLevel.ordered.first(where: {

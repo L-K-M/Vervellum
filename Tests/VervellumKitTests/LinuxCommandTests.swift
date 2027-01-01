@@ -39,6 +39,8 @@ final class LinuxCommandTests: XCTestCase {
     func testUnknownOptionsRemainUnknownOptions() {
         XCTAssertEqual(LinuxCommand(arguments: ["--askk", "question"]),
                        .unknownOption("--askk"))
+        XCTAssertEqual(LinuxCommand(arguments: ["-deep-rounds", "question"]),
+                       .unknownOption("-deep-rounds"))
     }
 }
 #endif
