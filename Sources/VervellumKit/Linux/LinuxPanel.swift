@@ -41,7 +41,7 @@ final class LinuxPanel {
     private let queueBox: GTK.Widget
     /// Stable queue rows keep the focused Remove button alive when membership
     /// changes. Rebuilding these rows loses keyboard focus on every removal.
-    private var queueRows: [UUID: (row: GTK.Widget, label: GTK.Widget, remove: GTK.Widget)] = [:]
+    private var queueRows: [UUID: (row: GTK.Widget, label: GTK.Widget, button: GTK.Widget)] = [:]
     private var queueLimitLabel: GTK.Widget?
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
@@ -671,9 +671,8 @@ final class LinuxPanel {
             let warning = GTK.markupLabel(
                 "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
-                + "Stop the run, or remove one below.</span>")
+                + "Stop the run, or remove a question.</span>")
             GTK.append(queueBox, warning)
-            GTK.moveChild(warning, in: queueBox, to: 0)
             queueLimitLabel = warning
         } else if !showsLimit, let warning = queueLimitLabel {
             GTK.removeChild(of: queueBox, warning)
@@ -684,12 +683,14 @@ final class LinuxPanel {
             GTK.removeChild(of: queueBox, cached.row)
             queueRows.removeValue(forKey: id)
         }
+        // Questions only append or leave, so the surviving children already have the
+        // right order. Appending new rows preserves both that order and widget identity.
         for item in queued {
             let detail = item.mode.displayName
                 + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
             let markup =
                 "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
-                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
+                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>"
             if let cached = queueRows[item.id] {
                 GTK.setMarkup(cached.label, markup)
             } else {
@@ -708,11 +709,6 @@ final class LinuxPanel {
                 queueRows[item.id] = (row, label, remove)
             }
         }
-        for (index, item) in queued.enumerated() {
-            if let row = queueRows[item.id]?.row {
-                GTK.moveChild(row, in: queueBox, to: index + (showsLimit ? 1 : 0))
-            }
-        }
     }
 
     private func removeQueued(_ id: UUID) {
@@ -720,8 +716,8 @@ final class LinuxPanel {
         active.removeQueued(id)
         let nextIndex = Self.queueFocusIndex(removedIndex: removedIndex,
                                              remainingCount: active.queue.count)
-        if let nextIndex, let next = queueRows[active.queue[nextIndex].id]?.remove {
-            gtk_widget_grab_focus(next.remove)
+        if let nextIndex, let next = queueRows[active.queue[nextIndex].id]?.button {
+            gtk_widget_grab_focus(next)
         } else {
             gtk_widget_grab_focus(composer)
         }

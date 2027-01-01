@@ -352,10 +352,6 @@ enum GTK {
         gtk_box_remove(vv_box(parent), child)
     }
 
-    static func moveChild(_ child: Widget, in parent: Widget, to index: Int) {
-        gtk_box_reorder_child(vv_box(parent), child, Int32(index))
-    }
-
     static func margins(_ widget: Widget, _ all: Int32) { vv_set_margins(widget, all) }
 
     static func addStyle(_ widget: Widget, _ name: String) {
