@@ -373,6 +373,10 @@ keeps queued-question rows alive when membership changes and moves focus to the
 next Remove button, then the previous one, or the composer. Verify first,
 middle, last and only-item removal while a detached run streams.
 
+Step-5-2's independent #287 is an alternate implementation of the same deletion
+confirmation. It remains open and was not compared with #294's code; choose one
+approach rather than merging both without a behavior and accessibility review.
+
 Historical navigation score: 8.0 · 8/8/8 · M.
 
 Earlier effort: M.
@@ -3743,6 +3747,78 @@ decide whether evidence reading should be more lenient before changing it.
 Found by review and reading; not reproduced.
 
 Where: DirectPageReader.decode. Effort: S.
+
+## Linux-only design follow-ups, step-5-2 (2027-01-02)
+
+This pass reviewed `e38090a` with the ux-design skill and kept Linux/GTK/Wayland
+in scope. The baseline Linux workflow passed, but no Linux host was available
+for a real Wayland, IME, Orca/AT-SPI, contrast or rendered-layout pass. Source
+findings already covered above remain in A17, A20, A23/A24, A27, A28, A30,
+A30a, A46, A76, D02, G01 and G03 rather than being duplicated here. The items
+below are the remaining distinct work.
+
+### L05 · Finish Linux control semantics and target sizes
+
+Accessibility — nice-to-have
+
+Attachment removal now has an accessible name, but its label-sized visual
+target remains small. The composer has no accessible field label, and the
+research-level selector uses a bullet and CSS class rather than a checked
+state. History and queue deletion naming is covered by A28's #287/#294/#296
+work and should not be reimplemented here.
+
+Give the composer an accessible name, use GTK's standard icon-button sizing
+with visible focus, and expose level selection as a checked state where the
+widget permits. Verify with GTK's test accessibility backend and Orca at 200%
+text in light, dark and high-contrast themes. Keep the existing shortcut hint
+and editing chords. Where: LinuxPanel.swift, GTK.swift. Effort: S.
+
+### L06 · Add native command discovery beyond slash commands
+
+Usability and aesthetics — nice-to-have
+
+New, History and Close are custom content-header buttons. There is no native
+application menu or accelerator for New, History, Copy answer, Find, Settings
+or Quit, so `/help` and the desktop entry's hidden actions carry most command
+discovery. Closing hides the window while quitting stops the process and its
+sessions; that difference needs one consistent explanation. The CLI/desktop
+quit action is A76.
+
+Evaluate a GTK header bar or application menu with standard accelerators and
+one close path. Preserve composer editing chords and restore focus after a
+dialog or view change. Test keyboard-only use, a narrow window and long
+translations. Do not claim macOS shortcut parity. Where: LinuxPanel.swift,
+LinuxApp.swift. Effort: M.
+
+### L07 · Prototype a local evidence map
+
+Delight — nice-to-have
+
+A compact claim-to-source view could show whether one source carries an answer
+or several independent sources agree. Use only validated findings and existing
+source numbers; make no model call. Keep words and symbols alongside color,
+retain access to every source, and avoid a decorative dashboard or invented
+confidence score.
+
+Compare it with the simpler cited/page-read filters in D02 on the same
+synthetic completed turn. Accept: every edge resolves to a real source, uncited
+sources remain available, keyboard traversal follows the visual layout, and
+the full answer stays primary. Effort: M.
+
+### L08 · Offer prior-question reuse before spending a request
+
+Delight and research quality — nice-to-have
+
+Before asking, a normalized exact or near-exact question match against saved
+threads could offer Reopen, Ask anyway or Compare, with the prior date and
+model. Never auto-send, silently substitute an old answer, or imply old
+evidence is current. Attachments and history-off need explicit policies.
+
+Match on case, whitespace and punctuation-folded text; preserve Unicode and
+composed characters. Test duplicates across threads, edited follow-ups, a
+deleted match, and cancellation during a run. Prefer this bounded local check
+over another model call. Where: ThreadLibrary.search and LinuxPanel.submit.
+Effort: M.
 
 ## Linux-only pass 2027-01-02
 
