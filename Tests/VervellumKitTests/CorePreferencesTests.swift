@@ -118,6 +118,23 @@ final class CorePreferencesTests: XCTestCase {
         XCTAssertEqual(reloaded.providerSettings.modelName, "some-model")
     }
 
+    func testReloadInvalidatesTheAssembledProviderConfiguration() {
+        let store = MemorySettingsStore(["modelEndpoint": "https://old.example/v1",
+                                         "modelName": "old"])
+        let running = CorePreferences(store: store)
+        XCTAssertEqual(running.providerSettings.modelName, "old")
+
+        let external = CorePreferences(store: store)
+        external.providerSettings = ProviderSettings(modelEndpoint: "https://new.example/v1",
+                                                     modelName: "new",
+                                                     searchEndpoint: ProviderSettings.defaultSearchEndpoint)
+        XCTAssertEqual(running.providerSettings.modelName, "old", "the memo is still populated")
+
+        running.reloadFromStore()
+        XCTAssertEqual(running.providerSettings.modelName, "new")
+        XCTAssertEqual(running.providerSettings.modelEndpoint, "https://new.example/v1")
+    }
+
     /// Clamping on *read* is what makes a corrupted settings file survivable without a
     /// reset — the alternative is an app the user has to delete a file to recover.
     func testClampsCorruptedValuesOnRead() {
