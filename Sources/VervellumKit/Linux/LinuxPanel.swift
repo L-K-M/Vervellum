@@ -27,6 +27,9 @@ final class LinuxPanel {
     private let window: GTK.Widget
     private let threadBox: GTK.Widget
     private let threadScroller: GTK.Widget
+    /// Storage failures sit outside the transcript: they describe the archive, not the
+    /// research, and must never become context sent to the model on the next turn.
+    private let storageBox: GTK.Widget
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
     private let statusLabel: GTK.Widget
@@ -106,6 +109,7 @@ final class LinuxPanel {
 
         let root = GTK.verticalBox(spacing: 0)
         threadBox = GTK.verticalBox(spacing: 18)
+        storageBox = GTK.verticalBox(spacing: 6)
         composer = GTK.textView()
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
@@ -123,6 +127,8 @@ final class LinuxPanel {
         GTK.append(root, header())
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
+        GTK.margins(storageBox, 16)
+        GTK.append(root, storageBox)
         GTK.append(root, footer())
 
         GTK.addStyle(threadBox, "thread")
@@ -136,6 +142,13 @@ final class LinuxPanel {
         // property for why it is lazy. Registering is what retains a session after
         // it is detached: the map is the only strong owner of one nobody can see.
         sessions[active.id] = active
+        environment.archive.onFailureChanged = { [weak self] in
+            guard let self else { return }
+            // Archive callbacks can originate on its private write queue. Storage
+            // failures are read through the queue-safe accessor on the GTK thread.
+            GTK.onMainLoop { self.renderStorageWarnings() }
+        }
+        renderStorageWarnings()
         render()
     }
 
@@ -717,6 +730,64 @@ final class LinuxPanel {
 
     // MARK: Rendering
 
+    /// Shows the archive's existing failure state and a retry only when one can help.
+    /// Kept separate from `render` so streaming never rebuilds the retry button or
+    /// steals focus from it.
+    private func renderStorageWarnings() {
+        GTK.removeAllChildren(of: storageBox)
+        let failures = environment.archive.storageFailures()
+        let markup = Self.storageWarningMarkup(
+            isReadOnly: environment.archive.isReadOnly,
+            readFailure: environment.archive.readFailure,
+            eraseFailure: environment.archive.eraseFailure,
+            saveFailure: failures.save,
+            backupFailure: failures.backup)
+        guard let markup else {
+            gtk_widget_set_visible(storageBox, 0)
+            return
+        }
+        let label = GTK.markupLabel(markup)
+        GTK.addStyle(label, "storage-warning")
+        GTK.append(storageBox, label)
+        if Self.storageWarningCanRetry(eraseFailure: environment.archive.eraseFailure,
+                                       saveFailure: failures.save,
+                                       backupFailure: failures.backup) {
+            let retry = GTK.button("Try again") { [weak self] in
+                guard let self else { return }
+                if self.environment.archive.eraseFailure != nil {
+                    self.environment.archive.retryErase()
+                } else {
+                    self.environment.archive.retrySave()
+                }
+                self.renderStorageWarnings()
+            }
+            gtk_widget_set_halign(retry, GTK_ALIGN_START)
+            GTK.append(storageBox, retry)
+        }
+        gtk_widget_set_visible(storageBox, 1)
+    }
+
+    static func storageWarningCanRetry(eraseFailure: String?, saveFailure: String?,
+                                       backupFailure: String?) -> Bool {
+        eraseFailure != nil || saveFailure != nil || backupFailure != nil
+    }
+
+    static func storageWarningMarkup(isReadOnly: Bool, readFailure: String?,
+                                     eraseFailure: String?, saveFailure: String?,
+                                     backupFailure: String?) -> String? {
+        var messages: [String] = []
+        if isReadOnly {
+            messages.append("This history file was written by a newer Vervellum version. "
+                            + "History is read-only so it is not overwritten.")
+        }
+        messages.append(contentsOf: [readFailure, eraseFailure, saveFailure, backupFailure].compactMap { $0 })
+        guard !messages.isEmpty else { return nil }
+        return messages.map {
+            "<span foreground=\"\(PangoMarkup.Colour.contradicted)\">⚠ "
+                + GTK.escape($0) + "</span>"
+        }.joined(separator: "\n\n")
+    }
+
     /// Rebuilds the thread box from the session on screen.
     ///
     /// There is no redraw throttle of its own here: the session's `SnapshotCoalescer`
@@ -1102,6 +1173,7 @@ final class LinuxPanel {
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
             .status { opacity: 0.7; }
+            .storage-warning { font-size: 0.9em; }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
             """
