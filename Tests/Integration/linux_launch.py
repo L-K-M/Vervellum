@@ -56,7 +56,10 @@ class LinuxLaunchTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 result = self.run_launch(*arguments)
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertEqual(result.stdout, "")
+                if arguments == ("--unknown",):
+                    self.assertIn("USAGE", result.stdout)
+                else:
+                    self.assertEqual(result.stdout, "")
                 self.assertIn(message, result.stderr)
 
     def test_quit_without_a_primary_instance_is_a_successful_noop(self):

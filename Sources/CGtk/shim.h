@@ -41,6 +41,7 @@ static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
 static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICATION(a); }
+static inline GActionGroup        *vv_gapplication_action_group(GApplication *a) { return G_ACTION_GROUP(a); }
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }
 static inline GActionGroup       *vv_action_group(GtkApplication *a) { return G_ACTION_GROUP(a); }
 static inline GAction            *vv_action(GSimpleAction *a) { return G_ACTION(a); }

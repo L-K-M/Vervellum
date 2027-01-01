@@ -242,11 +242,12 @@ public enum VervellumLinuxApp {
     /// Quit is a remote command first: the ordinary shortcut-style invocation asks
     /// the primary instance to exit. With no primary instance there is nothing to
     /// stop, so a successful registration is enough and must not cold-start a panel.
+    /// A plain GApplication, not GtkApplication: registering the latter initializes
+    /// GTK and fails on a displayless host even though quitting needs no window.
     private static func runQuit() -> Int32 {
-        let application = gtk_application_new(applicationID, vv_app_default_flags())!
-        let gapp = vv_gapp(application)
+        let application = g_application_new(applicationID, vv_app_default_flags())!
         var error: UnsafeMutablePointer<GError>?
-        guard g_application_register(gapp, nil, &error) != 0 else {
+        guard g_application_register(application, nil, &error) != 0 else {
             let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
                 ?? "could not reach the session bus"
             FileHandle.standardError.write(Data("vervellum: \(message)\n".utf8))
@@ -254,9 +255,9 @@ public enum VervellumLinuxApp {
             g_object_unref(UnsafeMutableRawPointer(application))
             return 1
         }
-        if g_application_get_is_remote(gapp) != 0 {
-            g_action_group_activate_action(vv_action_group(application), "quit", nil)
-            if let connection = g_application_get_dbus_connection(gapp) {
+        if g_application_get_is_remote(application) != 0 {
+            g_action_group_activate_action(vv_gapplication_action_group(application), "quit", nil)
+            if let connection = g_application_get_dbus_connection(application) {
                 g_dbus_connection_flush_sync(connection, nil, nil)
             }
         }
