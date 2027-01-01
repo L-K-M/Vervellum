@@ -40,6 +40,48 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    func testHistoryProjectionIgnoresStreamingAnswerGrowth() {
+        let now = Date(timeIntervalSince1970: 1_700_000_300)
+        var thread = ResearchThread()
+        var turn = ResearchTurn(question: "What changed?")
+        turn.answer = "Short."
+        thread.turns = [turn]
+        thread.updatedAt = now.addingTimeInterval(-30)
+        let rows = LinuxPanel.historyRows([thread], now: now)
+
+        XCTAssertTrue(LinuxPanel.historyMatches([thread], rows: rows))
+        XCTAssertEqual(rows.first?.relativeAge, "just now")
+
+        var streaming = thread
+        streaming.turns[0].answer = "A much longer streamed answer."
+        streaming.updatedAt = now.addingTimeInterval(-2)
+        XCTAssertTrue(LinuxPanel.historyMatches([streaming], rows: rows),
+                      "answer growth must not rebuild history widgets")
+    }
+
+    func testHistoryProjectionDetectsNewTurnsOrderAndTitle() {
+        let now = Date(timeIntervalSince1970: 1_700_000_300)
+        var first = ResearchThread()
+        first.turns = [ResearchTurn(question: "First question")]
+        first.updatedAt = now.addingTimeInterval(-300)
+        var second = ResearchThread()
+        second.turns = [ResearchTurn(question: "Second question")]
+        second.updatedAt = now.addingTimeInterval(-10)
+        let rows = LinuxPanel.historyRows([second, first], now: now)
+
+        XCTAssertEqual(rows.map(\.relativeAge), ["just now", "5m ago"])
+        XCTAssertTrue(LinuxPanel.historyMatches([second, first], rows: rows))
+        XCTAssertFalse(LinuxPanel.historyMatches([first, second], rows: rows))
+
+        var addedTurn = second
+        addedTurn.turns.append(ResearchTurn(question: "Follow-up"))
+        XCTAssertFalse(LinuxPanel.historyMatches([addedTurn, first], rows: rows))
+
+        var renamed = second
+        renamed.turns[0].question = "A different opening question"
+        XCTAssertFalse(LinuxPanel.historyMatches([renamed, first], rows: rows))
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.

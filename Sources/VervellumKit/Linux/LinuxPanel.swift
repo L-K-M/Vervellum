@@ -87,6 +87,12 @@ final class LinuxPanel {
     /// What the last render drew. The diff against the next snapshot decides between
     /// the in-place answer update and a full rebuild.
     private var lastRenderedTurns: [ResearchTurn] = []
+    /// The visible history rows currently in `threadBox`, and the minute they were
+    /// formatted for. A streaming answer changes the archive snapshot but not these
+    /// rows; comparing this projection avoids rebuilding every row ten times a second.
+    private var lastRenderedHistoryRows: [HistoryRow] = []
+    private var historyViewIsRendered = false
+    private var historyMinute: Int?
 
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
@@ -717,6 +723,33 @@ final class LinuxPanel {
 
     // MARK: Rendering
 
+    struct HistoryRow: Equatable {
+        var id: UUID
+        var title: String
+        var turnCount: Int
+        var relativeAge: String
+    }
+
+    static func historyRows(_ threads: [ResearchThread], now: Date = Date()) -> [HistoryRow] {
+        threads.map { thread in
+            HistoryRow(id: thread.id,
+                       title: thread.title,
+                       turnCount: thread.turns.count,
+                       relativeAge: Formatting.relativeDate(thread.updatedAt, from: now))
+        }
+    }
+
+    /// Whether the rows already on screen still describe this library. Answer text and
+    /// timestamps are deliberately absent: only title, order, and turn count can
+    /// change what a history row draws.
+    static func historyMatches(_ threads: [ResearchThread], rows: [HistoryRow]) -> Bool {
+        guard threads.count == rows.count else { return false }
+        return zip(threads, rows).allSatisfy { thread, row in
+            thread.id == row.id && thread.title == row.title
+                && thread.turns.count == row.turnCount
+        }
+    }
+
     /// Rebuilds the thread box from the session on screen.
     ///
     /// There is no redraw throttle of its own here: the session's `SnapshotCoalescer`
@@ -728,7 +761,8 @@ final class LinuxPanel {
         // arrives at snapshot pace — ten times a second on a long answer — and a full
         // rebuild for it re-parses the markup of every turn the reader is not looking
         // at, on a thread long enough to feel it. One label is repainted instead.
-        if turns.count == lastRenderedTurns.count,
+        if !showsHistory,
+           turns.count == lastRenderedTurns.count,
            let old = lastRenderedTurns.last,
            let live = turns.last,
            turns.dropLast().elementsEqual(lastRenderedTurns.dropLast()),
@@ -748,6 +782,35 @@ final class LinuxPanel {
             return
         }
 
+        // The history list replaces the thread rather than covering it: there is one
+        // content area, and a list the reader cannot scroll is not a list. While it is
+        // up the live thread keeps saving and `onChange` still reaches here at snapshot
+        // pace. Only a changed visible projection rebuilds the rows.
+        if showsHistory {
+            lastRenderedTurns = turns
+            scrollToNewest = false
+            let threads = environment.archive.library.threads
+            let now = Date()
+            let minute = Int(now.timeIntervalSince1970 / 60)
+            let projectionChanged = !Self.historyMatches(threads,
+                                                         rows: lastRenderedHistoryRows)
+            if !historyViewIsRendered || historyMinute != minute || projectionChanged {
+                GTK.removeAllChildren(of: threadBox)
+                turnAnswerLabels = [:]
+                let rows = Self.historyRows(threads, now: now)
+                renderHistory(rows)
+                lastRenderedHistoryRows = rows
+                historyMinute = minute
+                historyViewIsRendered = true
+            }
+            updateFooterStatus()
+            return
+        }
+
+        historyViewIsRendered = false
+        lastRenderedHistoryRows = []
+        historyMinute = nil
+
         // Sampled before the rebuild, which resets the content height: a reader who
         // had scrolled up to re-read is left where they were; one who was at the end
         // follows the answer as it grows. The rebuild keeps the scroller's value, so
@@ -757,39 +820,34 @@ final class LinuxPanel {
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
-        // The history list replaces the thread rather than covering it: there is one
-        // content area, and a list the reader cannot scroll is not a list. While it is
-        // up the live thread keeps saving — `onChange` re-renders whatever view is on,
-        // and the rows are rebuilt from the archive on every entry, so a detached
-        // run's updates are there the next time the list opens.
-        if showsHistory {
-            renderHistory()
-        } else {
-            if active.thread.turns.isEmpty {
-                let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
-                cachedEmptyState = markup
-                GTK.append(threadBox, GTK.markupLabel(markup))
-            }
+        if active.thread.turns.isEmpty {
+            let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
+            cachedEmptyState = markup
+            GTK.append(threadBox, GTK.markupLabel(markup))
+        }
 
-            for turn in active.thread.turns {
-                GTK.append(threadBox, turnView(turn))
-            }
+        for turn in active.thread.turns {
+            GTK.append(threadBox, turnView(turn))
         }
         lastRenderedTurns = active.thread.turns
 
+        updateFooterStatus()
+
+        if follow {
+            // One idle hop later, after the new children have been laid out and the
+            // adjustment's upper bound reflects them.
+            let scroller = threadScroller
+            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+        }
+    }
+
+    private func updateFooterStatus() {
         gtk_label_set_markup(vv_label(statusLabel),
                              showsHistory
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
-
-        if follow, !showsHistory {
-            // One idle hop later, after the new children have been laid out and the
-            // adjustment's upper bound reflects them.
-            let scroller = threadScroller
-            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
-        }
     }
 
     /// The running status line: progress from the live turn, a clock beside it, and
@@ -854,33 +912,34 @@ final class LinuxPanel {
     }
 
     /// The saved threads, newest first, one row each: title, turn count, age, open,
-    /// delete. Built from the archive on entry (see `render`), so a thread a detached
-    /// run finished a minute ago appears with its final turn count.
-    private func renderHistory() {
-        let threads = environment.archive.library.threads
-        guard !threads.isEmpty else {
+    /// delete. The caller supplies the already-compared projection.
+    private func renderHistory(_ rows: [HistoryRow]) {
+        guard !rows.isEmpty else {
             GTK.append(threadBox, GTK.markupLabel(
                 "<span size=\"small\">No saved threads yet. Ask something.</span>"))
             return
         }
-        for thread in threads {
-            let row = GTK.horizontalBox(spacing: 8)
-            let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
+        for row in rows {
+            let rowBox = GTK.horizontalBox(spacing: 8)
+            let turns = "\(row.turnCount) turn\(row.turnCount == 1 ? "" : "s")"
             let label = GTK.markupLabel(
-                "\(GTK.escape(thread.title))\n"
+                "\(GTK.escape(row.title))\n"
                 + "<span size=\"small\" alpha=\"60%\">\(turns) · "
-                + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>")
+                + GTK.escape(row.relativeAge) + "</span>")
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
-            GTK.append(row, GTK.button(content: label) { [weak self] in
-                guard let self else { return }
+            GTK.append(rowBox, GTK.button(content: label) { [weak self] in
+                guard let self,
+                      let thread = self.environment.archive.library.threads
+                        .first(where: { $0.id == row.id })
+                else { return }
                 self.openThread(thread)
             })
-            let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            let id = row.id
+            GTK.append(rowBox, GTK.button("✕") { [weak self] in
                 self?.deleteThread(id: id)
             })
-            GTK.append(threadBox, row)
+            GTK.append(threadBox, rowBox)
         }
     }
 
