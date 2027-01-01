@@ -173,6 +173,15 @@ class ProviderFixtures(unittest.TestCase):
         self.assertEqual(result.stderr, 'usage: vervellum --ask "your question"\n')
         self.assertEqual(self.fixture.requests, [])
 
+    def test_positional_question_is_a_usage_error_without_starting_gtk(self):
+        result = subprocess.run([str(BINARY), "question"], env=self.environment,
+                                text=True, capture_output=True, timeout=CLI_TIMEOUT)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("vervellum: unexpected argument question", result.stderr)
+        self.assertIn("USAGE", result.stderr)
+        self.assertEqual(self.fixture.requests, [])
+
     def test_fixture_disables_page_reading(self):
         settings = json.loads(self.settings_path.read_text())
         self.assertEqual(settings["pageReading"], "off")
@@ -180,6 +189,7 @@ class ProviderFixtures(unittest.TestCase):
     def test_complete_pipeline_and_per_call_accept(self):
         result = self.run_question()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "", "captured stderr must not contain stage progress")
         self.assertIn("Fixture fact [1].", result.stdout)
         self.assertIn("https://retrieved.example/fact", result.stdout)
         self.assertIn("supported", result.stdout.lower())

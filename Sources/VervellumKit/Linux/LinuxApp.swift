@@ -1,5 +1,6 @@
 #if os(Linux)
 import Foundation
+import Glibc
 import CGtk
 
 /// The Linux entry point.
@@ -59,6 +60,12 @@ public enum VervellumLinuxApp {
             printUsage()
             return 2
         default:
+            guard arguments.isEmpty else {
+                FileHandle.standardError.write(Data(
+                    "vervellum: unexpected argument \(arguments[0])\n".utf8))
+                printUsage()
+                return 2
+            }
             return runPanel(asService: false)
         }
     }
@@ -210,7 +217,9 @@ public enum VervellumLinuxApp {
                 // Progress goes to stderr so stdout stays a clean answer that can be
                 // piped. Only stage *changes* are reported, or a streamed answer would
                 // print a line per token.
-                if snapshot.stage != output.lastStage {
+                // Captured stderr has no live display to update. Keep it clear for logs
+                // and command substitution; failures are still reported after the run.
+                if isatty(STDERR_FILENO) != 0, snapshot.stage != output.lastStage {
                     output.lastStage = snapshot.stage
                     FileHandle.standardError.write(Data("… \(snapshot.stage.label)\n".utf8))
                 }
