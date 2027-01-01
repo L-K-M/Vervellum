@@ -919,6 +919,12 @@ final class LinuxPanel {
             let question = GTK.markupLabel(PangoMarkup.question(turn.question))
             GTK.addStyle(question, "question")
             GTK.append(box, question)
+            if let attachments = PangoMarkup.attachmentRows(
+                turn.attachments,
+                historyEnabled: environment.preferences.historyEnabled,
+                isStored: { environment.attachments.exists($0) }) {
+                GTK.append(box, GTK.markupLabel(attachments))
+            }
             // Honor the same preference as macOS; the status bar still shows activity.
             if environment.preferences.showProcessTrail
                 && (!turn.stage.isTerminal || !turn.searches.isEmpty

@@ -289,6 +289,30 @@ enum PangoMarkup {
         "<span weight=\"bold\">" + GTK.escape(text) + "</span>"
     }
 
+    /// The records of what was sent with a question, including whether the bytes are
+    /// still available for a retry. History-off is an intentional storage choice, not a
+    /// missing file, so the two states need different words.
+    static func attachmentRows(_ attachments: [Attachment], historyEnabled: Bool,
+                               isStored: (Attachment) -> Bool) -> String? {
+        guard !attachments.isEmpty else { return nil }
+        return attachments.map { attachment in
+            let kind: String
+            switch attachment.kind {
+            case .image: kind = "Image"
+            case .text: kind = "Text file"
+            case .other: kind = "File"
+            }
+            var detail = attachment.sizeDescription
+            if !historyEnabled {
+                detail += " · not stored because history is off"
+            } else if !isStored(attachment) {
+                detail += " · stored file missing"
+            }
+            return "<span size=\"small\"><b>" + kind + "</b> "
+                + GTK.escape(attachment.name) + "\n" + GTK.escape(detail) + "</span>"
+        }.joined(separator: "\n")
+    }
+
     static func trail(_ turn: ResearchTurn) -> String {
         guard !turn.stage.isTerminal else {
             var parts: [String] = []
