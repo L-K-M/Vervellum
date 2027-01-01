@@ -39,6 +39,10 @@ final class LinuxPanel {
     /// from the reader's point of view except its remove button, which is activated
     /// from outside itself.
     private let queueBox: GTK.Widget
+    /// Stable queue rows keep the focused Remove button alive when membership
+    /// changes. Rebuilding these rows loses keyboard focus on every removal.
+    private var queueRows: [UUID: (row: GTK.Widget, label: GTK.Widget, remove: GTK.Widget)] = [:]
+    private var queueLimitLabel: GTK.Widget?
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
     /// The buttons themselves, in ladder order, built once and then retitled in place.
@@ -660,31 +664,73 @@ final class LinuxPanel {
     /// questions asked at different levels) and its attachments (whose bytes are
     /// invisible once the ask clears the chip row above).
     private func renderQueue() {
-        GTK.removeAllChildren(of: queueBox)
         let queued = active.queue
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
-        if queued.count >= ResearchSession.maxQueued {
-            GTK.append(queueBox, GTK.markupLabel(
+        let showsLimit = queued.count >= ResearchSession.maxQueued
+        if showsLimit, queueLimitLabel == nil {
+            let warning = GTK.markupLabel(
                 "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
-                + "Stop the run, or remove one below.</span>"))
+                + "Stop the run, or remove one below.</span>")
+            GTK.append(queueBox, warning)
+            GTK.moveChild(warning, in: queueBox, to: 0)
+            queueLimitLabel = warning
+        } else if !showsLimit, let warning = queueLimitLabel {
+            GTK.removeChild(of: queueBox, warning)
+            queueLimitLabel = nil
+        }
+        let queuedIDs = Set(queued.map(\.id))
+        for (id, cached) in queueRows where !queuedIDs.contains(id) {
+            GTK.removeChild(of: queueBox, cached.row)
+            queueRows.removeValue(forKey: id)
         }
         for item in queued {
-            let row = GTK.horizontalBox(spacing: 8)
             let detail = item.mode.displayName
                 + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
-            let label = GTK.markupLabel(
+            let markup =
                 "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
                 + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
-            gtk_widget_set_hexpand(label, 1)
-            gtk_label_set_xalign(vv_label(label), 0)
-            GTK.append(row, label)
-            let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.active.removeQueued(id)
-            })
-            GTK.append(queueBox, row)
+            if let cached = queueRows[item.id] {
+                GTK.setMarkup(cached.label, markup)
+            } else {
+                let row = GTK.horizontalBox(spacing: 8)
+                let label = GTK.markupLabel(markup)
+                gtk_widget_set_hexpand(label, 1)
+                gtk_label_set_xalign(vv_label(label), 0)
+                GTK.append(row, label)
+                let id = item.id
+                let remove = GTK.button("✕") { [weak self] in
+                    self?.removeQueued(id)
+                }
+                GTK.setAccessibleLabel("Remove queued question: \(item.question)", on: remove)
+                GTK.append(row, remove)
+                GTK.append(queueBox, row)
+                queueRows[item.id] = (row, label, remove)
+            }
         }
+        for (index, item) in queued.enumerated() {
+            if let row = queueRows[item.id]?.row {
+                GTK.moveChild(row, in: queueBox, to: index + (showsLimit ? 1 : 0))
+            }
+        }
+    }
+
+    private func removeQueued(_ id: UUID) {
+        guard let removedIndex = active.queue.firstIndex(where: { $0.id == id }) else { return }
+        active.removeQueued(id)
+        let nextIndex = Self.queueFocusIndex(removedIndex: removedIndex,
+                                             remainingCount: active.queue.count)
+        if let nextIndex, let next = queueRows[active.queue[nextIndex].id]?.remove {
+            gtk_widget_grab_focus(next.remove)
+        } else {
+            gtk_widget_grab_focus(composer)
+        }
+    }
+
+    /// After removing a row, focus the one that took its place, then its predecessor.
+    static func queueFocusIndex(removedIndex: Int, remainingCount: Int) -> Int? {
+        guard remainingCount > 0 else { return nil }
+        return min(removedIndex, remainingCount - 1)
     }
 
     /// The file-specific semantics behind the deliberately compact visual button.

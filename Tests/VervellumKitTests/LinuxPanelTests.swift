@@ -72,5 +72,15 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testRemovingAQueuedQuestionMovesFocusToItsReplacement() {
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 0, remainingCount: 2), 0)
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 1, remainingCount: 2), 1)
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 2, remainingCount: 2), 1)
+    }
+
+    func testRemovingTheOnlyQueuedQuestionReturnsFocusToTheComposer() {
+        XCTAssertNil(LinuxPanel.queueFocusIndex(removedIndex: 0, remainingCount: 0))
+    }
 }
 #endif
