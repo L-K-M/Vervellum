@@ -428,7 +428,7 @@ final class LinuxPanel {
         case .openSettings:
             GTK.setText(composer, "")
             appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
+                         + "Edit it, then quit and reopen Vervellum to apply the changes.")
         case .openHistory:
             GTK.setText(composer, "")
             showsHistory = true
