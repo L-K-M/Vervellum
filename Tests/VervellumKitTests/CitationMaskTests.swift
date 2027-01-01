@@ -6,35 +6,47 @@ import XCTest
 #endif
 
 final class CitationMaskTests: XCTestCase {
-    func testRawPlaceholdersCannotMoveOrCreateCitations() {
-        let marker = String(CitationMask.placeholder)
-        let mask = CitationMask("\(marker)Wrong. Right [2, 1].\(marker) Last [1]\(marker)", sourceCount: 2)
-        XCTAssertEqual(mask.text, "Wrong. Right \(marker). Last \(marker)")
+    func testRawPrivateUseCharactersSurviveMasking() {
+        let raw = "\u{E000}"
+        let mask = CitationMask("\(raw) Wrong [2, 1]. \(raw) Last [1]\(raw)", sourceCount: 2)
+
+        XCTAssertNotEqual(mask.placeholder, Character(raw))
+        XCTAssertEqual(mask.text.components(separatedBy: raw).count - 1, 3)
         XCTAssertEqual(mask.sourceIndices, [[1, 0], [0]])
-        XCTAssertEqual(mask.text.filter { $0 == CitationMask.placeholder }.count, mask.sourceIndices.count)
+        XCTAssertEqual(mask.text.filter { $0 == mask.placeholder }.count, 2)
+    }
+
+    func testRawPlaceholdersCannotMoveOrCreateCitations() {
+        let raw = "\u{E000}"
+        let mask = CitationMask("\(raw)Wrong. Right [2, 1].\(raw) Last [1]\(raw)", sourceCount: 2)
+        let marker = String(mask.placeholder)
+        XCTAssertEqual(mask.text, "\(raw)Wrong. Right \(marker).\(raw) Last \(marker)\(raw)")
+        XCTAssertEqual(mask.sourceIndices, [[1, 0], [0]])
+        XCTAssertEqual(mask.text.filter { $0 == mask.placeholder }.count, mask.sourceIndices.count)
     }
 
     func testPlaceholderOnlyTextHasNoCitations() {
-        let mask = CitationMask(String(repeating: String(CitationMask.placeholder), count: 3), sourceCount: 2)
-        XCTAssertEqual(mask.text, "")
+        let raw = String(repeating: "\u{E000}", count: 3)
+        let mask = CitationMask(raw, sourceCount: 2)
+        XCTAssertEqual(mask.text, raw)
         XCTAssertTrue(mask.sourceIndices.isEmpty)
     }
 
     func testInlineFragmentsDoNotInventBlockFences() {
         let mask = CitationMask("```items[0]``` claim [1]", sourceCount: 1)
-        XCTAssertEqual(mask.text, "```items[0]``` claim \(CitationMask.placeholder)")
+        XCTAssertEqual(mask.text, "```items[0]``` claim \(mask.placeholder)")
         XCTAssertEqual(mask.sourceIndices, [[0]])
     }
 
     func testCodeAndUnknownCitationsRemainLiteral() {
         let mask = CitationMask("`items[0]` [9] fact [1]", sourceCount: 1)
-        XCTAssertEqual(mask.text, "`items[0]` [9] fact \(CitationMask.placeholder)")
+        XCTAssertEqual(mask.text, "`items[0]` [9] fact \(mask.placeholder)")
         XCTAssertEqual(mask.sourceIndices, [[0]])
     }
 
     func testRangeBecomesOneChipWithEveryMember() {
         let mask = CitationMask("Span [1-3].", sourceCount: 3)
-        XCTAssertEqual(mask.text, "Span \(CitationMask.placeholder).")
+        XCTAssertEqual(mask.text, "Span \(mask.placeholder).")
         XCTAssertEqual(mask.sourceIndices, [[0, 1, 2]])
     }
 
@@ -46,7 +58,7 @@ final class CitationMaskTests: XCTestCase {
 
     func testARangeOverlappingASingleNumberKeepsOneEntry() {
         let mask = CitationMask("Overlap [1-3, 2].", sourceCount: 3)
-        XCTAssertEqual(mask.text, "Overlap \(CitationMask.placeholder).")
+        XCTAssertEqual(mask.text, "Overlap \(mask.placeholder).")
         XCTAssertEqual(mask.sourceIndices, [[0, 1, 2]])
     }
 }

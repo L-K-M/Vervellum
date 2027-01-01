@@ -112,7 +112,7 @@ enum PangoMarkup {
 
         var result = ""
         var pending = citations.makeIterator()
-        for piece in emphasis(mask.text).split(separator: CitationMask.placeholder, omittingEmptySubsequences: false) {
+        for piece in emphasis(mask.text).split(separator: mask.placeholder, omittingEmptySubsequences: false) {
             result += piece
             if let citation = pending.next() { result += citation }
         }

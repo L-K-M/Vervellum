@@ -232,12 +232,11 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasSuffix("</a> &amp; c &gt; d"), markup)
     }
 
-    /// The placeholder is a private-use character; one that arrives in the answer
-    /// must not become a citation.
-    func testAPrivateUseCharacterInTheAnswerIsNotACitation() {
+    /// A private-use character in the answer is content, not a citation sentinel.
+    func testAPrivateUseCharacterInTheAnswerIsPreserved() {
         let markup = PangoMarkup.inline("odd \u{E000} text [1]", sources: sources)
         XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 1)
-        XCTAssertTrue(markup.hasPrefix("odd  text "), markup)
+        XCTAssertTrue(markup.hasPrefix("odd \u{E000} text "), markup)
     }
 
     /// An out-of-range citation stays as the model wrote it, without a link.
