@@ -1,5 +1,16 @@
 # Vervellum research backlog
 
+Linux-only Codex pass 2027-01-02 (step-5-3): reviewed `origin/main` at `e38090a`.
+Four focused PRs are open: #289 (CLI argument errors and non-TTY progress), #292
+(visible page-read/search-summary status in GTK source rows), #299 (reload externally
+edited Linux settings before the next question and retain the empty-state cache), and
+#303 (native GTK history-deletion confirmation and an accessible delete label). The
+shared settings tests pass locally; Linux CI is the rendered/package check. No Linux
+desktop, Wayland compositor, Orca session, real keyring, or user device was available,
+so appearance, focus behavior, shortcut activation, and measured latency remain
+unverified. No other agent's branch or PR was inspected. Remaining Linux work is
+annotated in A17, A18c, A20, A28, A30, A36i, A60h, A83a, G01 and LR05 below.
+
 Mistral Vibe pass 2026-11-21: reviewed against `origin/main` at `1ed52ba`; a full
 read of the shared core, the store/text layer, the macOS views/settings and the
 composer-command layer, plus three parallel helper deep-reads (full write-up in
@@ -250,6 +261,10 @@ Accept: Hung/missing/failing secret-tool, locked keyrings, environment overrides
 
 Where: Sources/VervellumKit/Linux/LinuxSecretStore.swift; LinuxPanel.swift. Earlier effort: M.
 
+Step-5-3 update: #299 removes the avoidable empty-state readiness probe from every
+summon by retaining cached markup. Asking a question still performs synchronous
+readiness checks, so the responsive-GTK acceptance test above remains necessary.
+
 ### A18 · Protect editing shortcuts from global registration
 
 General issues — important
@@ -350,11 +365,24 @@ Accept: VoiceOver/Orca reading order, focus, source actions, errors, and no-resu
 states; keyboard deletion without hover and with undo; controls reachable at larger
 text scale.
 
+Linux pass 2027-01-02: #294 replaces the bare one-click GTK delete with a native
+confirmation naming the thread and stating when deletion stops active research;
+Cancel is the default and the icon button has a thread-specific accessible
+label. Verify the dialog with keyboard and the GTK accessibility backend. #296
+keeps queued-question rows alive when membership changes and moves focus to the
+next Remove button, then the previous one, or the composer. Verify first,
+middle, last and only-item removal while a detached run streams.
+
 Historical navigation score: 8.0 · 8/8/8 · M.
 
 Earlier effort: M.
 
 Escape refinement: while the history query is nonempty, first clear it; only the next Escape closes History. The panel monitor currently intercepts Escape before the responder chain, and backOut cannot see the view-local query. Locations: PanelController.swift:312–324; PanelRootView.swift:1043–1075.
+
+Step-5-3 Linux update: #303 adds a native modal confirmation to the GTK history row,
+with Cancel as the default, the thread title and turn/attachment scope in the message,
+and an accessible `Delete thread <title>` label. Orca reading order, focus restoration,
+large-text layout and the confirm/cancel paths still need a Linux desktop check.
 
 ### A35 · Close the page-reader DNS boundary
 
@@ -521,6 +549,19 @@ Accept: Read-only files and external edits must not produce false saved-state cl
 
 Where: Sources/VervellumKit/Core/Platform/SettingsStore.swift; Sources/VervellumKit/Linux/LinuxEnvironment.swift:141. Earlier effort: M.
 
+Step-5-3 update: #299 reloads valid JSON before a question, retry or follow-up,
+invalidates the provider memo, applies archive settings, and preserves the last valid
+snapshot after malformed edits. It also stops clearing the empty-state markup on every
+summon, removing a redundant synchronous keyring probe. Persistence failures are still
+only logged to stderr, and `textScale` still requires a restart; those parts remain.
+
+Linux pass 2027-01-02 (`e38090a`): #291 adds a persistent panel warning for
+archive read-only, read, erase, save and backup failures with retry where it
+can help. Keep warnings outside transcript/model history and verify recovery
+with synthetic storage failures. #298 corrects `/settings` to say that edits
+require quit and reopen; live reload remains this item's work. The settings
+form is A30, and an actionable first-run empty state remains LR07 below.
+
 ### A20 · Streaming render reuse remainder
 
 Performance problems, stuttering, and jank — nice-to-have
@@ -544,6 +585,16 @@ repeated Source.domain parsing before caching with correct URL invalidation.
 Accept: 50-turn threads, variable-height AppKit rows, long pastes and bursty
 streams retain responsive Stop, stable selection, exact final text and bounded
 queues. Dispatch stays in front ends, never MainActor in Core.
+
+Linux pass 2027-01-02: benchmark 1, 10, 50 and 200 turns at 140% text with long
+answers, many sources and a constrained CPU before changing the renderer. The
+answer-only fast path compares every earlier turn and reparses the complete
+growing answer; every other snapshot change rebuilds all labels. Record
+main-loop frame gaps, redraw counts and memory, not just wall-clock test time.
+Also select text in an older answer and trigger a source landing or queued run:
+full rebuilds currently destroy the selection and do not preserve an exact
+non-bottom reading position. Any widget reuse must retain selection, expanded
+drafts, focus and follow-at-bottom behavior.
 
 Where: Vervellum/Views/ComposerView.swift:161–173; PanelRootView.swift:428;
 Sources/VervellumKit/Linux/LinuxPanel.swift:547–561,628–630. GTK follow-up: 1 day
@@ -622,6 +673,13 @@ Themeable palettes, semantic text colors and some Reduce Motion routes exist. Re
 measurements of every current theme. Verdict-colored sentences also need checking. Pango's fixed secondary #7a7a7a
 (PangoMarkup.swift:25) may miss contrast on dark Adwaita; this is unmeasured.
 Evaluate theme-derived foreground alpha, not another fixed compromise.
+
+Linux pass 2027-01-02: measure every Pango verdict/warning color and the
+secondary text compounded by `.status { opacity: 0.7; }` or `alpha="60%"`
+against actual Adwaita light, dark and high-contrast surfaces. Body and
+essential secondary text need 4.5:1; large text and essential boundaries need
+3:1. Keep glyphs and words as noncolor cues.
+
 Verify an opaque Reduce Transparency fallback, not merely the absence of Liquid
 Glass, and observe transparency changes live. [Panel Reduce Motion changes](https://github.com/L-K-M/Vervellum/pull/214)
 cover the writing caret, source hover and Latest overlay. Verify the live setting
@@ -694,7 +752,20 @@ Accept: Clean install without secret-tool, unavailable keyring, no search key,
 backendDescription. Preserve manually changed desktop bindings unless explicitly
 replaced. Basic history is covered by #154; search is A30a and export A46.
 
+Linux pass 2027-01-02: keep the form native and immediate-applying, with visible
+labels, inline validation and no stored key displayed. Include endpoint, model,
+search backend, readiness, key-storage tier, research level, history retention,
+Return behavior, process trail and text scale. Until the form exists, the
+unconfigured empty state should lead with the first blocking item and one Copy
+setup command / Open settings file action instead of a paragraph about JSON and
+`secret-tool`.
+
 Historical Linux UI parity: 6.0 · 6/6/6 · M. Earlier effort: L.
+
+Step-5-3 update: #299 removes the need to restart after provider or behavior edits, but
+the JSON-only setup surface remains the largest first-run friction. A native GTK
+preferences window should reuse the existing stores and keep keys out of JSON. The
+window also needs a discoverable Quit command (A76).
 
 ### A30a · Search the Linux history list
 
@@ -721,6 +792,13 @@ composer. Test after clicking History and tabbing to a row under Wayland,
 including IME preedit. Try changing the existing History button to Back
 while browsing. Verify return to the prior reading position and focus,
 including at large text sizes in light, dark and high-contrast themes.
+
+Linux pass 2027-01-02: do not rebuild every history row on each detached-run
+snapshot. Diff by thread ID and update only changed metadata. Keep the query on
+no results, offer Clear search, and show thread totals only when known. Shared
+`ThreadLibrary.search` already covers questions, answers, limitations,
+follow-ups, claims, reasoning and source titles/domains; reuse it rather than
+adding a second matcher.
 
 ### A31 · Retry only the failed claim check
 
@@ -948,6 +1026,12 @@ Accept: Only text actually sent to the model earns page-read styling.
 
 Earlier effort: S.
 
+Step-5-3 update: #292 puts the existing `wasRead` distinction directly in every GTK
+source row as `page read` or `search summary`, including hostless sources without a
+dangling separator. The optional magnifier treatment and rendered theme/contrast checks
+remain. `Source.wasRead` is backed by non-empty `fullText`, and the runner clears text
+withheld from the model; do not relabel a fetched-but-unseen page as read.
+
 ### A37 · Compare research across time
 
 Novel, delightful, or quirky ideas worth trying — nice-to-have
@@ -1062,6 +1146,11 @@ numbering, exposed through a save panel and the Linux CLI.
 Accept: multi-turn source-number collisions, failures with partial prose,
 non-ASCII paths, cancellation, denied writes, and history disabled; export only on
 explicit request; existing archive and secret-store boundaries untouched.
+
+Linux pass 2027-01-02: add a per-turn overflow with Copy answer, Copy sources
+and Export Markdown before whole-thread export. Reuse `TranscriptFormatter`
+so citations, findings, limitations and sources stay intact. Report clipboard
+failure instead of showing a false "Copied" notice.
 
 Where: Sources/VervellumKit/Core/Text/TranscriptFormatter.swift; Vervellum/Views/TurnView.swift:189–200. Effort: 1 day (S17). Historical export: 7.7 · 7/7/9 · S; last-answer copy: 4.7 · 5/4/5 · S.
 
@@ -1419,6 +1508,12 @@ Suggested fix: Evaluate colored card spines, theme-following secondary-text alph
 
 Accept: Retain words/symbols, adaptive contrast and accessible counts. No platform parity claim before GUI QA.
 
+Step-5-3 update: #292 adds written evidence status to source rows without introducing
+cards or another badge. Verify contrast in light, dark and high-contrast Adwaita at
+140% text before adding further styling. The custom header, emoji attachment glyphs,
+hourglass queue marker and non-wrapping level row remain polish candidates, not
+verified visual defects.
+
 Historical score: 6.0 · 5/6/7 · M.
 
 ### A61 · Summon-again semantics and the restore target
@@ -1661,7 +1756,17 @@ match each platform's actual features.
 
 Where: Sources/VervellumKit/Linux/LinuxApp.swift:272–276; packaging/debian/ch.lkmc.Vervellum.desktop:13. Quit effort: 2 hours (S18).
 
+Linux pass 2027-01-02: a visible native Quit command is still needed in addition
+to the CLI action. On Flatpak and non-GNOME desktops, shortcut recovery should
+provide Copy command and desktop-specific guidance rather than only a notice
+containing the command. Verify the accepted binding and never claim a universal
+Settings deep link.
+
 Earlier effort: S.
+
+Step-5-3 update: #299 keeps the empty-state markup across summons and invalidates it
+when relevant panel settings change. This removes the repeated readiness/keyring probe
+on the summon path; it does not make credential acquisition asynchronous (A17).
 
 ### A77c · Preserve a dragged panel position
 
@@ -1771,6 +1876,10 @@ draft. Define a reachable recovery path for history-off and evicted threads
 before changing pruneSessions. Test that another thread never receives the
 files, no unsent bytes reach disk, nothing automatically retries, and discard
 or thread deletion releases the retained bytes.
+
+Step-5-3 confirmation: this remains open. The callback still restores queued questions
+only for the active session, so a detached failure can lose their text and in-memory
+attachment bytes. Treat it as a data-loss fix, not a polish item.
 
 ### A84 · Restore activation when Vervellum is frontmost at summon
 
@@ -1976,7 +2085,16 @@ that preserves the selector's semantic groups and separators.
 
 Accept: 140% text and narrow windows retain readable labels and reachable controls.
 
+Linux pass 2027-01-02: compare a native dropdown or compact segmented control
+with the five-button row using the same levels and spending summary. Keep the
+semantic No search / staged rounds / agent-loop groups and typed per-question
+overrides. Validate at 560 px, 200% text and long translations before adopting.
+
 Where: Sources/VervellumKit/Linux/LinuxPanel.swift:181–209.
+
+Step-5-3 confirmation: the row is still a non-wrapping GtkBox. Test 140% text, a long
+translated level name, and the narrowest usable window before replacing it; preserve
+the existing in-place focus behavior when a level button is activated.
 
 ### G02 · Refresh relative history dates while visible
 
@@ -2004,6 +2122,11 @@ the existing stylesheet as fallback and respecting the actual appearance scheme.
 
 Accept: Both schemes, contrast and live preference changes need GUI verification.
 Use the existing preference, not another Linux-only theme store.
+
+Linux pass 2027-01-02: replace attachment/queue emoji with a consistent symbolic
+family or plain text, and use sentence-case Pango section headings. Verify
+missing-glyph behavior in Adwaita light/dark/high-contrast at minimum size.
+Keep verdict glyphs because they duplicate meaning independently of color.
 
 Where: Sources/VervellumKit/Core/Platform/ThemePresets.swift; LinuxPanel.stylesheet.
 
@@ -2960,6 +3083,13 @@ Accept: every citation is reachable and readable without a pointer.
 Where: `Vervellum/Views/AnswerTextView.swift`, `MarkdownText.swift` chip view.
 Effort: one day.
 
+Linux pass 2027-01-02: GTK labels already expose source number, title, domain,
+date and page-read/search-summary status in a hover tooltip. Provide the same
+facts to keyboard and AT-SPI users, and add a decisive snippet only where it
+fits. Verify that each link can be enumerated and activated without a pointer;
+otherwise add adjacent Open source and Ask follow-up actions. Refused URLs must
+still never reach GTK's default URI handler.
+
 ### D02 · Cross-highlight citations and source rows
 
 Delight — nice-to-have
@@ -2968,6 +3098,10 @@ Hovering `[7]` underlines source row 7; hovering a row highlights its chips in t
 answer. Pure view state, Reduce-Motion safe.
 
 Accept: both directions highlight; no layout shift.
+
+Linux pass 2027-01-02: a Cited / Page read / All source filter or a jump from a
+claim to its first source would expose the evidence relationship without a new
+decorative panel. Keep all sources available and preserve their numbers.
 
 Where: `Vervellum/Views/AnswerTextView.swift`, source list view. Effort: half a day.
 
@@ -2979,6 +3113,11 @@ Word count, reading time and citation count next to the model name — a pure
 function over `turn.answer`/`turn.sources`, testable in `Formatting`.
 
 Accept: metrics update on stream completion; pure function unit-tested.
+
+Linux pass 2027-01-02: consider a copyable research receipt with question,
+level, model, duration, searches, pages read, cited count and limitations.
+Every value must come from recorded turn state; never invent metrics or add a
+celebratory badge.
 
 Where: `Vervellum/Views/TurnView.swift` footer; `Formatting`. Effort: half a day.
 
@@ -3604,3 +3743,82 @@ decide whether evidence reading should be more lenient before changing it.
 Found by review and reading; not reproduced.
 
 Where: DirectPageReader.decode. Effort: S.
+
+## Linux-only pass 2027-01-02
+
+Reviewed against `e38090a` with the ux-design Linux guidance. The host was an
+arm64 Mac, so Linux build, packaging and Xvfb checks run in CI; real GNOME
+Wayland, IME, Orca/AT-SPI and perceived smoothness remain unverified. Findings
+already covered above were consolidated into A18c, A20, A27, A28, A30, A30a,
+A46, A76, D01-D03 and G01/G03. Open implementation PRs remain listed here
+until they land; their acceptance checks are not waived by opening a PR.
+
+### LR01 · Protect a nonempty Linux draft on New
+
+Usability — important
+
+`LinuxPanel.newThread` clears composer text and pending attachment bytes
+immediately. A pasted screenshot exists nowhere else until submitted. History
+switching preserves the draft, so the loss is specific to New and `/clear`.
+
+Offer a native Keep editing / Start new thread confirmation when either text or
+attachments exist. Keep the current Escape sequence unchanged. A confirmed
+switch must not cancel a detached run, and the empty-draft path should stay
+immediate. Accept: multiline drafts, attachments, both Return settings and a
+detached run retain their state until the user chooses. Where: LinuxPanel.swift.
+Effort: M.
+
+### LR02 · Reject accidental positional CLI arguments
+
+Bugs — important. Implementation open in #288.
+
+Before the fix, any first argument not beginning with `-` started GTK, so a typo
+on a headless host failed with a display error. The new `LinuxCommand` parser
+returns usage and exit code 2 for unexpected positional arguments, preserves
+all documented double-dash level flags and aliases, and keeps zero-argument
+panel startup and `--gapplication-service`. GoodPrompt's single-dash regression
+finding is addressed. Accept: Linux parser tests plus executable checks for
+help/version stdout, unknown options, positional typos and missing questions.
+
+### LR03 · Make citation and follow-up links keyboard-operable
+
+Accessibility — important, interaction not yet reproduced.
+
+GTK answer/source/follow-up labels have click handlers, but tests prove markup
+and routing rather than keyboard enumeration or activation. Walk Tab/Shift-Tab,
+Enter and a screen reader's link navigation with focus visible. Confirm Enter
+activates the link rather than submitting the composer. If GtkLabel cannot
+expose the actions reliably, add adjacent Open source and Ask follow-up controls.
+Accept: every link has a destination/source-number accessible name and works
+without a pointer; refused URLs never reach GTK's default handler. Effort: M.
+
+### LR04 · Explain what Stop preserved
+
+Delight — nice-to-have
+
+Stopping already preserves the partial answer and returns queued questions with
+their attachments. A factual inline state such as "Stopped · partial answer kept
+· 2 questions returned" makes that recovery visible. Do not imply the partial
+claims were assessed. Accept: cancelled and failed runs report only what was
+actually preserved; no extra notice is persisted as conversation. Effort: S.
+
+### LR05 · Wrap Linux help by terminal display width
+
+General issues — nice-to-have
+
+`LinuxApp.wrapped` measures `String.count` and never splits a word. Wide CJK text can
+therefore exceed the intended 78-column layout, combining marks are miscounted, and a
+long unbroken token can run past the terminal width. This is source-derived, not a
+rendered terminal observation.
+
+Suggested fix: extract a small CLI-only wrapping helper with an injectable display-width
+function. Preserve words when they fit, split overlong tokens safely, and keep the
+hanging indent. Add a pseudo-terminal test for stage progress as well as the captured-
+stderr test in #289, so both sides of the TTY contract stay pinned.
+
+Accept: ASCII, CJK, combining characters, long tokens and empty input remain readable
+at 80 columns; help stays on stdout, errors on stderr, and no progress animation is
+written to a pipe.
+
+Where: Sources/VervellumKit/Linux/LinuxApp.swift (`wrapped`, `printUsage`,
+`runHeadless`). Earlier effort: S.
