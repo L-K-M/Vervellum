@@ -376,7 +376,12 @@ enum PangoMarkup {
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
             let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            // The read/summary distinction is evidence strength, not metadata: keep it
+            // visible in the row instead of requiring a citation tooltip that keyboard
+            // users cannot inspect on demand.
+            return "\(number) \(title)\n"
+                + small(GTK.escape(source.domain) + " · "
+                        + (source.wasRead ? "page read" : "search summary"))
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
         return heading + "\n" + rows.joined(separator: "\n")

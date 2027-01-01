@@ -38,6 +38,18 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasPrefix("As shown "))
     }
 
+    func testSourceRowsShowWhetherThePageWasRead() {
+        let summary = PangoMarkup.sources(sources, cited: [1])!
+        XCTAssertTrue(summary.contains("one.example.com · search summary"), summary)
+        XCTAssertTrue(summary.contains("two.example.com · search summary"), summary)
+
+        let read = Source(number: 2, url: "https://two.example.com", title: "Two",
+                          snippet: "", fullText: "The page.")
+        let markup = PangoMarkup.sources([read], cited: [2])!
+        XCTAssertTrue(markup.contains("two.example.com · page read"), markup)
+        XCTAssertFalse(markup.contains("search summary"), markup)
+    }
+
     /// Hovering a citation says what it cites, which on GTK is one attribute rather than
     /// a hit test: `title` on an `<a>` is the link tooltip a `GtkLabel` already draws.
     func testACitationCarriesItsSourceAsATooltip() {
