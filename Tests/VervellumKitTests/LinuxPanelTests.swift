@@ -28,6 +28,59 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testDeletionConfirmationNamesAttachmentsAndRunningWork() {
+        var first = ResearchTurn(question: "Research topic")
+        first.attachments = [
+            Attachment(kind: .image, name: "one.png", mediaType: "image/png", byteCount: 1),
+            Attachment(kind: .text, name: "two.txt", mediaType: "text/plain", byteCount: 1),
+        ]
+        var thread = ResearchThread()
+        thread.turns = [first]
+
+        let copy = LinuxPanel.deletionConfirmation(for: thread, isRunning: true, queuedCount: 2)
+        XCTAssertEqual(copy.primary, "Delete this thread?")
+        XCTAssertTrue(copy.secondary.contains("2 stored attachments"))
+        XCTAssertTrue(copy.secondary.contains("2 queued questions"))
+
+        thread.turns = []
+        let idle = LinuxPanel.deletionConfirmation(for: thread, isRunning: false, queuedCount: 0)
+        XCTAssertFalse(idle.secondary.contains("attachment"))
+        XCTAssertFalse(idle.secondary.contains("running turn"))
+    }
+
+    func testDeletionKeepsAttachmentsReferencedBySurvivingThreads() {
+        let shared = UUID(), removedOnly = UUID(), survivingOnly = UUID()
+        func turn(_ ids: [UUID]) -> ResearchTurn {
+            var turn = ResearchTurn(question: "Question")
+            turn.attachments = ids.map {
+                Attachment(id: $0, kind: .image, name: "image.png",
+                           mediaType: "image/png", byteCount: 1)
+            }
+            return turn
+        }
+        var removed = ResearchThread(), surviving = ResearchThread()
+        removed.turns = [turn([shared, removedOnly])]
+        surviving.turns = [turn([shared, survivingOnly])]
+
+        XCTAssertEqual(LinuxPanel.unreferencedAttachmentIDs(removed: removed,
+                                                            surviving: [surviving]), [removedOnly])
+    }
+
+    func testAttachmentCleanupWaitsForPrimaryAndBackup() {
+        XCTAssertTrue(LinuxPanel.deletionWasSaved(readOnly: false, readFailure: nil,
+                                                  eraseFailure: nil, libraryIsTrustworthy: true,
+                                                  saveFailure: nil, backupFailure: nil))
+        XCTAssertFalse(LinuxPanel.deletionWasSaved(readOnly: true, readFailure: nil,
+                                                   eraseFailure: nil, libraryIsTrustworthy: true,
+                                                   saveFailure: nil, backupFailure: nil))
+        XCTAssertFalse(LinuxPanel.deletionWasSaved(readOnly: false, readFailure: "read",
+                                                   eraseFailure: nil, libraryIsTrustworthy: true,
+                                                   saveFailure: nil, backupFailure: nil))
+        XCTAssertFalse(LinuxPanel.deletionWasSaved(readOnly: false, readFailure: nil,
+                                                   eraseFailure: nil, libraryIsTrustworthy: true,
+                                                   saveFailure: nil, backupFailure: "backup"))
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,

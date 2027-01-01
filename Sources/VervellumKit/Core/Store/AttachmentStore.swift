@@ -172,6 +172,25 @@ final class AttachmentStore {
         fileManager.fileExists(atPath: url(for: attachment.id).path)
     }
 
+    /// Removes exactly the IDs a caller has established are no longer referenced.
+    /// Missing files are already removed, so deletion is idempotent. Every ID is
+    /// attempted before the last failure is thrown; this is not a reachability sweep and
+    /// must not be handed IDs that another thread or a pending question still names.
+    func removeFiles(for ids: Set<UUID>) throws {
+        var failure: Error?
+        for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
+            do {
+                try fileManager.removeItem(at: url(for: id))
+            } catch {
+                let nsError = error as NSError
+                if nsError.domain == NSCocoaErrorDomain
+                    && nsError.code == NSFileNoSuchFileError { continue }
+                failure = error
+            }
+        }
+        if let failure { throw failure }
+    }
+
     // MARK: Sweeping
 
     /// Deletes every stored file that no surviving attachment refers to.

@@ -62,6 +62,18 @@ final class AttachmentStoreTests: XCTestCase {
         XCTAssertFalse(store.exists(record()))
     }
 
+    func testTargetedRemovalIsIdempotentAndLeavesOtherFiles() throws {
+        let store = AttachmentStore(directory: directory)
+        let removed = record(), surviving = record()
+        try store.write(Data([1]), for: removed)
+        try store.write(Data([2]), for: surviving)
+
+        try store.removeFiles(for: [removed.id, UUID()])
+        XCTAssertFalse(store.exists(removed))
+        XCTAssertTrue(store.exists(surviving))
+        XCTAssertNoThrow(try store.removeFiles(for: [removed.id]))
+    }
+
     /// A stored file is outside the intake path: it may have been replaced by hand or
     /// by a damaged sync. Reading only through the shared cap prevents a retry or panel
     /// preview from allocating an arbitrarily large file before it can be refused.

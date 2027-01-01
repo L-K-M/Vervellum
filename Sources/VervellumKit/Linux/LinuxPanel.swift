@@ -878,7 +878,7 @@ final class LinuxPanel {
             })
             let id = thread.id
             GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
+                self?.confirmDeleteThread(id: id)
             })
             GTK.append(threadBox, row)
         }
@@ -896,19 +896,110 @@ final class LinuxPanel {
         }
     }
 
+    static func deletionConfirmation(for thread: ResearchThread, isRunning: Bool,
+                                     queuedCount: Int) -> (primary: String, secondary: String) {
+        let attachmentCount = Set(thread.turns.flatMap { $0.attachments.map(\.id) }).count
+        let attachments = attachmentCount == 0 ? ""
+            : " and its \(attachmentCount) stored attachment\(attachmentCount == 1 ? "" : "s")"
+        var secondary = "“\(thread.title)”\(attachments) will be deleted. This can’t be undone."
+        if isRunning, queuedCount > 0 {
+            secondary += " The running turn and \(queuedCount) queued question"
+                + "\(queuedCount == 1 ? "" : "s") will stop."
+        } else if isRunning {
+            secondary += " The running turn will stop."
+        }
+        return ("Delete this thread?", secondary)
+    }
+
+    static func unreferencedAttachmentIDs(removed: ResearchThread,
+                                          surviving: [ResearchThread]) -> Set<UUID> {
+        let live = Set(surviving.flatMap { $0.turns.flatMap { $0.attachments.map(\.id) } })
+        return Set(removed.turns.flatMap { $0.attachments.map(\.id) }).subtracting(live)
+    }
+
+    static func deletionWasSaved(readOnly: Bool, readFailure: String?, eraseFailure: String?,
+                                 libraryIsTrustworthy: Bool, saveFailure: String?,
+                                 backupFailure: String?) -> Bool {
+        !readOnly && readFailure == nil && eraseFailure == nil && libraryIsTrustworthy
+            && saveFailure == nil && backupFailure == nil
+    }
+
+    private func deletionStorageIsHealthy() -> Bool {
+        let failures = environment.archive.storageFailures()
+        return Self.deletionWasSaved(readOnly: environment.archive.isReadOnly,
+                                     readFailure: environment.archive.readFailure,
+                                     eraseFailure: environment.archive.eraseFailure,
+                                     libraryIsTrustworthy: environment.archive.libraryIsTrustworthy,
+                                     saveFailure: failures.save, backupFailure: failures.backup)
+    }
+
+    private func confirmDeleteThread(id: UUID) {
+        guard let thread = environment.archive.library.threads.first(where: { $0.id == id }) else {
+            return
+        }
+        guard deletionStorageIsHealthy() else {
+            appendNotice("The thread library is not fully writable. Nothing was deleted. "
+                + "Fix the storage problem and try again.")
+            return
+        }
+        let session = sessions[id]
+        let copy = Self.deletionConfirmation(for: thread, isRunning: session?.isRunning == true,
+                                             queuedCount: session?.queue.count ?? 0)
+        let dialog = GTK.messageDialog(parent: window, primary: copy.primary,
+                                       secondary: copy.secondary)
+        gtk_window_set_title(vv_window(dialog), "Delete thread")
+        _ = GTK.addDialogButton(dialog, title: "Cancel", response: GTK.responseCancel)
+        let delete = GTK.addDialogButton(dialog, title: "Delete thread",
+                                         response: GTK.responseAccept)
+        GTK.addStyle(delete, "destructive-action")
+        GTK.setDefaultDialogResponse(dialog, GTK.responseCancel)
+        GTK.onDialogResponse(dialog) { [weak self] response in
+            gtk_window_destroy(vv_window(dialog))
+            guard response == GTK.responseAccept else { return }
+            self?.deleteThread(id: id)
+        }
+        gtk_window_present(vv_window(dialog))
+    }
+
     /// Removes a thread from the archive, and with it the session working on it:
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
     private func deleteThread(id: UUID) {
+        guard let thread = environment.archive.library.threads.first(where: { $0.id == id }) else {
+            return
+        }
         environment.archive.delete(id: id)
+        environment.archive.flush()
+        let saved = deletionStorageIsHealthy()
+        let attachmentIDs = Self.unreferencedAttachmentIDs(
+            removed: thread, surviving: environment.archive.library.threads)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)
+
+        var cleanupFailed = false
+        if saved {
+            do {
+                try environment.attachments.removeFiles(for: attachmentIDs)
+            } catch {
+                cleanupFailed = true
+                StandardErrorLog().write(.warning, "Could not remove every attachment for a "
+                    + "deleted thread (\(ResearchError.safeLabel(for: error))).")
+            }
+        }
+
         if active.thread.id == id {
             // Before `activate`, which renders: the reader is still in the list.
             showsHistory = true
             activate(makeSession(thread: ResearchThread()))
         } else {
             render()
+        }
+        if !saved {
+            appendNotice("The thread was removed on screen, but the deletion was not fully saved. "
+                + "Its attachment files were kept. Fix the storage problem before retrying.")
+        } else if cleanupFailed {
+            appendNotice("The thread was deleted, but some attachment files could not be removed. "
+                + "They were left in the attachments folder beside threads.json.")
         }
     }
 

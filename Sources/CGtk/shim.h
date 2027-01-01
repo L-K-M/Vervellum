@@ -34,6 +34,7 @@
 /* ---- Upcasts (the GTK_*() / G_*() macros) ---------------------------------- */
 
 static inline GtkWindow          *vv_window(GtkWidget *w)     { return GTK_WINDOW(w); }
+static inline GtkDialog          *vv_dialog(GtkWidget *w)     { return GTK_DIALOG(w); }
 static inline GtkBox             *vv_box(GtkWidget *w)        { return GTK_BOX(w); }
 static inline GtkLabel           *vv_label(GtkWidget *w)      { return GTK_LABEL(w); }
 static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTON(w); }
@@ -135,6 +136,33 @@ static inline GApplicationFlags vv_app_default_flags(void) {
     return G_APPLICATION_FLAGS_NONE;
 #endif
 }
+
+/* ---- Native message dialogs ------------------------------------------------ */
+
+/* gtk_message_dialog_new and format_secondary_text are variadic, so their format
+ * strings and arguments stay here rather than crossing the Swift importer. */
+static inline GtkWidget *vv_message_dialog_new(GtkWindow *parent,
+                                                const char *primary,
+                                                const char *secondary) {
+    GtkWidget *dialog = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL,
+                                                GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
+                                                "%s", primary);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", secondary);
+    return dialog;
+}
+
+static inline GtkWidget *vv_dialog_add_button(GtkWidget *dialog,
+                                               const char *label,
+                                               int response) {
+    return gtk_dialog_add_button(GTK_DIALOG(dialog), label, response);
+}
+
+static inline void vv_dialog_set_default_response(GtkWidget *dialog, int response) {
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), response);
+}
+
+static inline int vv_response_cancel(void)  { return GTK_RESPONSE_CANCEL; }
+static inline int vv_response_accept(void)  { return GTK_RESPONSE_ACCEPT; }
 
 /* ---- Attachments: drops and clipboard reads -------------------------------- */
 

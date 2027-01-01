@@ -41,16 +41,14 @@ final class LinuxEnvironment {
         archive = threadArchive
         attachments = attachmentStore
 
-        // Once, at launch, and only here. A thread stops being referenced when the
-        // archive prunes it or a crash interrupted a write, and neither says so out
-        // loud; sweeping by reachability at the one moment the whole library is in hand
+        // Launch sweeping happens once, before new work can race it. A thread stops being
+        // referenced when the archive prunes it or a crash interrupted a write, and neither
+        // says so out loud; sweeping by reachability while the whole library is in hand
         // costs a directory listing and cannot delete anything a thread still names.
         //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
-        // deliberately wrong in — see `AttachmentStore.sweep`.
+        // Explicit deletion removes targeted, newly unreferenced IDs after both the
+        // archive and its backup save. This launch sweep remains the fallback for prunes
+        // and interrupted writes, which have no single attachment ID list to remove.
         //
         // Never on a library that could not be read. A corrupt or half-written thread
         // file leaves an empty library behind, and sweeping against that would delete
@@ -63,10 +61,10 @@ final class LinuxEnvironment {
                 .map { $0.id }))
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
-            // names and the sweep above was skipped. Said out loud, because this front
-            // end has no delete and therefore no second moment to sweep at: if the file
-            // stays unreadable, this launch is every launch, and the bytes accumulate
-            // with nothing anywhere reporting why.
+            // names and the sweep above was skipped. Explicit deletion also refuses to
+            // remove bytes while the library is unreadable: if the file stays unreadable,
+            // this launch is every launch, and the bytes accumulate with no safe way to
+            // tell which ones are still named.
             StandardErrorLog().write(.warning, "Could not read the thread library, so "
                 + "nothing in \(attachmentDirectory.path) was removed: an attachment "
                 + "cannot be shown to be unreferenced while the threads that would "

@@ -92,6 +92,20 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
 
+    /// Connects a `GtkDialog`'s "response" signal with its exact three-argument shape.
+    static func onDialogResponse(_ dialog: Widget,
+                                 _ handler: @escaping (Int32) -> Void) {
+        let box = Unmanaged.passRetained(ResponseBox(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, gint,
+                                        UnsafeMutableRawPointer?) -> Void = { _, response, data in
+            guard let data else { return }
+            Unmanaged<ResponseBox>.fromOpaque(data).takeUnretainedValue()
+                .call(Int32(response))
+        }
+        vv_connect(UnsafeMutableRawPointer(dialog), "response",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releaseResponseBox)
+    }
+
     /// Connects a `GtkLabel`'s "activate-link", which fires when a markup link is
     /// clicked. Returning true suppresses GTK's own handler.
     static func onLinkActivated(_ label: Widget, _ handler: @escaping (String) -> Bool) {
@@ -273,6 +287,15 @@ enum GTK {
         Unmanaged<KeyBox>.fromOpaque(data).release()
     }
 
+    private final class ResponseBox {
+        let call: (Int32) -> Void
+        init(_ call: @escaping (Int32) -> Void) { self.call = call }
+    }
+    private static let releaseResponseBox: GClosureNotify = { data, _ in
+        guard let data else { return }
+        Unmanaged<ResponseBox>.fromOpaque(data).release()
+    }
+
     private final class LinkBox {
         let call: (String) -> Bool
         init(_ call: @escaping (String) -> Bool) { self.call = call }
@@ -329,6 +352,22 @@ enum GTK {
     }
 
     // MARK: Layout
+
+    static func messageDialog(parent: Widget, primary: String, secondary: String) -> Widget {
+        vv_message_dialog_new(vv_window(parent), primary, secondary)
+    }
+
+    static func addDialogButton(_ dialog: Widget, title: String,
+                                response: Int32) -> Widget {
+        vv_dialog_add_button(dialog, title, response)
+    }
+
+    static func setDefaultDialogResponse(_ dialog: Widget, response: Int32) {
+        vv_dialog_set_default_response(dialog, response)
+    }
+
+    static var responseCancel: Int32 { vv_response_cancel() }
+    static var responseAccept: Int32 { vv_response_accept() }
 
     /// Keep borrowed widget pointers valid when the window manager closes the panel.
     static func hideOnClose(_ window: Widget) {
