@@ -92,6 +92,28 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
 
+    /// A native modal confirmation. Cancel is the default and the accepted action
+    /// names exactly what will happen rather than falling back to a generic "OK".
+    static func confirm(_ parent: Widget, title: String, message: String,
+                        confirmTitle: String, onConfirm: @escaping () -> Void) {
+        let dialog = vv_confirmation_dialog_new(vv_window(parent), title, message, confirmTitle)!
+        g_object_ref_sink(dialog)
+        // The dialog keeps its own reference while presented. Release the constructor's
+        // reference after the response signal, exactly once.
+        let box = Unmanaged.passRetained(ConfirmBox(onConfirm)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, Int32,
+                                        UnsafeMutableRawPointer?) -> Void = { instance, response, data in
+            guard let instance, let data else { return }
+            let confirm = Unmanaged<ConfirmBox>.fromOpaque(data).takeRetainedValue().call
+            gtk_window_destroy(vv_window(instance))
+            g_object_unref(instance)
+            if response == Int32(GTK_RESPONSE_ACCEPT.rawValue) { confirm() }
+        }
+        vv_connect(UnsafeMutableRawPointer(dialog), "response",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, nil)
+        gtk_window_present(vv_window(dialog))
+    }
+
     /// Connects a `GtkLabel`'s "activate-link", which fires when a markup link is
     /// clicked. Returning true suppresses GTK's own handler.
     static func onLinkActivated(_ label: Widget, _ handler: @escaping (String) -> Bool) {
@@ -276,6 +298,11 @@ enum GTK {
     private final class LinkBox {
         let call: (String) -> Bool
         init(_ call: @escaping (String) -> Bool) { self.call = call }
+    }
+
+    private final class ConfirmBox {
+        let call: () -> Void
+        init(_ call: @escaping () -> Void) { self.call = call }
     }
     private static let releaseLinkBox: GClosureNotify = { data, _ in
         guard let data else { return }

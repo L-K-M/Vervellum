@@ -72,5 +72,18 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testDeleteConfirmationNamesTheThread() {
+        let message = LinuxPanel.deleteConfirmationMessage(title: "A long research title", isRunning: false)
+        XCTAssertTrue(message.contains("\"A long research title\""))
+        XCTAssertTrue(message.contains("saved history"))
+        XCTAssertFalse(message.contains("stops that run"))
+    }
+
+    func testDeleteConfirmationWarnsBeforeStoppingResearch() {
+        let message = LinuxPanel.deleteConfirmationMessage(title: "In flight", isRunning: true)
+        XCTAssertTrue(message.contains("Research is still running"))
+        XCTAssertTrue(message.contains("stops that run"))
+    }
 }
 #endif

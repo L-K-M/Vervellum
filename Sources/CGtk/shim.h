@@ -101,6 +101,23 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
+/* GtkMessageDialog's constructor is variadic and GtkDialog's response signal has
+ * a different arity from the button signals used elsewhere. Keep both at this seam. */
+static inline GtkWidget *vv_confirmation_dialog_new(GtkWindow *parent,
+                                                    const char *title,
+                                                    const char *message,
+                                                    const char *confirm_title) {
+    GtkWidget *dialog = gtk_message_dialog_new(parent,
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s", title);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", message);
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog),
+                           "Cancel", GTK_RESPONSE_CANCEL,
+                           confirm_title, GTK_RESPONSE_ACCEPT, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+    return dialog;
+}
+
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;

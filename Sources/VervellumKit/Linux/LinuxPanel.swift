@@ -876,12 +876,31 @@ final class LinuxPanel {
                 guard let self else { return }
                 self.openThread(thread)
             })
-            let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
-            })
+            let remove = GTK.button("✕") { [weak self] in
+                self?.confirmDeleteThread(thread)
+            }
+            GTK.setAccessibleLabel("Delete \(thread.title) thread", on: remove)
+            GTK.append(row, remove)
             GTK.append(threadBox, row)
         }
+    }
+
+    private func confirmDeleteThread(_ thread: ResearchThread) {
+        let isRunning = sessions[thread.id]?.isRunning == true
+        GTK.confirm(window,
+                    title: "Delete this thread?",
+                    message: Self.deleteConfirmationMessage(title: thread.title, isRunning: isRunning),
+                    confirmTitle: "Delete thread") { [weak self] in
+            self?.deleteThread(id: thread.id)
+        }
+    }
+
+    static func deleteConfirmationMessage(title: String, isRunning: Bool) -> String {
+        var message = "\"\(title)\"\n\nThis removes the thread from saved history."
+        if isRunning {
+            message += " Research is still running, so deleting it stops that run."
+        }
+        return message
     }
 
     /// Opens a saved thread. A session already in the map is resumed rather than
