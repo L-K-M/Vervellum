@@ -325,6 +325,13 @@ Accept: Cover multiline drafts, edited recalled text, suggestions during runs, u
 
 Where: Vervellum/Views/PanelRootView.swift:1108–1129,1370–1397; ComposerView.swift:133. Earlier effort: M.
 
+Linux extension to A23 (source inspection, e38090a). LinuxPanel.askFollowup
+overwrites typed text and tells attachment users Return sends even when
+submitOnReturn is off. Prototype Insert and Dismiss beside the suggestion
+when a draft exists. Preserve text and files until explicit insertion, then
+restore composer focus. Test multiline drafts, both Return settings and
+keyboard activation during a run.
+
 ### A28 · History keyboard model beyond the Delete control
 
 Usability: speed, convenience, clarity — important
@@ -701,6 +708,19 @@ session identity and the result completeness required by R06.
 Accept: Empty, no-results, live/detached and read-only threads remain navigable.
 No duplicate writers or second archive format; keep any README parity claims
 scoped until this exists.
+
+GTK History interaction checks for A30a (source inspection, e38090a).
+LinuxPanel.render clears turnAnswerLabels in History, so streamed updates
+miss the answer fast path and rebuild the list. Profile 2,000 synthetic
+threads during a long answer. Count new widgets and measure frame times.
+Retain unchanged rows by thread ID, preserving scroll and keyboard focus
+while reflecting saves, deletions and final metadata.
+
+The Escape hint appears in History but wireComposer observes keys on the
+composer. Test after clicking History and tabbing to a row under Wayland,
+including IME preedit. Try changing the existing History button to Back
+while browsing. Verify return to the prior reading position and focus,
+including at large text sizes in light, dark and high-contrast themes.
 
 ### A31 · Retry only the failed claim check
 
@@ -1737,6 +1757,20 @@ and currently active sessions. Rough effort: about half a day.
 
 The returned queue also pins its `PendingAttachment` bytes: a dropped screenshot's
 megabytes are held for the process lifetime because nothing else refers to them.
+
+### A83a · Recover waiting questions after a detached Linux run fails
+
+ResearchSession clears its queue before calling onQueueReturned. In
+LinuxPanel.makeSession the callback ignores sessions other than the active
+one (source inspection, e38090a). Start a delayed synthetic failure, queue a
+question with a pasted screenshot, then switch threads before failure.
+
+Keep returned items in memory by session ID with level and files intact.
+Offer recovery or explicit discard on reopening without replacing a newer
+draft. Define a reachable recovery path for history-off and evicted threads
+before changing pruneSessions. Test that another thread never receives the
+files, no unsent bytes reach disk, nothing automatically retries, and discard
+or thread deletion releases the retained bytes.
 
 ### A84 · Restore activation when Vervellum is frontmost at summon
 
