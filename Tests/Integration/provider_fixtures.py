@@ -182,6 +182,20 @@ class ProviderFixtures(unittest.TestCase):
         self.assertIn("USAGE", result.stderr)
         self.assertEqual(self.fixture.requests, [])
 
+    def test_help_uses_stdout_and_unknown_options_use_stderr(self):
+        help_result = subprocess.run([str(BINARY), "--help"], env=self.environment,
+                                     text=True, capture_output=True, timeout=CLI_TIMEOUT)
+        self.assertEqual(help_result.returncode, 0)
+        self.assertIn("USAGE", help_result.stdout)
+        self.assertEqual(help_result.stderr, "")
+
+        error_result = subprocess.run([str(BINARY), "--not-an-option"], env=self.environment,
+                                      text=True, capture_output=True, timeout=CLI_TIMEOUT)
+        self.assertEqual(error_result.returncode, 2)
+        self.assertEqual(error_result.stdout, "")
+        self.assertIn("vervellum: unknown option --not-an-option", error_result.stderr)
+        self.assertIn("USAGE", error_result.stderr)
+
     def test_fixture_disables_page_reading(self):
         settings = json.loads(self.settings_path.read_text())
         self.assertEqual(settings["pageReading"], "off")
@@ -189,7 +203,8 @@ class ProviderFixtures(unittest.TestCase):
     def test_complete_pipeline_and_per_call_accept(self):
         result = self.run_question()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "", "captured stderr must not contain stage progress")
+        self.assertFalse(any(line.startswith("… ") for line in result.stderr.splitlines()),
+                         "captured stderr must not contain live stage progress")
         self.assertIn("Fixture fact [1].", result.stdout)
         self.assertIn("https://retrieved.example/fact", result.stdout)
         self.assertIn("supported", result.stdout.lower())

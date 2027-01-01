@@ -57,13 +57,13 @@ public enum VervellumLinuxApp {
                 return ask(arguments, flag: flag, level: level)
             }
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
-            printUsage()
+            printUsage(to: .standardError)
             return 2
         default:
             guard arguments.isEmpty else {
                 FileHandle.standardError.write(Data(
                     "vervellum: unexpected argument \(arguments[0])\n".utf8))
-                printUsage()
+                printUsage(to: .standardError)
                 return 2
             }
             return runPanel(asService: false)
@@ -121,7 +121,7 @@ public enum VervellumLinuxApp {
         return lines.joined(separator: "\n" + padding)
     }
 
-    private static func printUsage() {
+    private static func printUsage(to destination: FileHandle = .standardOutput) {
         // Two columns, wrapped at the width the rest of this text is written to, with a
         // hanging indent under the flag. Built rather than typed because the summaries
         // come from `ResearchLevel` — the same words the panel and `/help` show — and
@@ -139,7 +139,7 @@ public enum VervellumLinuxApp {
             let prose = level.summary
             return flag + wrapped(prose, width: 78 - gutter, indent: gutter)
         }.joined(separator: "\n")
-        print("""
+        let output = """
             vervellum — a hotkey-summoned research panel
 
             USAGE
@@ -166,6 +166,7 @@ public enum VervellumLinuxApp {
               supplied as VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, which is the
               right answer for a script or a container.
             """)
+        destination.write(Data((output + "\n").utf8))
     }
 
     // MARK: Headless
