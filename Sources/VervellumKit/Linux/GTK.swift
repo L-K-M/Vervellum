@@ -428,6 +428,13 @@ enum GTK {
                                  gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment))
     }
 
+    /// Scrolls to the beginning after a rebuilt thread. A saved thread is read from
+    /// its question downward, not from its last streamed line.
+    static func scrollToTop(_ scroller: Widget) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, 0)
+    }
+
     /// The composer: a wrapping text view.
     static func textView() -> Widget {
         let view = gtk_text_view_new()!

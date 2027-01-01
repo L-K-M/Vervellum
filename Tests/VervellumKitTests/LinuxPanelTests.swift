@@ -72,5 +72,34 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testOpeningAThreadFromHistoryStartsAtTheTop() {
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: true,
+                                               showsHistory: false,
+                                               scrollToNewest: false,
+                                               scrollToOldest: true,
+                                               isAtBottom: true), .top)
+    }
+
+    func testSwitchingViewsDoesNotInheritHistorysBottomPosition() {
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: true,
+                                               showsHistory: false,
+                                               scrollToNewest: false,
+                                               scrollToOldest: false,
+                                               isAtBottom: true), .keep)
+    }
+
+    func testStreamingFollowsTheBottomOnlyFromTheBottom() {
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: false,
+                                               showsHistory: false,
+                                               scrollToNewest: false,
+                                               scrollToOldest: false,
+                                               isAtBottom: true), .bottom)
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: false,
+                                               showsHistory: false,
+                                               scrollToNewest: false,
+                                               scrollToOldest: false,
+                                               isAtBottom: false), .keep)
+    }
 }
 #endif

@@ -29,6 +29,7 @@ final class LinuxPanel {
     private let threadScroller: GTK.Widget
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
+    private let historyButton: GTK.Widget
     private let statusLabel: GTK.Widget
     /// One row per attached file, above the composer. Rebuilt rather than diffed, like
     /// the thread: there are at most four of them.
@@ -71,6 +72,9 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
+    /// Set when the reader opens a saved thread. Unlike a new answer, which follows the
+    /// bottom, opening a thread starts at its question rather than at the last line.
+    private var scrollToOldest = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
 
@@ -87,6 +91,9 @@ final class LinuxPanel {
     /// What the last render drew. The diff against the next snapshot decides between
     /// the in-place answer update and a full rebuild.
     private var lastRenderedTurns: [ResearchTurn] = []
+    /// Whether the last full render showed History. Switching views must not inherit
+    /// History's at-bottom scroller position and jump the new thread to its end.
+    private var lastRenderWasHistory = false
 
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
@@ -116,6 +123,7 @@ final class LinuxPanel {
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
         sendButton = gtk_button_new_with_label("Ask")!
+        historyButton = gtk_button_new_with_label("History")!
 
         threadScroller = GTK.scrolled(threadBox)
 
@@ -128,6 +136,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireWindowKeys()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -183,13 +192,15 @@ final class LinuxPanel {
         gtk_widget_set_hexpand(title, 1)
         GTK.append(bar, title)
 
-        let history = GTK.button("History") { [weak self] in
+        GTK.onSignal(UnsafeMutableRawPointer(historyButton), "clicked") { [weak self] in
             guard let self else { return }
             self.showsHistory.toggle()
+            self.scrollToOldest = !self.showsHistory
             self.render()
+            if !self.showsHistory { self.restoreComposerFocus() }
         }
-        GTK.addStyle(history, "level")
-        GTK.append(bar, history)
+        GTK.addStyle(historyButton, "level")
+        GTK.append(bar, historyButton)
         GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
         GTK.append(bar, GTK.button("Close") { [weak self] in
             guard let self else { return }
@@ -300,30 +311,7 @@ final class LinuxPanel {
         }
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
-            if GTK.isEscape(keyval) {
-                // The order a user expects to be able to undo things: leave the
-                // history list, then clear a draft and whatever is attached to it,
-                // then close. Closing on the first press would throw away both a
-                // half-typed question and the list they were reading.
-                if self.showsHistory {
-                    self.showsHistory = false
-                    self.render()
-                    return true
-                }
-                // Escape clears a draft first and only then closes, so a half-typed
-                // question is never thrown away by a reflex key press.
-                if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
-                    gtk_widget_set_visible(self.window, 0)
-                } else {
-                    GTK.setText(self.composer, "")
-                    // With the draft, because they are one composer: an Escape that
-                    // emptied the field and left a screenshot attached would send it
-                    // with the next question.
-                    self.pendingAttachments = []
-                    self.renderAttachments()
-                }
-                return true
-            }
+            if GTK.isEscape(keyval) { return self.handleEscape() }
             // Control-V, but only when the clipboard is carrying something a text view
             // cannot show. `readClipboard` answers false for text, and the key then goes
             // to GTK, which pastes it exactly as it always did.
@@ -373,6 +361,42 @@ final class LinuxPanel {
         }
     }
 
+    /// Escape works from every focusable control, not only the composer. A keyboard
+    /// reader who clicked History or tabbed to a level button must still be able to
+    /// undo that navigation with the same key.
+    private func wireWindowKeys() {
+        GTK.observeKeys(window) { [weak self] keyval, _, _ in
+            guard let self, GTK.isEscape(keyval) else { return false }
+            return self.handleEscape()
+        }
+    }
+
+    /// The order a user expects to be able to undo things: leave the history list,
+    /// then clear a draft and whatever is attached to it, then close. Closing on the
+    /// first press would throw away both a half-typed question and the list they were
+    /// reading.
+    @discardableResult
+    private func handleEscape() -> Bool {
+        if showsHistory {
+            showsHistory = false
+            scrollToOldest = true
+            render()
+            restoreComposerFocus()
+            return true
+        }
+        if GTK.text(of: composer).isEmpty, pendingAttachments.isEmpty {
+            gtk_widget_set_visible(window, 0)
+        } else {
+            GTK.setText(composer, "")
+            // With the draft, because they are one composer: an Escape that emptied
+            // the field and left a screenshot attached would send it with the next
+            // question.
+            pendingAttachments = []
+            renderAttachments()
+        }
+        return true
+    }
+
     // MARK: Actions
 
     private func newThread() {
@@ -380,10 +404,12 @@ final class LinuxPanel {
         // Detached, not cancelled: a run in flight on the old session keeps going —
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
+        scrollToOldest = true
         activate(makeSession(thread: ResearchThread()))
         GTK.setText(composer, "")
         pendingAttachments = []
         renderAttachments()
+        restoreComposerFocus()
     }
 
     /// The button: Ask while idle, Stop while a run is in flight.
@@ -750,10 +776,17 @@ final class LinuxPanel {
 
         // Sampled before the rebuild, which resets the content height: a reader who
         // had scrolled up to re-read is left where they were; one who was at the end
-        // follows the answer as it grows. The rebuild keeps the scroller's value, so
-        // without this a new question and its answer landed below the fold.
-        let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+        // follows the answer as it grows. Switching from History must not treat
+        // History's at-bottom position as permission to jump a newly opened thread to
+        // its last line.
+        let scrollIntent = Self.scrollIntent(
+            lastRenderWasHistory: lastRenderWasHistory,
+            showsHistory: showsHistory,
+            scrollToNewest: scrollToNewest,
+            scrollToOldest: scrollToOldest,
+            isAtBottom: GTK.isScrolledToBottom(threadScroller))
         scrollToNewest = false
+        scrollToOldest = false
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
@@ -776,20 +809,50 @@ final class LinuxPanel {
             }
         }
         lastRenderedTurns = active.thread.turns
+        lastRenderWasHistory = showsHistory
 
         gtk_label_set_markup(vv_label(statusLabel),
                              showsHistory
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
+        gtk_button_set_label(vv_button(historyButton), showsHistory ? "Back" : "History")
+        GTK.setAccessibleLabel(showsHistory ? "Back to thread" : "Show saved threads",
+                               on: historyButton)
         renderQueue()
 
-        if follow, !showsHistory {
+        if !showsHistory {
             // One idle hop later, after the new children have been laid out and the
             // adjustment's upper bound reflects them.
             let scroller = threadScroller
-            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+            switch scrollIntent {
+            case .top: GTK.onMainLoop { GTK.scrollToTop(scroller) }
+            case .bottom: GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+            case .keep: break
+            }
         }
+    }
+
+    /// Where a full thread rebuild should leave the scroller.
+    ///
+    /// Switching views is deliberately not "at the bottom": a History list shorter
+    /// than its viewport reports at-bottom, which used to make every opened thread land
+    /// at its last paragraph. An explicit navigation wins over the sampled position.
+    enum ScrollIntent: Equatable {
+        case keep
+        case top
+        case bottom
+    }
+
+    static func scrollIntent(lastRenderWasHistory: Bool,
+                             showsHistory: Bool,
+                             scrollToNewest: Bool,
+                             scrollToOldest: Bool,
+                             isAtBottom: Bool) -> ScrollIntent {
+        if scrollToOldest { return .top }
+        if scrollToNewest { return .bottom }
+        guard lastRenderWasHistory == showsHistory else { return .keep }
+        return isAtBottom ? .bottom : .keep
     }
 
     /// The running status line: progress from the live turn, a clock beside it, and
@@ -889,11 +952,21 @@ final class LinuxPanel {
     /// session over one thread is exactly what the map exists to avoid.
     private func openThread(_ thread: ResearchThread) {
         showsHistory = false
+        scrollToOldest = true
         if let existing = sessions[thread.id] {
             activate(existing)
         } else {
             activate(makeSession(thread: thread))
         }
+        restoreComposerFocus()
+    }
+
+    /// Focus is asserted one idle hop after a render because clicking a row destroys
+    /// that row, and GTK's focus recovery otherwise picks whichever surviving widget
+    /// happens to precede it.
+    private func restoreComposerFocus() {
+        let composer = composer
+        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
     }
 
     /// Removes a thread from the archive, and with it the session working on it:
