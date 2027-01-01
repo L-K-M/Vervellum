@@ -246,6 +246,10 @@ enum PangoMarkup {
     /// stays literal and settles into place when it arrives.
     private static func nextMarker(in text: Substring) -> Marker? {
         let candidates: [(String, String, String)] = [
+            // A triple run is bold and italic together. It must be considered before
+            // the double run at the same position, or the opening pair consumes two
+            // stars and leaves the third as literal prose inside the bold run.
+            ("***", "<b><i>", "</i></b>"),
             ("**", "<b>", "</b>"),
             ("`", "<tt>", "</tt>"),
             ("*", "<i>", "</i>"),
