@@ -1,5 +1,6 @@
 #if os(Linux)
 import Foundation
+import Glibc
 import CGtk
 
 /// The Linux entry point.
@@ -27,7 +28,7 @@ public enum VervellumLinuxApp {
 
         switch arguments.first {
         case "--help", "-h":
-            printUsage()
+            FileHandle.standardOutput.write(Data((usageText() + "\n").utf8))
             return 0
         case "--version":
             print("vervellum \(AppIdentity.version)")
@@ -55,8 +56,7 @@ public enum VervellumLinuxApp {
             if let level = level(for: flag) {
                 return ask(arguments, flag: flag, level: level)
             }
-            FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
-            printUsage()
+            FileHandle.standardError.write(Data(unknownOptionDiagnostic(flag).utf8))
             return 2
         default:
             return runPanel(asService: false)
@@ -114,7 +114,11 @@ public enum VervellumLinuxApp {
         return lines.joined(separator: "\n" + padding)
     }
 
-    private static func printUsage() {
+    static func unknownOptionDiagnostic(_ flag: String) -> String {
+        "vervellum: unknown option \(flag)\n" + usageText() + "\n"
+    }
+
+    static func usageText() -> String {
         // Two columns, wrapped at the width the rest of this text is written to, with a
         // hanging indent under the flag. Built rather than typed because the summaries
         // come from `ResearchLevel` — the same words the panel and `/help` show — and
@@ -132,7 +136,7 @@ public enum VervellumLinuxApp {
             let prose = level.summary
             return flag + wrapped(prose, width: 78 - gutter, indent: gutter)
         }.joined(separator: "\n")
-        print("""
+        return """
             vervellum — a hotkey-summoned research panel
 
             USAGE
@@ -158,7 +162,7 @@ public enum VervellumLinuxApp {
               API keys go in your login keyring when one is available. They can also be
               supplied as VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, which is the
               right answer for a script or a container.
-            """)
+            """
     }
 
     // MARK: Headless
@@ -200,6 +204,9 @@ public enum VervellumLinuxApp {
         // mutate a captured variable — a captured *reference* it can.
         let output = Output()
         let finished = DispatchSemaphore(value: 0)
+        // Progress glyphs are terminal affordances, not log lines. Redirected stderr
+        // still receives real diagnostics and errors, but not a synthetic stage ticker.
+        let reportsProgress = isatty(STDERR_FILENO) != 0
 
         Task {
             // No history: a one-shot command-line question is its own thread. Feeding
@@ -207,10 +214,10 @@ public enum VervellumLinuxApp {
             // context the user did not ask to spend.
             output.turn = await runner.run(turn, mode: mode,
                                            history: []) { snapshot in
-                // Progress goes to stderr so stdout stays a clean answer that can be
-                // piped. Only stage *changes* are reported, or a streamed answer would
-                // print a line per token.
-                if snapshot.stage != output.lastStage {
+                // Progress goes to a terminal stderr so stdout stays a clean answer and
+                // redirected diagnostics stay quiet. Only stage *changes* are reported,
+                // or a streamed answer would print a line per token.
+                if reportsProgress, snapshot.stage != output.lastStage {
                     output.lastStage = snapshot.stage
                     FileHandle.standardError.write(Data("… \(snapshot.stage.label)\n".utf8))
                 }

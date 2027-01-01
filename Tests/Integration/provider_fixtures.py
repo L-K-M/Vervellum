@@ -183,6 +183,8 @@ class ProviderFixtures(unittest.TestCase):
         self.assertIn("Fixture fact [1].", result.stdout)
         self.assertIn("https://retrieved.example/fact", result.stdout)
         self.assertIn("supported", result.stdout.lower())
+        self.assertNotIn("… ", result.stderr,
+                         "non-TTY stderr must not receive animated progress lines")
         requests = self.model_requests()
         self.assertEqual(len(requests), 3)
         for _, headers, body in requests:
@@ -249,6 +251,16 @@ class ProviderFixtures(unittest.TestCase):
         result = self.run_question("x" * CONTEXT_BUDGET)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(self.model_requests(), [])
+
+    def test_unknown_option_sends_diagnostics_to_stderr_only(self):
+        result = subprocess.run([str(BINARY), "--not-an-option"],
+                                env=self.environment, text=True, capture_output=True,
+                                timeout=CLI_TIMEOUT)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertTrue(result.stderr.startswith(
+            "vervellum: unknown option --not-an-option\n"))
+        self.assertIn("USAGE", result.stderr)
 
 
 if __name__ == "__main__":

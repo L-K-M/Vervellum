@@ -6,7 +6,7 @@ import Foundation
 /// This used to be `ResearchRunner.Mode`, a bare four-case enum the runner switched on,
 /// with its user-facing description spread over three places that could disagree: the
 /// enum's own doc comments, `ComposerCommand.catalogue`'s completion rows, and
-/// `VervellumLinuxApp.printUsage`. Only three of the four had a name at all — the
+/// `VervellumLinuxApp.usageText`. Only three of the four had a name at all — the
 /// default was "what you get by typing nothing" — which is most of why four modes read
 /// as confusing. One type now owns the name, the command word, the one-line summary and
 /// the cost, so the panel chip, the completion list, `/help` and `--help` cannot drift.
