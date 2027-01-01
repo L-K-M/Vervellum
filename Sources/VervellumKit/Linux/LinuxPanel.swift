@@ -101,7 +101,6 @@ final class LinuxPanel {
 
         window = gtk_application_window_new(application)!
         GTK.hideOnClose(window)
-        GTK.onCloseRequest(window) { [weak self] in self?.flush() }
         gtk_window_set_title(vv_window(window), "Vervellum")
         gtk_window_set_default_size(vv_window(window), 560, 680)
 
@@ -138,6 +137,8 @@ final class LinuxPanel {
         // it is detached: the map is the only strong owner of one nobody can see.
         sessions[active.id] = active
         render()
+        // Register only after every stored property exists: the closure captures self.
+        GTK.onCloseRequest(window) { [weak self] in self?.flush() }
     }
 
     // MARK: Presentation
