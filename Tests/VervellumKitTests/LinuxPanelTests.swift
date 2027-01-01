@@ -112,5 +112,20 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertTrue(markup?.contains("&lt;threads&gt; &amp; backup") == true)
         XCTAssertFalse(markup?.contains("<threads>") == true)
     }
+
+    func testTheQueueSafeStorageSnapshotIncludesReadFailures() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VervellumStorageTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("threads.json")
+        try Data("{broken".utf8).write(to: file)
+        let archive = ThreadArchive(fileURL: file)
+        let failures = archive.storageFailures()
+        XCTAssertNotNil(failures.read)
+        XCTAssertEqual(failures.read, archive.readFailure)
+        XCTAssertNil(failures.erase)
+        XCTAssertNil(failures.save)
+        XCTAssertNil(failures.backup)
+    }
 }
 #endif

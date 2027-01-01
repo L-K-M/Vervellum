@@ -738,8 +738,8 @@ final class LinuxPanel {
         let failures = environment.archive.storageFailures()
         let markup = Self.storageWarningMarkup(
             isReadOnly: environment.archive.isReadOnly,
-            readFailure: environment.archive.readFailure,
-            eraseFailure: environment.archive.eraseFailure,
+            readFailure: failures.read,
+            eraseFailure: failures.erase,
             saveFailure: failures.save,
             backupFailure: failures.backup)
         guard let markup else {
@@ -749,12 +749,12 @@ final class LinuxPanel {
         let label = GTK.markupLabel(markup)
         GTK.addStyle(label, "storage-warning")
         GTK.append(storageBox, label)
-        if Self.storageWarningCanRetry(eraseFailure: environment.archive.eraseFailure,
+        if Self.storageWarningCanRetry(eraseFailure: failures.erase,
                                        saveFailure: failures.save,
                                        backupFailure: failures.backup) {
             let retry = GTK.button("Try again") { [weak self] in
                 guard let self else { return }
-                if self.environment.archive.eraseFailure != nil {
+                if self.environment.archive.storageFailures().erase != nil {
                     self.environment.archive.retryErase()
                 } else {
                     self.environment.archive.retrySave()
