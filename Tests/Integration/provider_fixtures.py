@@ -166,6 +166,14 @@ class ProviderFixtures(unittest.TestCase):
     def model_requests(self):
         return [entry for entry in self.fixture.requests if entry[0] == "/v1/chat/completions"]
 
+    def test_unexpected_positional_argument_is_a_usage_error(self):
+        result = subprocess.run([str(BINARY), "unexpected"], env=self.environment,
+                                text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("USAGE", result.stdout)
+        self.assertIn("vervellum: unexpected argument unexpected", result.stderr)
+        self.assertEqual(self.fixture.requests, [])
+
     def test_blank_question_is_a_usage_error_before_any_provider_call(self):
         result = self.run_question(" \n\t ")
         self.assertEqual(result.returncode, 2)

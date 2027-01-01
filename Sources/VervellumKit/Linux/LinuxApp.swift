@@ -58,8 +58,13 @@ public enum VervellumLinuxApp {
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
             printUsage()
             return 2
-        default:
+        case .none:
             return runPanel(asService: false)
+        case .some(let argument):
+            FileHandle.standardError.write(Data(
+                "vervellum: unexpected argument \(argument)\n".utf8))
+            printUsage()
+            return 2
         }
     }
 
