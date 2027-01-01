@@ -59,6 +59,49 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         XCTAssertEqual(gtk_application_get_active_window(application), window)
     }
 
+    func testNativeCloseFlushesPendingArchiveWrite() throws {
+        guard try requireDisplay() else { return }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VervellumFlushTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let threadsFile = directory.appendingPathComponent("threads.json")
+        let environment = LinuxEnvironment(
+            settingsFile: directory.appendingPathComponent("settings.json"),
+            threadsFile: threadsFile,
+            secrets: EphemeralSecretStore())
+        let application = try XCTUnwrap(gtk_application_new(nil, G_APPLICATION_NON_UNIQUE))
+        defer { g_object_unref(application) }
+        guard g_application_register(vv_gapp(application), nil, nil) != 0 else {
+            XCTFail("Could not register the isolated test application.")
+            return
+        }
+
+        let panel = LinuxPanel(application: application, environment: environment)
+        panel.show()
+        let window = try XCTUnwrap(gtk_application_get_active_window(application))
+        _ = g_object_ref(window)
+        defer {
+            gtk_window_destroy(window)
+            g_object_unref(window)
+        }
+
+        var thread = ResearchThread()
+        var turn = ResearchTurn(question: "Synthetic persistence check")
+        turn.stage = .complete
+        turn.answer = "The latest answer."
+        thread.turns = [turn]
+        environment.archive.save(thread)
+
+        // Do not wait for the archive's one-second debounce. The close itself is the
+        // durability boundary this regression test protects.
+        gtk_window_close(window)
+
+        let reloaded = ThreadArchive(fileURL: threadsFile)
+        XCTAssertEqual(reloaded.library.threads.map(\.id), [thread.id])
+        XCTAssertEqual(reloaded.library.threads.first?.turns.first?.answer, "The latest answer.")
+    }
+
     private func requireDisplay() throws -> Bool {
         guard gtk_init_check() != 0 else {
             if ProcessInfo.processInfo.environment["VERVELLUM_REQUIRE_DISPLAY"] == "1" {

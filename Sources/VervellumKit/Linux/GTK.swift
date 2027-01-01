@@ -51,6 +51,22 @@ enum GTK {
         vv_connect(instance, name, unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
 
+    /// Runs `handler` before the window's default close-request handler.
+    ///
+    /// The trampoline has the signal's boolean return type. It always returns false so
+    /// the default handler still honors `hide-on-close`; this observes the close rather
+    /// than replacing it.
+    static func onCloseRequest(_ window: Widget, _ handler: @escaping () -> Void) {
+        let box = Unmanaged.passRetained(Box(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> gboolean = { _, data in
+            guard let data else { return 0 }
+            Unmanaged<Box>.fromOpaque(data).takeUnretainedValue().call()
+            return 0
+        }
+        vv_connect(UnsafeMutableRawPointer(window), "close-request",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
+    }
+
     /// Connects `GtkEventControllerKey`'s "key-pressed".
     ///
     /// Separate because the signature differs and because the return value matters:

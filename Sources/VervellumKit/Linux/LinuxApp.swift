@@ -272,6 +272,7 @@ public enum VervellumLinuxApp {
 
         let quit = g_simple_action_new("quit", nil)!
         GTK.onActionActivated(UnsafeMutableRawPointer(quit)) {
+            panel?.flush()
             g_application_quit(gapp)
         }
         g_action_map_add_action(vv_action_map(application), vv_action(quit))
@@ -313,6 +314,10 @@ public enum VervellumLinuxApp {
 
         GTK.onSignal(UnsafeMutableRawPointer(application), "activate") {
             ensurePanel().show()
+        }
+        GTK.onSignal(UnsafeMutableRawPointer(application), "shutdown") {
+            // Also covers a quit that did not come through this window's action.
+            panel?.flush()
         }
 
         // Without this a GApplication with no visible window exits, and a panel spends
