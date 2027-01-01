@@ -19,6 +19,39 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testRowActionsNameTheirTargetAndUseTextLabels() throws {
+        guard try requireDisplay() else { return }
+
+        let delete = LinuxPanel.historyDeleteButton(named: "Coastal flooding") {}
+        _ = g_object_ref_sink(delete)
+        defer { g_object_unref(delete) }
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(delete))), "Delete")
+        XCTAssertEqual(vv_test_accessible_label_matches(delete, "Delete thread Coastal flooding"), 1)
+
+        let remove = LinuxPanel.queuedQuestionRemovalButton(
+            named: "  What changes\nat high tide?  ") {}
+        _ = g_object_ref_sink(remove)
+        defer { g_object_unref(remove) }
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(remove))), "Remove")
+        XCTAssertEqual(
+            vv_test_accessible_label_matches(remove,
+                "Remove queued question What changes at high tide?"), 1)
+    }
+
+    func testComposerCarriesLabelAndKeyDescriptionForAssistiveTechnology() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+        GTK.setAccessibleLabel("Question", on: view)
+        let description = LinuxPanel.composerDescription(submitOnReturn: true)
+        GTK.setAccessibleDescription(description, on: view)
+
+        XCTAssertEqual(vv_test_accessible_label_matches(view, "Question"), 1)
+        XCTAssertEqual(vv_test_accessible_description_matches(view, description), 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

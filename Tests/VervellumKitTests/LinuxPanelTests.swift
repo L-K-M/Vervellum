@@ -72,5 +72,12 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testComposerDescriptionFollowsTheSubmitPreference() {
+        XCTAssertTrue(LinuxPanel.composerDescription(submitOnReturn: true)
+            .contains("Press Return to ask"))
+        XCTAssertTrue(LinuxPanel.composerDescription(submitOnReturn: false)
+            .contains("Press Ctrl-Return to ask"))
+    }
 }
 #endif

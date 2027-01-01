@@ -375,18 +375,20 @@ enum GTK {
 
     // MARK: Text
 
-    /// A wrapping, selectable label carrying Pango markup.
+    /// A wrapping label carrying Pango markup.
     ///
     /// Markup rather than a text view: it gives bold, italic, monospace, colour and
     /// clickable links for the cost of one string, with no tag table to manage — which
-    /// is most of what rendering a research answer needs.
-    static func markupLabel(_ markup: String) -> Widget {
+    /// is most of what rendering a research answer needs. Body prose stays selectable;
+    /// chrome opts out because a selectable `GtkLabel` is also focusable and otherwise
+    /// makes titles and button faces look like selected text.
+    static func markupLabel(_ markup: String, selectable: Bool = true) -> Widget {
         let label = gtk_label_new(nil)!
         gtk_label_set_markup(vv_label(label), markup)
         gtk_label_set_wrap(vv_label(label), 1)
         gtk_label_set_wrap_mode(vv_label(label), PANGO_WRAP_WORD_CHAR)
         gtk_label_set_xalign(vv_label(label), 0)
-        gtk_label_set_selectable(vv_label(label), 1)
+        if selectable { gtk_label_set_selectable(vv_label(label), 1) }
         gtk_widget_set_halign(label, GTK_ALIGN_FILL)
         return label
     }
@@ -470,6 +472,10 @@ enum GTK {
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
+    }
+
+    static func setAccessibleDescription(_ description: String, on widget: Widget) {
+        vv_accessible_set_description(widget, description)
     }
 
     /// Attaches a key controller in the default bubble phase.

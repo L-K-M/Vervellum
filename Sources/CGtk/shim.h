@@ -101,6 +101,13 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
+static inline void vv_accessible_set_description(GtkWidget *widget,
+                                                 const char *description) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                   description, -1);
+}
+
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
@@ -113,6 +120,16 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
     if (actual == NULL) return 1;
     /* GTK's own "expected X, got Y" text: the only clue to what the label was. */
     g_printerr("vv_test_accessible_label_matches: %s\n", actual);
+    g_free(actual);
+    return 0;
+}
+
+static inline int vv_test_accessible_description_matches(GtkWidget *widget,
+                                                         const char *expected) {
+    char *actual = gtk_test_accessible_check_property(
+        GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, expected);
+    if (actual == NULL) return 1;
+    g_printerr("vv_test_accessible_description_matches: %s\n", actual);
     g_free(actual);
     return 0;
 }

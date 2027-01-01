@@ -107,11 +107,15 @@ final class LinuxPanel {
         let root = GTK.verticalBox(spacing: 0)
         threadBox = GTK.verticalBox(spacing: 18)
         composer = GTK.textView()
-        statusLabel = GTK.markupLabel("")
+        GTK.setAccessibleLabel("Question", on: composer)
+        GTK.setAccessibleDescription(
+            Self.composerDescription(submitOnReturn: environment.preferences.submitOnReturn),
+            on: composer)
+        statusLabel = GTK.markupLabel("", selectable: false)
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
-        levelSummary = GTK.markupLabel("")
+        levelSummary = GTK.markupLabel("", selectable: false)
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
@@ -179,7 +183,8 @@ final class LinuxPanel {
         let bar = GTK.horizontalBox(spacing: 8)
         GTK.margins(bar, 10)
 
-        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
+        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>",
+                                    selectable: false)
         gtk_widget_set_hexpand(title, 1)
         GTK.append(bar, title)
 
@@ -636,10 +641,11 @@ final class LinuxPanel {
         gtk_widget_set_visible(attachmentBox, pendingAttachments.isEmpty ? 0 : 1)
         for pending in pendingAttachments {
             let row = GTK.horizontalBox(spacing: 8)
-            let glyph = pending.attachment.kind == .image ? "🖼" : "📄"
+            let kind = pending.attachment.kind == .image ? "Image" : "File"
             let label = GTK.markupLabel(
-                "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
-                + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
+                "<span size=\"small\"><b>\(kind)</b> · \(GTK.escape(pending.attachment.name)) "
+                + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>",
+                selectable: false)
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
@@ -665,22 +671,27 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\" foreground=\"#9a6a10\">Queue full: up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
-                + "Stop the run, or remove one below.</span>"))
+                + "Stop the run, or remove one below.</span>",
+                selectable: false))
         }
         for item in queued {
             let row = GTK.horizontalBox(spacing: 8)
             let detail = item.mode.displayName
-                + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
+                + (item.attachments.isEmpty ? ""
+                    : " · \(item.attachments.count) attachment"
+                        + (item.attachments.count == 1 ? "" : "s"))
             let label = GTK.markupLabel(
-                "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
-                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
+                "<span size=\"small\"><b>Queued</b> · "
+                + "\(GTK.escape(String(item.question.prefix(90)))) "
+                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>",
+                selectable: false)
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.queuedQuestionRemovalButton(named: item.question) { [weak self] in
                 self?.active.removeQueued(id)
             })
             GTK.append(queueBox, row)
@@ -694,6 +705,34 @@ final class LinuxPanel {
         let button = GTK.button("✕", action)
         GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
         return button
+    }
+
+    static func queuedQuestionRemovalButton(named question: String,
+                                            action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("Remove", action)
+        GTK.setAccessibleLabel("Remove queued question \(accessibleSnippet(question))", on: button)
+        return button
+    }
+
+    static func historyDeleteButton(named title: String,
+                                    action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("Delete", action)
+        GTK.setAccessibleLabel("Delete thread \(title)", on: button)
+        return button
+    }
+
+    /// The composer's accessible description follows the same Return preference the
+    /// empty-state hint names, so assistive technology never teaches the wrong key.
+    static func composerDescription(submitOnReturn: Bool) -> String {
+        submitOnReturn
+            ? "Press Return to ask. Shift-Return or Alt-Return adds a line. "
+                + "Ctrl-Return always asks."
+            : "Press Ctrl-Return to ask. Return, Shift-Return and Alt-Return add a line."
+    }
+
+    private static func accessibleSnippet(_ text: String, limit: Int = 64) -> String {
+        let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return flat.count > limit ? String(flat.prefix(limit)) + "…" : flat
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —
@@ -866,18 +905,24 @@ final class LinuxPanel {
         for thread in threads {
             let row = GTK.horizontalBox(spacing: 8)
             let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
+            let updated = Formatting.relativeDate(thread.updatedAt)
             let label = GTK.markupLabel(
                 "\(GTK.escape(thread.title))\n"
                 + "<span size=\"small\" alpha=\"60%\">\(turns) · "
-                + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>")
+                + GTK.escape(updated) + "</span>",
+                selectable: false)
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
-            GTK.append(row, GTK.button(content: label) { [weak self] in
+            let open = GTK.button(content: label) { [weak self] in
                 guard let self else { return }
                 self.openThread(thread)
-            })
+            }
+            GTK.setAccessibleLabel("Open thread \(thread.title), \(turns), "
+                                   + "updated \(updated)",
+                                   on: open)
+            GTK.append(row, open)
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.historyDeleteButton(named: thread.title) { [weak self] in
                 self?.deleteThread(id: id)
             })
             GTK.append(threadBox, row)
