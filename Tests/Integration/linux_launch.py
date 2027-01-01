@@ -29,17 +29,22 @@ class LinuxLaunchTests(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def run_launch(self, *arguments):
+    def run_launch(self, *arguments, without_display=False):
+        environment = self.environment
+        if without_display:
+            environment = dict(environment)
+            environment.pop("DISPLAY", None)
+            environment.pop("WAYLAND_DISPLAY", None)
         return subprocess.run(
-            [str(BINARY), *arguments], env=self.environment,
+            [str(BINARY), *arguments], env=environment,
             capture_output=True, text=True, timeout=10, check=False,
         )
 
     def test_help_and_version_need_no_display(self):
-        help_result = self.run_launch("--help")
+        help_result = self.run_launch("--help", without_display=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         self.assertIn("vervellum --quit", help_result.stdout)
-        version_result = self.run_launch("--version")
+        version_result = self.run_launch("--version", without_display=True)
         self.assertEqual(version_result.returncode, 0, version_result.stderr)
         self.assertTrue(version_result.stdout.startswith("vervellum "))
 
@@ -56,7 +61,7 @@ class LinuxLaunchTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
 
     def test_quit_without_a_primary_instance_is_a_successful_noop(self):
-        result = self.run_launch("--quit")
+        result = self.run_launch("--quit", without_display=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
 
