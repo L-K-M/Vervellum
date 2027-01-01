@@ -203,8 +203,11 @@ class ProviderFixtures(unittest.TestCase):
     def test_complete_pipeline_and_per_call_accept(self):
         result = self.run_question()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(any(line.startswith("… ") for line in result.stderr.splitlines()),
+        self.assertNotIn("…", result.stderr,
                          "captured stderr must not contain live stage progress")
+        unexpected = [line for line in result.stderr.splitlines()
+                      if not line.startswith("vervellum info:")]
+        self.assertEqual(unexpected, [], "unexpected stderr output from the pipeline")
         self.assertIn("Fixture fact [1].", result.stdout)
         self.assertIn("https://retrieved.example/fact", result.stdout)
         self.assertIn("supported", result.stdout.lower())
