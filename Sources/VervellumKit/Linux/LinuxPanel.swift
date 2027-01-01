@@ -94,6 +94,12 @@ final class LinuxPanel {
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
+    /// Filters the history list. Outside the list, which is rebuilt as the filter changes.
+    private let historySearch: GTK.Widget
+    /// Whether the rows on screen are the ones to show. A running answer calls `render` ten
+    /// times a second, and rebuilding the rows each time dropped any click that began on
+    /// one and ended on its replacement.
+    private var historyIsDrawn = false
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -112,6 +118,7 @@ final class LinuxPanel {
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
+        historySearch = GTK.searchEntry("Search questions, answers and sources")
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
@@ -121,6 +128,7 @@ final class LinuxPanel {
 
         gtk_window_set_child(vv_window(window), root)
         GTK.append(root, header())
+        GTK.append(root, historySearch)
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
@@ -128,6 +136,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireHistorySearch()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -370,6 +379,33 @@ final class LinuxPanel {
             // button cancels.
             self.submit()
             return true
+        }
+    }
+
+    private func wireHistorySearch() {
+        gtk_widget_set_margin_start(historySearch, 16)
+        gtk_widget_set_margin_end(historySearch, 16)
+        gtk_widget_set_visible(historySearch, 0)
+        let entry = UnsafeMutableRawPointer(historySearch)
+        GTK.onSignal(entry, "search-changed") { [weak self] in
+            guard let self, self.showsHistory else { return }
+            self.historyIsDrawn = false
+            self.render()
+        }
+        // Return opens the newest match.
+        GTK.onSignal(entry, "activate") { [weak self] in
+            guard let self, let first = self.matchingThreads().first else { return }
+            self.openThread(first)
+        }
+        // Escape, which the entry keeps for itself: clear the search, then leave the list.
+        GTK.onSignal(entry, "stop-search") { [weak self] in
+            guard let self else { return }
+            guard GTK.entryText(self.historySearch).isEmpty else {
+                GTK.setEntryText(self.historySearch, "")
+                return
+            }
+            self.showsHistory = false
+            self.render()
         }
     }
 
@@ -723,6 +759,13 @@ final class LinuxPanel {
     /// already paces published snapshots to ~10 Hz — the same rule `lastRender` used
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
+        showOrHideHistorySearch()
+        if showsHistory, historyIsDrawn {
+            renderChrome()
+            return
+        }
+        historyIsDrawn = showsHistory
+
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
@@ -776,19 +819,35 @@ final class LinuxPanel {
             }
         }
         lastRenderedTurns = active.thread.turns
-
-        gtk_label_set_markup(vv_label(statusLabel),
-                             showsHistory
-                                ? "<span size=\"small\">Escape goes back to the thread</span>"
-                                : (runningStatusMarkup() ?? ""))
-        gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
-        renderQueue()
+        renderChrome()
 
         if follow, !showsHistory {
             // One idle hop later, after the new children have been laid out and the
             // adjustment's upper bound reflects them.
             let scroller = threadScroller
             GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+        }
+    }
+
+    /// The parts around the thread: the status line, the button and the waiting questions.
+    private func renderChrome() {
+        gtk_label_set_markup(vv_label(statusLabel),
+                             showsHistory
+                                ? "<span size=\"small\">Escape goes back to the thread</span>"
+                                : (runningStatusMarkup() ?? ""))
+        gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
+        renderQueue()
+    }
+
+    /// Shows the search field with the list and puts the focus where typing is meant to go.
+    private func showOrHideHistorySearch() {
+        guard showsHistory != (gtk_widget_get_visible(historySearch) != 0) else { return }
+        gtk_widget_set_visible(historySearch, showsHistory ? 1 : 0)
+        if showsHistory {
+            GTK.setEntryText(historySearch, "")
+            gtk_widget_grab_focus(historySearch)
+        } else {
+            gtk_widget_grab_focus(composer)
         }
     }
 
@@ -853,14 +912,19 @@ final class LinuxPanel {
         return before == after
     }
 
-    /// The saved threads, newest first, one row each: title, turn count, age, open,
-    /// delete. Built from the archive on entry (see `render`), so a thread a detached
-    /// run finished a minute ago appears with its final turn count.
+    private func matchingThreads() -> [ResearchThread] {
+        environment.archive.library.search(GTK.entryText(historySearch))
+    }
+
+    /// The saved threads that match the search, newest first, one row each: title, turn
+    /// count, age, open, delete.
     private func renderHistory() {
-        let threads = environment.archive.library.threads
+        let threads = matchingThreads()
         guard !threads.isEmpty else {
-            GTK.append(threadBox, GTK.markupLabel(
-                "<span size=\"small\">No saved threads yet. Ask something.</span>"))
+            let nothing = environment.archive.library.threads.isEmpty
+                ? "No saved threads yet. Ask something."
+                : "No saved thread matches this search."
+            GTK.append(threadBox, GTK.markupLabel("<span size=\"small\">\(nothing)</span>"))
             return
         }
         for thread in threads {
@@ -870,6 +934,9 @@ final class LinuxPanel {
                 "\(GTK.escape(thread.title))\n"
                 + "<span size=\"small\" alpha=\"60%\">\(turns) · "
                 + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>")
+            // The button is the control. A selectable label inside it is a second tab stop
+            // that opens nothing.
+            gtk_label_set_selectable(vv_label(label), 0)
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, GTK.button(content: label) { [weak self] in
@@ -877,11 +944,44 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.deletionControl(title: thread.title) { [weak self] in
                 self?.deleteThread(id: id)
             })
             GTK.append(threadBox, row)
         }
+    }
+
+    /// The ✕ beside a thread, which asks in place before it deletes: a thread cannot be
+    /// brought back, and ✕ sits next to the button that opens it.
+    /// Internal so the Linux GTK smoke test exercises the control the row uses.
+    static func deletionControl(title: String, delete: @escaping () -> Void) -> GTK.Widget {
+        let box = GTK.horizontalBox(spacing: 4)
+        let question = GTK.horizontalBox(spacing: 4)
+        gtk_widget_set_visible(question, 0)
+
+        let ask = gtk_button_new_with_label("✕")!
+        let keep = gtk_button_new_with_label("Keep")!
+        GTK.setAccessibleLabel("Delete “\(title)”", on: ask)
+        GTK.onSignal(UnsafeMutableRawPointer(ask), "clicked") {
+            gtk_widget_set_visible(question, 1)
+            // The safe answer has the focus, and has it before the button that had it goes.
+            gtk_widget_grab_focus(keep)
+            gtk_widget_set_visible(ask, 0)
+        }
+        GTK.onSignal(UnsafeMutableRawPointer(keep), "clicked") {
+            gtk_widget_set_visible(ask, 1)
+            gtk_widget_grab_focus(ask)
+            gtk_widget_set_visible(question, 0)
+        }
+        let confirm = GTK.button("Delete", delete)
+        GTK.setAccessibleLabel("Delete “\(title)” for good", on: confirm)
+        GTK.addStyle(confirm, "destructive-action")
+
+        GTK.append(question, confirm)
+        GTK.append(question, keep)
+        GTK.append(box, ask)
+        GTK.append(box, question)
+        return box
     }
 
     /// Opens a saved thread. A session already in the map is resumed rather than
@@ -900,6 +1000,9 @@ final class LinuxPanel {
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
     private func deleteThread(id: UUID) {
+        // Before the row that has the focus goes.
+        gtk_widget_grab_focus(historySearch)
+        historyIsDrawn = false
         environment.archive.delete(id: id)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)

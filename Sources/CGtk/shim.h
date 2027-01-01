@@ -101,6 +101,18 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
+/* GTK_EDITABLE() is a macro, and the placeholder setter is newer than GTK 4.0. */
+static inline const char *vv_entry_text(GtkWidget *w) { return gtk_editable_get_text(GTK_EDITABLE(w)); }
+static inline void vv_entry_set_text(GtkWidget *w, const char *text) {
+    gtk_editable_set_text(GTK_EDITABLE(w), text);
+}
+static inline void vv_search_entry_set_placeholder(GtkWidget *w, const char *text) {
+    g_object_set(w, "placeholder-text", text, NULL);
+}
+
+/* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_click(GtkWidget *button) { g_signal_emit_by_name(button, "clicked"); }
+
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
