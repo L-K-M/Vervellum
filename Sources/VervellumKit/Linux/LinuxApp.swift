@@ -165,7 +165,7 @@ public enum VervellumLinuxApp {
               API keys go in your login keyring when one is available. They can also be
               supplied as VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, which is the
               right answer for a script or a container.
-            """)
+            """
         destination.write(Data((output + "\n").utf8))
     }
 
