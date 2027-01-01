@@ -38,10 +38,6 @@ public enum VervellumLinuxApp {
             // must not be treated as an unknown option when a shortcut cold-starts us.
             return runPanel(asService: asService)
         case .ask(let question, let level): return runHeadless(question: question, mode: level)
-        case .unexpectedArguments:
-            FileHandle.standardError.write(Data(
-                "vervellum: unexpected arguments; use --help for usage\n".utf8))
-            return 2
         case .unknownOption(let flag):
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
             printUsage()

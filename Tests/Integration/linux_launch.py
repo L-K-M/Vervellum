@@ -50,7 +50,6 @@ class LinuxLaunchTests(unittest.TestCase):
 
     def test_usage_errors_do_not_start_a_panel(self):
         for arguments, message in [
-            (("question",), "unexpected arguments"),
             (("--unknown",), "unknown option --unknown"),
             (("--ask", " \n\t "), "usage: vervellum --ask"),
         ]:

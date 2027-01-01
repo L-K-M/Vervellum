@@ -12,7 +12,6 @@ enum LinuxLaunchCommand {
         case quit
         case installShortcut
         case ask(String, level: ResearchLevel)
-        case unexpectedArguments([String])
         case unknownOption(String)
         case missingQuestion(flag: String)
     }
@@ -31,8 +30,7 @@ enum LinuxLaunchCommand {
             if first.hasPrefix("-"), let level = level(for: first) {
                 return question(arguments, flag: first, level: level)
             }
-            if first.hasPrefix("-") { return .unknownOption(first) }
-            return .unexpectedArguments(arguments)
+            return first.hasPrefix("-") ? .unknownOption(first) : .panel(asService: false)
         }
     }
 

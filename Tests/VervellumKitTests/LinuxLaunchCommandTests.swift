@@ -55,13 +55,12 @@ final class LinuxLaunchCommandTests: XCTestCase {
                        .missingQuestion(flag: "--no-search"))
     }
 
-    func testPositionalArgumentsDoNotLaunchAnUnexpectedGUI() {
-        XCTAssertEqual(LinuxLaunchCommand.parse(["question"]),
-                       .unexpectedArguments(["question"]))
-    }
-
     func testUnknownOptionIsAUsageError() {
         XCTAssertEqual(LinuxLaunchCommand.parse(["--unknown"]), .unknownOption("--unknown"))
+    }
+
+    func testPositionalArgumentsKeepTheExistingPanelStartupBehavior() {
+        XCTAssertEqual(LinuxLaunchCommand.parse(["question"]), .panel(asService: false))
     }
 }
 #endif
