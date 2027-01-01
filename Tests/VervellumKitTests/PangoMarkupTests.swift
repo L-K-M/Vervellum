@@ -276,6 +276,31 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
     }
+
+    func testSourceRowsStateWhetherThePageWasRead() {
+        let read = Source(number: 1, url: "https://one.example.com", title: "One",
+                          snippet: "", fullText: "The page.")
+        let summary = Source(number: 2, url: "https://two.example.com", title: "Two",
+                             snippet: "")
+        let markup = PangoMarkup.sources([read, summary], cited: [1])!
+
+        XCTAssertTrue(markup.contains("one.example.com · page read"), markup)
+        XCTAssertTrue(markup.contains("two.example.com · search summary"), markup)
+        XCTAssertTrue(markup.contains("1 of 2 cited"), markup)
+    }
+
+    func testFindingCitationsLinkEachSourceWithoutLinkingInvalidNumbers() {
+        let finding = Finding(claim: "A claim", verdict: .mixed, reasoning: "",
+                              sourceNumbers: [1, 2, 9])
+        let markup = PangoMarkup.findings([finding], sources: sources)!
+
+        XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\""), markup)
+        XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\""), markup)
+        XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2, markup)
+        XCTAssertTrue(markup.contains("[<a href=\"https://one.example.com\""), markup)
+        XCTAssertTrue(markup.contains(">2</span></a>"), markup)
+        XCTAssertTrue(markup.contains(">9</span>]</span>"), markup)
+    }
 }
 #endif
 

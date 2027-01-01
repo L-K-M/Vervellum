@@ -346,16 +346,25 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding]) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source]) -> String? {
         guard !findings.isEmpty else { return nil }
+        let sourcesByNumber = Dictionary(sources.map { ($0.number, $0) },
+                                         uniquingKeysWith: { first, _ in first })
         let rows = findings.map { finding -> String in
             let colour = Colour.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
             if !finding.sourceNumbers.isEmpty {
-                let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
-                    + "[\(numbers)]</span>"
+                let numbers = finding.sourceNumbers.map { number -> String in
+                    let label = "<span font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
+                        + "\(number)</span>"
+                    guard let source = sourcesByNumber[number],
+                          SourceHarvester.openableURL(source.url) != nil
+                    else { return label }
+                    return "<a href=\"\(GTK.escape(source.url))\" "
+                        + "title=\"\(GTK.escape(preview(of: source)))\">\(label)</a>"
+                }.joined(separator: ",")
+                row += " <span size=\"small\" font_family=\"monospace\">[" + numbers + "]</span>"
             }
             row += "\n" + GTK.escape(finding.claim)
             if !finding.reasoning.isEmpty { row += "\n" + small(GTK.escape(finding.reasoning)) }
@@ -376,7 +385,11 @@ enum PangoMarkup {
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
             let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            let provenance = source.wasRead ? "page read" : "search summary"
+            let metadata = [source.domain, provenance]
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            return "\(number) \(title)\n" + small(GTK.escape(metadata))
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
         return heading + "\n" + rows.joined(separator: "\n")
