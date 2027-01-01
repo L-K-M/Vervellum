@@ -117,6 +117,7 @@ final class LinuxPanelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("VervellumStorageTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("threads.json")
         try Data("{broken".utf8).write(to: file)
         let archive = ThreadArchive(fileURL: file)
