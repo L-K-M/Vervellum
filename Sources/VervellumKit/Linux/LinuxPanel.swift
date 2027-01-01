@@ -644,11 +644,12 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = pending.id
-            GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
-                guard let self else { return }
-                self.pendingAttachments.removeAll { $0.id == id }
-                self.renderAttachments()
-            })
+            GTK.append(row, Self.removalButton(
+                accessibleName: Self.attachmentRemovalLabel(for: pending.attachment.name)) { [weak self] in
+                    guard let self else { return }
+                    self.pendingAttachments.removeAll { $0.id == id }
+                    self.renderAttachments()
+                })
             GTK.append(attachmentBox, row)
         }
     }
@@ -680,20 +681,43 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.active.removeQueued(id)
-            })
+            GTK.append(row, Self.removalButton(
+                accessibleName: Self.queuedQuestionRemovalLabel(for: item.question)) { [weak self] in
+                    self?.active.removeQueued(id)
+                })
             GTK.append(queueBox, row)
         }
     }
 
-    /// The file-specific semantics behind the deliberately compact visual button.
+    /// The target-specific semantics behind the deliberately compact visual button.
+    /// History, queued questions, and attachments all use the same glyph; only their
+    /// accessible names and tooltips explain what each one removes.
+    static func removalButton(accessibleName: String,
+                              action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        GTK.setAccessibleLabel(accessibleName, on: button)
+        gtk_widget_set_tooltip_text(button, accessibleName)
+        return button
+    }
+
+    static func attachmentRemovalLabel(for name: String) -> String {
+        "Remove \(name) attachment"
+    }
+
+    static func queuedQuestionRemovalLabel(for question: String) -> String {
+        let flattened = question.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return "Remove queued question: \(String(flattened.prefix(80)))"
+    }
+
+    static func historyDeletionLabel(for title: String) -> String {
+        "Delete thread \(title)"
+    }
+
+    /// The attachment-named facade kept for the lifecycle test and existing callers.
     /// Internal so the Linux GTK smoke test exercises the exact control the row uses.
     static func attachmentRemovalButton(named name: String,
                                         action: @escaping () -> Void) -> GTK.Widget {
-        let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
-        return button
+        removalButton(accessibleName: attachmentRemovalLabel(for: name), action: action)
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —
@@ -877,9 +901,10 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
-            })
+            GTK.append(row, Self.removalButton(
+                accessibleName: Self.historyDeletionLabel(for: thread.title)) { [weak self] in
+                    self?.deleteThread(id: id)
+                })
             GTK.append(threadBox, row)
         }
     }
@@ -949,6 +974,10 @@ final class LinuxPanel {
                 self.active.retry(turn.id)
             }
             gtk_widget_set_halign(retry, GTK_ALIGN_START)
+            gtk_widget_set_sensitive(retry, active.isRunning ? 0 : 1)
+            gtk_widget_set_tooltip_text(retry, active.isRunning
+                ? "Wait for the current question to finish or stop it before retrying."
+                : "Ask this question again")
             GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {

@@ -40,6 +40,15 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    func testIconOnlyRemoveActionsNameTheirTarget() {
+        XCTAssertEqual(LinuxPanel.historyDeletionLabel(for: "What changed?"),
+                       "Delete thread What changed?")
+        XCTAssertEqual(LinuxPanel.queuedQuestionRemovalLabel(for: "First line\nsecond   line"),
+                       "Remove queued question: First line second line")
+        XCTAssertEqual(LinuxPanel.attachmentRemovalLabel(for: "report.pdf"),
+                       "Remove report.pdf attachment")
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.
