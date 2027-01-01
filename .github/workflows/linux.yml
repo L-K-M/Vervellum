@@ -61,6 +61,11 @@ jobs:
       - name: Test provider protocols over loopback
         run: python3 Tests/Integration/provider_fixtures.py .build/release/vervellum
 
+      - name: Test Linux launch and quit commands
+        run: |
+          xvfb-run --auto-servernum dbus-run-session -- \
+            python3 Tests/Integration/linux_launch.py .build/release/vervellum
+
       - name: Test package dependency discovery
         run: python3 Tests/Integration/deb_dependencies.py
 

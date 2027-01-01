@@ -23,73 +23,34 @@ public enum VervellumLinuxApp {
     static let applicationID = AppIdentity.bundleIdentifier
 
     public static func main() -> Int32 {
-        let arguments = Array(CommandLine.arguments.dropFirst())
-
-        switch arguments.first {
-        case "--help", "-h":
+        switch LinuxLaunchCommand.parse(Array(CommandLine.arguments.dropFirst())) {
+        case .help:
             printUsage()
             return 0
-        case "--version":
+        case .version:
             print("vervellum \(AppIdentity.version)")
             return 0
-        case "--install-shortcut":
+        case .installShortcut:
             return ShortcutInstaller.install() ? 0 : 1
-        case "--ask":
-            return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
-        case "--gapplication-service":
-            // D-Bus activation passes this. GLib's own convention, and it must not be
-            // treated as an unknown option: the session bus starts the app this way when
-            // the keyboard shortcut fires and nothing is running yet.
-            return runPanel(asService: true)
-        case .some(let flag) where flag.hasPrefix("-"):
-            // Every level's own flag, and the older spellings, from one table — see
-            // `level(for:)`. Asked here rather than in a `where` clause of its own, so
-            // the lookup happens once and its answer is the one that is used: a `where`
-            // that tested it and a body that asked again would need a fallback for a
-            // case that cannot occur, which is a line nobody can ever check.
-            //
-            // After `--ask`, which is not a level: it is the verb, and it means the
-            // level this app has always asked at rather than whatever the panel's
-            // selector was last set to. A script that pins nothing must not change
-            // behaviour because somebody moved a chip.
-            if let level = level(for: flag) {
-                return ask(arguments, flag: flag, level: level)
-            }
+        case .quit: return runQuit()
+        case .panel(asService: let asService):
+            // D-Bus activation passes --gapplication-service. GLib's own convention
+            // must not be treated as an unknown option when a shortcut cold-starts us.
+            return runPanel(asService: asService)
+        case .ask(let question, let level): return runHeadless(question: question, mode: level)
+        case .unexpectedArguments:
+            FileHandle.standardError.write(Data(
+                "vervellum: unexpected arguments; use --help for usage\n".utf8))
+            return 2
+        case .unknownOption(let flag):
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
             printUsage()
             return 2
-        default:
-            return runPanel(asService: false)
-        }
-    }
-
-    /// The level a `--flag` names, or nil when it names something else.
-    ///
-    /// Both the canonical `--deep-rounds` and the older `--deep` shapes, because a flag
-    /// is the half of this app most likely to be sitting in somebody's shell script.
-    ///
-    /// Case-insensitive throughout, though only one of the two lines below says so:
-    /// `ResearchLevel.named` lowercases what it is given, so `--DEEP-ROUNDS` resolves
-    /// exactly as `--deep` does. Said here because the call site cannot show it, and a
-    /// reader who assumes otherwise concludes the two spellings disagree.
-    private static func level(for flag: String) -> ResearchLevel? {
-        guard flag.hasPrefix("--") else { return nil }
-        let word = String(flag.dropFirst(2))
-        if let named = ResearchLevel.named(word) { return named }
-        // The pre-levels flags, which were the level's bare name rather than its command
-        // word: `--deep`, `--agent`, `--direct`.
-        return ResearchLevel.ordered.first { $0.rawValue == word.lowercased() }
-    }
-
-    /// Runs one headless turn from `--flag "question"`, or explains the usage.
-    private static func ask(_ arguments: [String], flag: String,
-                            level: ResearchLevel) -> Int32 {
-        guard let question = CLIQuestion.joined(arguments.dropFirst()) else {
+        case .missingQuestion(let flag):
             FileHandle.standardError.write(
                 Data("usage: vervellum \(flag) \"your question\"\n".utf8))
             return 2
         }
-        return runHeadless(question: question, mode: level)
     }
 
     /// Wraps `text` at `width` columns, indenting every line after the first.
@@ -140,6 +101,7 @@ public enum VervellumLinuxApp {
               vervellum --ask "question"    research a question and print the answer
               vervellum --install-shortcut  bind the summon shortcut in your desktop
               vervellum --version
+              vervellum --quit               quit the running panel and its sessions
               vervellum --help
 
             HOW HARD TO LOOK
@@ -235,6 +197,31 @@ public enum VervellumLinuxApp {
     }
 
     // MARK: Panel
+
+    /// Quit is a remote command first: the ordinary shortcut-style invocation asks
+    /// the primary instance to exit. With no primary instance there is nothing to
+    /// stop, so a successful registration is enough and must not cold-start a panel.
+    private static func runQuit() -> Int32 {
+        let application = gtk_application_new(applicationID, vv_app_default_flags())!
+        let gapp = vv_gapp(application)
+        var error: UnsafeMutablePointer<GError>?
+        guard g_application_register(gapp, nil, &error) != 0 else {
+            let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
+                ?? "could not reach the session bus"
+            FileHandle.standardError.write(Data("vervellum: \(message)\n".utf8))
+            if let error { g_error_free(error) }
+            g_object_unref(UnsafeMutableRawPointer(application))
+            return 1
+        }
+        if g_application_get_is_remote(gapp) != 0 {
+            g_action_group_activate_action(vv_action_group(application), "quit", nil)
+            if let connection = g_application_get_dbus_connection(gapp) {
+                g_dbus_connection_flush_sync(connection, nil, nil)
+            }
+        }
+        g_object_unref(UnsafeMutableRawPointer(application))
+        return 0
+    }
 
     private static func runPanel(asService: Bool) -> Int32 {
         let application = gtk_application_new(applicationID, vv_app_default_flags())!

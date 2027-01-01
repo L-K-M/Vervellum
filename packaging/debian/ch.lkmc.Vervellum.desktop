@@ -10,7 +10,7 @@ Categories=Utility;
 Keywords=research;search;llm;citations;
 StartupWMClass=ch.lkmc.Vervellum
 DBusActivatable=true
-Actions=toggle;install-shortcut;
+Actions=toggle;install-shortcut;quit;
 # Version 1.5 is rejected outright by Ubuntu's desktop-file-validate; 1.4 is the
 # highest that passes.
 Version=1.4
@@ -32,3 +32,7 @@ Exec=gapplication action ch.lkmc.Vervellum toggle
 [Desktop Action install-shortcut]
 Name=Set Up Keyboard Shortcut
 Exec=gapplication action ch.lkmc.Vervellum install-shortcut
+
+[Desktop Action quit]
+Name=Quit Vervellum
+Exec=gapplication action ch.lkmc.Vervellum quit
