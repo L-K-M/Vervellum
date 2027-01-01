@@ -376,7 +376,9 @@ enum PangoMarkup {
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
             let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            let readState = source.wasRead ? "page read" : "search summary"
+            return "\(number) \(title)\n"
+                + small(GTK.escape(source.domain) + " · " + readState)
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
         return heading + "\n" + rows.joined(separator: "\n")

@@ -31,6 +31,16 @@ final class PangoMarkupTests: XCTestCase {
         }
     }
 
+    func testSourceRowsSayWhetherThePageWasRead() {
+        let read = Source(number: 2, url: "https://two.example.com", title: "Two",
+                          snippet: "", fullText: "The page.")
+        let markup = PangoMarkup.sources([sources[0], read], cited: [])!
+
+        XCTAssertTrue(markup.contains("one.example.com · search summary"), markup)
+        XCTAssertTrue(markup.contains("two.example.com · page read"), markup)
+        XCTAssertFalse(markup.contains("two.example.com · search summary"), markup)
+    }
+
     func testRendersACitationAsALink() {
         let markup = PangoMarkup.inline("As shown [1].", sources: sources)
         XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\" title="))
