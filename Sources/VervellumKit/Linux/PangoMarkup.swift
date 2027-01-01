@@ -346,14 +346,21 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding]) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source]) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
             let colour = Colour.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
             if !finding.sourceNumbers.isEmpty {
-                let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
+                let numbers = finding.sourceNumbers.map { number -> String in
+                    guard number > 0, sources.indices.contains(number - 1) else {
+                        return String(number)
+                    }
+                    let source = sources[number - 1]
+                    return "<a href=\"\(GTK.escape(source.url))\" title=\"\(GTK.escape(preview(of: source)))\">"
+                        + "\(number)</a>"
+                }.joined(separator: ",")
                 row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
                     + "[\(numbers)]</span>"
             }

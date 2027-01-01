@@ -261,6 +261,19 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
+    func testFindingCitationsLinkOnlyToValidSources() {
+        let finding = Finding(claim: "A claim", verdict: .supported, reasoning: "Evidence",
+                              sourceNumbers: [1, 2, 7])
+        let markup = PangoMarkup.findings([finding], sources: sources)!
+
+        XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2)
+        XCTAssertTrue(markup.contains("href=\"https://one.example.com\""), markup)
+        XCTAssertTrue(markup.contains("href=\"https://two.example.com\""), markup)
+        XCTAssertTrue(markup.contains(">1</a>,<a href="), markup)
+        XCTAssertTrue(markup.contains(">2</a>,7</span>"), markup)
+        XCTAssertNil(PangoMarkup.findings([], sources: sources))
+    }
+
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {

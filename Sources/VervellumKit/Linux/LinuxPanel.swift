@@ -983,8 +983,10 @@ final class LinuxPanel {
                 }
             }
         }
-        if let findings = PangoMarkup.findings(turn.findings) {
-            GTK.append(box, GTK.markupLabel(findings))
+        if let findings = PangoMarkup.findings(turn.findings, sources: turn.sources) {
+            let label = GTK.markupLabel(findings)
+            GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
+            GTK.append(box, label)
         }
         if let limitations = PangoMarkup.limitations(turn.limitations) {
             GTK.append(box, GTK.markupLabel(limitations))
