@@ -40,6 +40,30 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    func testWindowLevelEscapeAndCloseRouting() {
+        XCTAssertEqual(LinuxPanel.windowKeyAction(
+            isEscape: true, closeShortcutMatches: false, controlPressed: false,
+            shiftPressed: false, altPressed: false, showsHistory: true), .leaveHistory)
+        XCTAssertEqual(LinuxPanel.windowKeyAction(
+            isEscape: true, closeShortcutMatches: false, controlPressed: false,
+            shiftPressed: false, altPressed: false, showsHistory: false), .hideWindow)
+        XCTAssertEqual(LinuxPanel.windowKeyAction(
+            isEscape: false, closeShortcutMatches: true, controlPressed: true,
+            shiftPressed: false, altPressed: false, showsHistory: false), .hideWindow)
+        XCTAssertEqual(LinuxPanel.windowKeyAction(
+            isEscape: false, closeShortcutMatches: true, controlPressed: true,
+            shiftPressed: true, altPressed: false, showsHistory: false), .none)
+        XCTAssertEqual(LinuxPanel.windowKeyAction(
+            isEscape: false, closeShortcutMatches: true, controlPressed: false,
+            shiftPressed: false, altPressed: false, showsHistory: false), .none)
+    }
+
+    func testLinuxHelpNamesTheWindowCloseChord() {
+        let help = ComposerCommand.helpText(legend: .linux(settingsFile: "~/.config/vervellum/settings.json"))
+        XCTAssertTrue(help.contains("Ctrl-W"), help)
+        XCTAssertTrue(help.contains("close the window"), help)
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.

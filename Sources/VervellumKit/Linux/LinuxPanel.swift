@@ -128,6 +128,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireWindowShortcuts()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -298,7 +299,7 @@ final class LinuxPanel {
             // should not have said otherwise on the way in.
             return self.receive(dropped)
         }
-        GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
+        GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches, _ in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
                 // The order a user expects to be able to undo things: leave the
@@ -369,6 +370,61 @@ final class LinuxPanel {
             // a full queue keeps the text rather than swallowing it. Only the Stop
             // button cancels.
             self.submit()
+            return true
+        }
+    }
+
+    enum WindowKeyAction: Equatable {
+        case none
+        case leaveHistory
+        case hideWindow
+    }
+
+    /// The window-level fallback after the composer's own key controller has declined
+    /// the event. Escape still clears/close in composer order; anywhere else it leaves
+    /// History first and otherwise hides the window.
+    static func windowKeyAction(isEscape: Bool,
+                                closeShortcutMatches: Bool,
+                                controlPressed: Bool,
+                                shiftPressed: Bool,
+                                altPressed: Bool,
+                                showsHistory: Bool) -> WindowKeyAction {
+        if isEscape { return showsHistory ? .leaveHistory : .hideWindow }
+        if closeShortcutMatches, controlPressed, !shiftPressed, !altPressed {
+            return .hideWindow
+        }
+        return .none
+    }
+
+    private func wireWindowShortcuts() {
+        // Ctrl-W is intercepted before GtkTextView can assign any Emacs-style meaning
+        // to it; Escape stays in the bubble phase so the composer keeps clear-then-close.
+        GTK.observeKeys(window, capture: true) { [weak self] keyval, modifiers, _, close in
+            guard let self, close, !GTK.isEscape(keyval),
+                  GTK.hasControl(modifiers), !GTK.hasShift(modifiers), !GTK.hasAlt(modifiers)
+            else { return false }
+            gtk_widget_set_visible(self.window, 0)
+            return true
+        }
+        GTK.observeKeys(window) { [weak self] keyval, modifiers, _, closeShortcutMatches in
+            guard let self else { return false }
+            let action = Self.windowKeyAction(
+                isEscape: GTK.isEscape(keyval),
+                closeShortcutMatches: closeShortcutMatches,
+                controlPressed: GTK.hasControl(modifiers),
+                shiftPressed: GTK.hasShift(modifiers),
+                altPressed: GTK.hasAlt(modifiers),
+                showsHistory: self.showsHistory)
+            switch action {
+            case .none:
+                return false
+            case .leaveHistory:
+                self.showsHistory = false
+                self.render()
+                gtk_widget_grab_focus(self.composer)
+            case .hideWindow:
+                gtk_widget_set_visible(self.window, 0)
+            }
             return true
         }
     }

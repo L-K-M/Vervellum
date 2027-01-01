@@ -213,6 +213,7 @@ final class ComposerCommandTests: XCTestCase {
     func testTheLinuxHelpNamesOnlyKeysAndCommandsThatExist() {
         let help = ComposerCommand.helpText(legend: .linux(settingsFile: "~/elsewhere/settings.json"))
         XCTAssertTrue(help.contains("Ctrl-Return"))
+        XCTAssertTrue(help.contains("Ctrl-W"), "the Linux window can close from anywhere")
         XCTAssertFalse(help.contains("⌘"), "no Command keys exist on this platform")
         XCTAssertTrue(help.contains("- `/history`"), "the Linux panel has a history list")
         XCTAssertFalse(help.contains("- `/settings`"))

@@ -402,9 +402,9 @@ enum ComposerCommand: Equatable {
     ///
     /// One built-in screen cannot truthfully name keys the platform does not have. macOS
     /// routes Command-modified keys through the panel; GTK has no in-app global
-    /// shortcut at all, no history or settings command to bind one to, and different
-    /// editing keys. A legend is a value rather than a second copy of the text so the
-    /// levels, the command rows and every other sentence exist once.
+    /// shortcut, different editing keys, and only the local window chords named here.
+    /// A legend is a value rather than a second copy of the text so the levels, the
+    /// command rows and every other sentence exist once.
     static func helpText(legend: KeyLegend) -> String {
         let levelWords = Set(ResearchLevel.ordered.map(\.command))
         let levels = ResearchLevel.ordered.map { level in
@@ -532,7 +532,7 @@ enum ComposerCommand: Equatable {
                 historyKey: nil,
                 stopKey: nil,
                 settingsKey: nil,
-                windowCloseKey: nil,
+                windowCloseKey: "Ctrl-W",
                 scrollKeys: nil,
                 // `/history` and `/copy` work here; `/settings` has no window to open, so
                 // the legend points at the settings file instead.

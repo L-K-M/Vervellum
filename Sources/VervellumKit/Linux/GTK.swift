@@ -58,14 +58,17 @@ enum GTK {
     /// question instead of also inserting a newline.
     static func onKeyPressed(_ controller: UnsafeMutableRawPointer,
                              _ handler: @escaping (_ keyval: UInt32, _ modifiers: UInt32,
-                                                   _ pasteShortcutMatches: Bool) -> Bool) {
+                                                   _ pasteShortcutMatches: Bool,
+                                                   _ closeShortcutMatches: Bool) -> Bool) {
         let box = Unmanaged.passRetained(KeyBox(handler)).toOpaque()
         let trampoline: @convention(c) (UnsafeMutableRawPointer?, guint, guint, GdkModifierType,
                                         UnsafeMutableRawPointer?) -> gboolean = { controller, keyval, _, state, data in
             guard let controller, let data else { return 0 }
             let pasteShortcutMatches = vv_key_controller_matches_paste(controller) != 0
+            let closeShortcutMatches = vv_key_controller_matches_close(controller) != 0
             let handled = Unmanaged<KeyBox>.fromOpaque(data).takeUnretainedValue()
-                .call(UInt32(keyval), UInt32(state.rawValue), pasteShortcutMatches)
+                .call(UInt32(keyval), UInt32(state.rawValue), pasteShortcutMatches,
+                      closeShortcutMatches)
             return handled ? 1 : 0
         }
         vv_connect(controller, "key-pressed",
@@ -265,8 +268,8 @@ enum GTK {
     }
 
     private final class KeyBox {
-        let call: (UInt32, UInt32, Bool) -> Bool
-        init(_ call: @escaping (UInt32, UInt32, Bool) -> Bool) { self.call = call }
+        let call: (UInt32, UInt32, Bool, Bool) -> Bool
+        init(_ call: @escaping (UInt32, UInt32, Bool, Bool) -> Bool) { self.call = call }
     }
     private static let releaseKeyBox: GClosureNotify = { data, _ in
         guard let data else { return }
@@ -472,10 +475,15 @@ enum GTK {
         vv_accessible_set_label(widget, label)
     }
 
-    /// Attaches a key controller in the default bubble phase.
+    /// Attaches a key controller in the default bubble phase, or in capture when a
+    /// chord must precede a focused child control's own key handling.
     static func observeKeys(_ widget: Widget,
-                            _ handler: @escaping (UInt32, UInt32, Bool) -> Bool) {
+                            capture: Bool = false,
+                            _ handler: @escaping (UInt32, UInt32, Bool, Bool) -> Bool) {
         let controller = gtk_event_controller_key_new()!
+        if capture {
+            gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
+        }
         onKeyPressed(UnsafeMutableRawPointer(controller), handler)
         gtk_widget_add_controller(widget, controller)
     }

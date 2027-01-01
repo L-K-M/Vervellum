@@ -320,4 +320,13 @@ static inline int vv_key_controller_matches_paste(gpointer controller) {
         != GDK_KEY_MATCH_NONE;
 }
 
+/* Match Ctrl-W through GDK so the close chord follows keyboard groups too. */
+static inline int vv_key_controller_matches_close(gpointer controller) {
+    GdkEvent *event = gtk_event_controller_get_current_event(
+        GTK_EVENT_CONTROLLER(controller));
+    if (event == NULL) return 0;
+    return gdk_key_event_matches(event, GDK_KEY_w, GDK_CONTROL_MASK)
+        != GDK_KEY_MATCH_NONE;
+}
+
 #endif /* VERVELLUM_CGTK_SHIM_H */
