@@ -432,10 +432,15 @@ enum GTK {
     static func textView() -> Widget {
         let view = gtk_text_view_new()!
         gtk_text_view_set_wrap_mode(vv_text_view(view), GTK_WRAP_WORD_CHAR)
+        // A text view accepts Tab by default, which traps keyboard focus in the
+        // composer. The question field is prose, not a code editor: Tab and Shift-Tab
+        // must move through the panel like every other native GTK control.
+        gtk_text_view_set_accepts_tab(vv_text_view(view), 0)
         gtk_text_view_set_top_margin(vv_text_view(view), 6)
         gtk_text_view_set_bottom_margin(vv_text_view(view), 6)
         gtk_text_view_set_left_margin(vv_text_view(view), 8)
         gtk_text_view_set_right_margin(vv_text_view(view), 8)
+        setAccessibleLabel("Ask a question", on: view)
         return view
     }
 
@@ -470,6 +475,27 @@ enum GTK {
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
+    }
+
+    /// Gives keyboard focus to a widget without spreading the raw GTK call through
+    /// the panel. Used when a navigation transition destroys the focused row.
+    static func focus(_ widget: Widget) {
+        gtk_widget_grab_focus(widget)
+    }
+
+    /// Handles Escape anywhere in the window.
+    ///
+    /// The composer has its own controller because it also owns Return and paste.
+    /// This ancestor controller receives events that the focused child did not handle,
+    /// so Escape still backs out after the reader has tabbed or clicked to a button.
+    /// Every other key is left alone, preserving normal button activation.
+    static func observeEscape(_ widget: Widget, _ handler: @escaping () -> Bool) {
+        let controller = gtk_event_controller_key_new()!
+        onKeyPressed(UnsafeMutableRawPointer(controller)) { keyval, _, _ in
+            guard isEscape(keyval) else { return false }
+            return handler()
+        }
+        gtk_widget_add_controller(widget, controller)
     }
 
     /// Attaches a key controller in the default bubble phase.

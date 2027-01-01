@@ -128,6 +128,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        GTK.observeEscape(window) { [weak self] in self?.handleEscape() ?? false }
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -161,7 +162,7 @@ final class LinuxPanel {
         cachedEmptyState = nil
         if active.thread.turns.isEmpty { render() }
         gtk_window_present(vv_window(window))
-        gtk_widget_grab_focus(composer)
+        GTK.focus(composer)
     }
 
     /// Answers "Set Up Keyboard Shortcut" where Vervellum cannot do it: in a Flatpak, and
@@ -301,28 +302,7 @@ final class LinuxPanel {
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
-                // The order a user expects to be able to undo things: leave the
-                // history list, then clear a draft and whatever is attached to it,
-                // then close. Closing on the first press would throw away both a
-                // half-typed question and the list they were reading.
-                if self.showsHistory {
-                    self.showsHistory = false
-                    self.render()
-                    return true
-                }
-                // Escape clears a draft first and only then closes, so a half-typed
-                // question is never thrown away by a reflex key press.
-                if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
-                    gtk_widget_set_visible(self.window, 0)
-                } else {
-                    GTK.setText(self.composer, "")
-                    // With the draft, because they are one composer: an Escape that
-                    // emptied the field and left a screenshot attached would send it
-                    // with the next question.
-                    self.pendingAttachments = []
-                    self.renderAttachments()
-                }
-                return true
+                return self.handleEscape()
             }
             // Control-V, but only when the clipboard is carrying something a text view
             // cannot show. `readClipboard` answers false for text, and the key then goes
@@ -375,6 +355,35 @@ final class LinuxPanel {
 
     // MARK: Actions
 
+    /// The one Escape rule, shared by the composer controller and the window-level
+    /// fallback so focus location cannot change what Escape means.
+    ///
+    /// The order a user expects to undo things: leave the history list, then clear a
+    /// draft and whatever is attached to it, then close. Closing on the first press
+    /// would throw away both a half-typed question and the list they were reading.
+    private func handleEscape() -> Bool {
+        if showsHistory {
+            showsHistory = false
+            render()
+            GTK.focus(composer)
+            return true
+        }
+        // Escape clears a draft first and only then closes, so a half-typed
+        // question is never thrown away by a reflex key press.
+        if GTK.text(of: composer).isEmpty, pendingAttachments.isEmpty {
+            gtk_widget_set_visible(window, 0)
+        } else {
+            GTK.setText(composer, "")
+            // With the draft, because they are one composer: an Escape that
+            // emptied the field and left a screenshot attached would send it
+            // with the next question.
+            pendingAttachments = []
+            renderAttachments()
+            GTK.focus(composer)
+        }
+        return true
+    }
+
     private func newThread() {
         cachedEmptyState = nil
         // Detached, not cancelled: a run in flight on the old session keeps going —
@@ -384,6 +393,7 @@ final class LinuxPanel {
         GTK.setText(composer, "")
         pendingAttachments = []
         renderAttachments()
+        GTK.focus(composer)
     }
 
     /// The button: Ask while idle, Stop while a run is in flight.
@@ -680,9 +690,13 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            let remove = GTK.button("✕") { [weak self] in
                 self?.active.removeQueued(id)
-            })
+            }
+            GTK.setAccessibleLabel(
+                "Remove queued question: \(String(item.question.prefix(60)))",
+                on: remove)
+            GTK.append(row, remove)
             GTK.append(queueBox, row)
         }
     }
@@ -894,6 +908,9 @@ final class LinuxPanel {
         } else {
             activate(makeSession(thread: thread))
         }
+        // The focused history row is gone after activate() rebuilds the view.
+        // Returning focus to the composer keeps the reader in the primary work surface.
+        GTK.focus(composer)
     }
 
     /// Removes a thread from the archive, and with it the session working on it:

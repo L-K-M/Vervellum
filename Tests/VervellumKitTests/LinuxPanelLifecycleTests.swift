@@ -19,6 +19,19 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testComposerUsesNormalFocusTraversalAndHasAName() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+
+        XCTAssertEqual(gtk_text_view_get_accepts_tab(vv_text_view(view)), 0,
+                       "Tab should move focus out of the composer")
+        XCTAssertEqual(vv_test_accessible_label_matches(view, "Ask a question"), 1,
+                       "the composer should announce what it is for")
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 
