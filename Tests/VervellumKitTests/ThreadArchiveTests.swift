@@ -143,6 +143,24 @@ final class ThreadArchiveTests: XCTestCase {
         XCTAssertEqual(reloaded.library.threads.first?.title, "remembered")
     }
 
+    func testSavingAnUnchangedThreadDoesNotReorderHistory() {
+        var older = thread("older")
+        older.updatedAt = Date(timeIntervalSince1970: 100)
+        var newer = thread("newer")
+        newer.updatedAt = Date(timeIntervalSince1970: 200)
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        store.save(older)
+        store.save(newer)
+        store.flush()
+
+        var changes = 0
+        store.onChange = { changes += 1 }
+        store.save(older)
+
+        XCTAssertEqual(store.library.threads.map(\.title), ["newer", "older"])
+        XCTAssertEqual(changes, 0, "an unchanged save must not publish or schedule a write")
+    }
+
     func testKeepsAPreviousCopyAsABackup() {
         let store = ThreadArchive(fileURL: fileURL, debounce: 0)
         store.save(thread("one"))

@@ -499,7 +499,6 @@ final class ResearchSession {
     /// `persistableThread`.
     func appendLocalTurn(_ turn: ResearchTurn) {
         thread.turns.append(turn)
-        thread.updatedAt = Date()
         onChange?(self)
     }
 
