@@ -30,6 +30,10 @@ final class LinuxPanel {
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
     private let statusLabel: GTK.Widget
+    /// The one-line slash-command suggestion above the composer. The core parser owns
+    /// matching and the offered row; this only renders whichever command Return/Tab
+    /// would take.
+    private let completionLabel: GTK.Widget
     /// One row per attached file, above the composer. Rebuilt rather than diffed, like
     /// the thread: there are at most four of them.
     private let attachmentBox: GTK.Widget
@@ -46,9 +50,9 @@ final class LinuxPanel {
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
     /// What the selected level does and what it may spend, under the buttons.
     ///
-    /// Always on screen rather than in a tooltip: the GTK panel has no completion list
-    /// and no Settings window, so a tooltip would put the only explanation of the only
-    /// research control behind a hover a keyboard never performs.
+    /// Always on screen rather than in a tooltip: the GTK panel has no Settings window,
+    /// so a tooltip would put the only explanation of the only research control behind
+    /// a hover a keyboard never performs.
     private let levelSummary: GTK.Widget
 
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
@@ -108,6 +112,7 @@ final class LinuxPanel {
         threadBox = GTK.verticalBox(spacing: 18)
         composer = GTK.textView()
         statusLabel = GTK.markupLabel("")
+        completionLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
@@ -209,6 +214,9 @@ final class LinuxPanel {
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
+        GTK.addStyle(completionLabel, "completion")
+        GTK.append(footer, completionLabel)
+        gtk_widget_set_visible(completionLabel, 0)
 
         let row = GTK.horizontalBox(spacing: 8)
         // The composer grows with its content and then scrolls. Those two scrolled-window
@@ -322,6 +330,7 @@ final class LinuxPanel {
                     self.pendingAttachments = []
                     self.renderAttachments()
                 }
+                self.updateCompletions()
                 return true
             }
             // Control-V, but only when the clipboard is carrying something a text view
@@ -352,6 +361,11 @@ final class LinuxPanel {
                     self.receive(dropped)
                 }
             }
+            if GTK.isTab(keyval),
+               !GTK.hasShift(modifiers), !GTK.hasControl(modifiers), !GTK.hasAlt(modifiers),
+               self.acceptCompletion() {
+                return true
+            }
             guard GTK.isReturn(keyval) else { return false }
             // Shift- and Alt-Return always break a line, whichever way the
             // preference points — it governs a bare Return only. The toggle used to
@@ -364,6 +378,7 @@ final class LinuxPanel {
             let submitting = GTK.hasControl(modifiers)
                 || self.environment.preferences.submitOnReturn
             guard submitting else { return false }   // let the text view insert a newline
+            if self.acceptCompletion() { return true }
             // Return never stops a run. A follow-up typed while the answer streams
             // is queued by `ask`, the way the macOS composer is live during a run;
             // a full queue keeps the text rather than swallowing it. Only the Stop
@@ -371,6 +386,46 @@ final class LinuxPanel {
             self.submit()
             return true
         }
+        GTK.onTextChanged(composer) { [weak self] in self?.updateCompletions() }
+    }
+
+    /// The compact suggestion shown above the composer while a slash command is still
+    /// being typed. It uses the shared parser's offer rule so Linux and macOS agree
+    /// about what Return would take.
+    static func completionMarkup(for draft: String) -> String? {
+        guard let matches = ComposerCommand.completions(for: draft),
+              let row = ComposerCommand.offeredRowIndex(explicit: nil,
+                                                        isDismissed: false,
+                                                        draft: draft,
+                                                        completions: matches),
+              matches.indices.contains(row)
+        else { return nil }
+        let entry = matches[row]
+        let count = matches.count == 1 ? "1 match" : "\(matches.count) matches"
+        return "<span size=\"small\">\(count) · /\(entry.name) — "
+            + GTK.escape(entry.summary) + " · Tab completes</span>"
+    }
+
+    private func updateCompletions() {
+        let markup = Self.completionMarkup(for: GTK.text(of: composer))
+        GTK.setMarkup(completionLabel, markup ?? "")
+        gtk_widget_set_visible(completionLabel, markup == nil ? 0 : 1)
+    }
+
+    /// Accept the command the completion strip is showing. Returns false for ordinary
+    /// prose or an already-complete command, where Return/Tab keep their normal jobs.
+    private func acceptCompletion() -> Bool {
+        let draft = GTK.text(of: composer)
+        guard let matches = ComposerCommand.completions(for: draft),
+              let row = ComposerCommand.offeredRowIndex(explicit: nil,
+                                                        isDismissed: false,
+                                                        draft: draft,
+                                                        completions: matches),
+              matches.indices.contains(row)
+        else { return false }
+        GTK.setText(composer, "/" + matches[row].name)
+        updateCompletions()
+        return true
     }
 
     // MARK: Actions
@@ -1102,6 +1157,7 @@ final class LinuxPanel {
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
             .status { opacity: 0.7; }
+            .completion { padding: 2px 2px; }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
             """

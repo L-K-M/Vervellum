@@ -439,6 +439,13 @@ enum GTK {
         return view
     }
 
+    /// Runs `handler` whenever the text buffer changes. GtkTextBuffer's "changed"
+    /// signal has the same `(instance, user_data)` arity as a button's "clicked".
+    static func onTextChanged(_ view: Widget, _ handler: @escaping () -> Void) {
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        onSignal(UnsafeMutableRawPointer(buffer), "changed", handler)
+    }
+
     static func text(of view: Widget) -> String {
         let buffer = gtk_text_view_get_buffer(vv_text_view(view))
         var start = GtkTextIter()
@@ -489,6 +496,7 @@ enum GTK {
     }
 
     static func isEscape(_ keyval: UInt32) -> Bool { keyval == vv_key_escape() }
+    static func isTab(_ keyval: UInt32) -> Bool { keyval == vv_key_tab() }
     /// Intercepts plain Control-V only. `shortcutMatches` comes from GDK's event matcher,
     /// which understands keyboard groups; the explicit modifier checks preserve
     /// Control-Shift-V as a distinct gesture even when Caps Lock changes the keyval.

@@ -342,9 +342,8 @@ enum ComposerCommand: Equatable {
     ///
     /// Pure and here rather than in the view for the same reason as `moveSelection` and
     /// `isHalfTypedCommand`: the rule is the interesting part, the regressions it guards
-    /// against are ones only manual poking would find, and the GTK panel has no command
-    /// list yet — when it grows one, this is the rule it should grow, not a second
-    /// reading of it.
+    /// against are ones only manual poking would find. The GTK completion strip is the
+    /// second caller of this rule, not a second reading of it.
     static func offeredRowIndex(explicit: Int?,
                                 isDismissed: Bool,
                                 draft: String,

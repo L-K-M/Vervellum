@@ -40,6 +40,20 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    func testComposerShowsTheOfferedSlashCommand() {
+        let ambiguous = LinuxPanel.completionMarkup(for: "/h")
+        XCTAssertTrue(ambiguous?.contains("2 matches") == true, ambiguous ?? "nil")
+        XCTAssertTrue(ambiguous?.contains("/history") == true, ambiguous ?? "nil")
+        XCTAssertTrue(ambiguous?.contains("Tab completes") == true, ambiguous ?? "nil")
+
+        let root = LinuxPanel.completionMarkup(for: "/")
+        XCTAssertTrue(root?.contains("/no-search") == true, root ?? "nil")
+        XCTAssertNil(LinuxPanel.completionMarkup(for: "/history"),
+                     "a complete command submits rather than offering a completion")
+        XCTAssertNil(LinuxPanel.completionMarkup(for: "/zzz"))
+        XCTAssertNil(LinuxPanel.completionMarkup(for: "ordinary prose"))
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.
