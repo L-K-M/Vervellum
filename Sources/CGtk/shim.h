@@ -118,6 +118,10 @@ static inline GtkWidget *vv_confirmation_dialog_new(GtkWindow *parent,
     return dialog;
 }
 
+static inline void vv_destroy_dialog(gpointer dialog) {
+    gtk_window_destroy(GTK_WINDOW(dialog));
+}
+
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;

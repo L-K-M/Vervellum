@@ -105,7 +105,7 @@ enum GTK {
                                         UnsafeMutableRawPointer?) -> Void = { instance, response, data in
             guard let instance, let data else { return }
             let confirm = Unmanaged<ConfirmBox>.fromOpaque(data).takeRetainedValue().call
-            gtk_window_destroy(instance)
+            vv_destroy_dialog(instance)
             g_object_unref(instance)
             if response == Int32(GTK_RESPONSE_ACCEPT.rawValue) { confirm() }
         }
