@@ -1030,20 +1030,29 @@ final class LinuxPanel {
         thread.turns.last { !$0.question.isEmpty }
     }
 
-    /// What a follow-up link does — the macOS rule, kept identical on purpose: submit
-    /// when the composer holds nothing, load into the field when it does. A half-typed
-    /// question or a pending attachment is not something a suggestion may silently
-    /// replace, and a question asked from a link carries no attachments at all — so
-    /// a screenshot pasted for a question still being written must stay put.
+    /// A suggestion may fill an empty composer, but never replace a draft. Keeping this
+    /// decision pure makes the non-destructive case testable without synthesising GTK
+    /// link activation.
+    static func followupQuestion(existingDraft: String, suggested: String) -> String? {
+        existingDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? suggested : nil
+    }
+
+    /// Submit when the composer is empty. With attachments but no words, load the
+    /// suggestion and keep those attachments attached to it. With words already present,
+    /// leave both words and attachments untouched and explain how to proceed.
     private func askFollowup(_ encoded: String) {
-        guard let question = encoded.removingPercentEncoding else { return }
-        let typed = GTK.text(of: composer).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard typed.isEmpty, pendingAttachments.isEmpty else {
+        guard let suggested = encoded.removingPercentEncoding else { return }
+        let typed = GTK.text(of: composer)
+        guard let question = Self.followupQuestion(existingDraft: typed, suggested: suggested) else {
+            appendNotice("Your current draft was kept. Send or clear it before choosing a follow-up.")
+            gtk_widget_grab_focus(composer)
+            return
+        }
+        if !pendingAttachments.isEmpty {
             GTK.setText(composer, question)
-            if !pendingAttachments.isEmpty {
-                appendNotice("Put in the composer — Return sends it with the attachment"
-                             + (pendingAttachments.count == 1 ? "" : "s"))
-            }
+            appendNotice("Follow-up added. Return sends it with the attachment"
+                         + (pendingAttachments.count == 1 ? "" : "s") + ".")
+            gtk_widget_grab_focus(composer)
             return
         }
         // Set before the call: asking appends and publishes synchronously, so the

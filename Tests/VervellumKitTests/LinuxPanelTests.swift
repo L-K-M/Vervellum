@@ -28,6 +28,14 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testFollowupNeverReplacesANonemptyDraft() {
+        XCTAssertEqual(LinuxPanel.followupQuestion(existingDraft: "", suggested: "Next question"),
+                       "Next question")
+        XCTAssertEqual(LinuxPanel.followupQuestion(existingDraft: " \n", suggested: "Next question"),
+                       "Next question")
+        XCTAssertNil(LinuxPanel.followupQuestion(existingDraft: "Keep this draft", suggested: "Next question"))
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,
