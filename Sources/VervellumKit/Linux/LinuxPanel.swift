@@ -128,6 +128,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireWindowKeys()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -301,27 +302,7 @@ final class LinuxPanel {
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
-                // The order a user expects to be able to undo things: leave the
-                // history list, then clear a draft and whatever is attached to it,
-                // then close. Closing on the first press would throw away both a
-                // half-typed question and the list they were reading.
-                if self.showsHistory {
-                    self.showsHistory = false
-                    self.render()
-                    return true
-                }
-                // Escape clears a draft first and only then closes, so a half-typed
-                // question is never thrown away by a reflex key press.
-                if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
-                    gtk_widget_set_visible(self.window, 0)
-                } else {
-                    GTK.setText(self.composer, "")
-                    // With the draft, because they are one composer: an Escape that
-                    // emptied the field and left a screenshot attached would send it
-                    // with the next question.
-                    self.pendingAttachments = []
-                    self.renderAttachments()
-                }
+                self.handleEscape()
                 return true
             }
             // Control-V, but only when the clipboard is carrying something a text view
@@ -370,6 +351,48 @@ final class LinuxPanel {
             // button cancels.
             self.submit()
             return true
+        }
+    }
+
+    enum EscapeAction: Equatable {
+        case leaveHistory
+        case clearDraft
+        case close
+    }
+
+    static func escapeAction(showsHistory: Bool, draft: String,
+                             attachmentCount: Int) -> EscapeAction {
+        if showsHistory { return .leaveHistory }
+        return draft.isEmpty && attachmentCount == 0 ? .close : .clearDraft
+    }
+
+    /// Escape is a window command, not a text-view command. The window controller uses
+    /// the bubble phase, so the composer's controller can consume the same key first
+    /// without this handler running twice.
+    private func wireWindowKeys() {
+        GTK.observeKeys(window) { [weak self] keyval, _, _ in
+            guard let self, GTK.isEscape(keyval) else { return false }
+            self.handleEscape()
+            return true
+        }
+    }
+
+    private func handleEscape() {
+        switch Self.escapeAction(showsHistory: showsHistory, draft: GTK.text(of: composer),
+                                 attachmentCount: pendingAttachments.count) {
+        case .leaveHistory:
+            showsHistory = false
+            render()
+            gtk_widget_grab_focus(composer)
+        case .clearDraft:
+            // Text and attachments are one draft: clearing only the words could send a
+            // screenshot the reader thought was discarded with them.
+            GTK.setText(composer, "")
+            pendingAttachments = []
+            renderAttachments()
+            gtk_widget_grab_focus(composer)
+        case .close:
+            gtk_widget_set_visible(window, 0)
         }
     }
 

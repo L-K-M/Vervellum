@@ -28,6 +28,19 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testEscapeLeavesHistoryThenClearsDraftThenCloses() {
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: true, draft: "Draft",
+                                               attachmentCount: 1), .leaveHistory)
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: "Draft",
+                                               attachmentCount: 0), .clearDraft)
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: "",
+                                               attachmentCount: 1), .clearDraft)
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: " ",
+                                               attachmentCount: 0), .clearDraft)
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: "",
+                                               attachmentCount: 0), .close)
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,
