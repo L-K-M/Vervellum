@@ -19,6 +19,17 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testHistoryDeletionButtonNamesTheThreadForAssistiveTechnology() throws {
+        guard try requireDisplay() else { return }
+
+        let button = LinuxPanel.historyDeletionButton(title: "Kernel scheduling notes") {}
+        _ = g_object_ref_sink(button)
+        defer { g_object_unref(button) }
+
+        XCTAssertEqual(vv_test_accessible_label_matches(
+            button, "Delete thread Kernel scheduling notes"), 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

@@ -696,6 +696,13 @@ final class LinuxPanel {
         return button
     }
 
+    /// Internal so the GTK smoke test checks the exact control used in each history row.
+    static func historyDeletionButton(title: String, action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        GTK.setAccessibleLabel("Delete thread \(title)", on: button)
+        return button
+    }
+
     /// A message from the panel itself — `/help`, or a command this platform lacks —
     /// shown in the thread as a turn with no question.
     ///
@@ -877,8 +884,16 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
+            GTK.append(row, Self.historyDeletionButton(title: thread.title) { [weak self] in
+                guard let self else { return }
+                GTK.confirmDeletion(
+                    message: "Delete “\(thread.title)”?",
+                    detail: "This removes the thread's \(thread.turns.count) turn"
+                        + (thread.turns.count == 1 ? "" : "s") + " and its saved attachments. "
+                        + "This cannot be undone.",
+                    parent: self.window) {
+                    self.deleteThread(id: id)
+                }
             })
             GTK.append(threadBox, row)
         }

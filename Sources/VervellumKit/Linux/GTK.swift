@@ -282,6 +282,15 @@ enum GTK {
         Unmanaged<LinkBox>.fromOpaque(data).release()
     }
 
+    private final class ConfirmationBox {
+        let dialog: OpaquePointer
+        let action: () -> Void
+        init(_ dialog: OpaquePointer, action: @escaping () -> Void) {
+            self.dialog = dialog
+            self.action = action
+        }
+    }
+
     // MARK: Threading
 
     /// Runs `work` on the GTK main loop.
@@ -470,6 +479,28 @@ enum GTK {
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
+    }
+
+    /// A native destructive confirmation. Cancel is the default; only response 1
+    /// (Delete) performs the action. The dialog and callback box are both released
+    /// after GTK finishes the asynchronous choice.
+    static func confirmDeletion(message: String, detail: String, parent: Widget,
+                                action: @escaping () -> Void) {
+        guard let dialog = vv_confirmation_new(message, detail) else { return }
+        let box = Unmanaged.passRetained(ConfirmationBox(dialog, action: action))
+        let callback: GAsyncReadyCallback = { _, result, data in
+            guard let data else { return }
+            let box = Unmanaged<ConfirmationBox>.fromOpaque(data).takeRetainedValue()
+            guard let result else {
+                g_object_unref(UnsafeMutableRawPointer(box.dialog))
+                return
+            }
+            let response = vv_confirmation_finish(box.dialog, result)
+            g_object_unref(UnsafeMutableRawPointer(box.dialog))
+            if response == 1 { box.action() }
+        }
+        vv_confirmation_choose(box.dialog, vv_window(parent), callback,
+                               Unmanaged.passUnretained(box).toOpaque())
     }
 
     /// Attaches a key controller in the default bubble phase.

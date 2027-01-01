@@ -117,6 +117,30 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
     return 0;
 }
 
+/* GtkAlertDialog's constructor is variadic and its button setter takes a C array.
+ * Both live here for the same reason as the other macro and variadic gaps. */
+static inline GtkAlertDialog *vv_confirmation_new(const char *message, const char *detail) {
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", message);
+    gtk_alert_dialog_set_detail(dialog, detail);
+    gtk_alert_dialog_set_modal(dialog, TRUE);
+    return dialog;
+}
+
+static inline void vv_confirmation_choose(GtkAlertDialog *dialog,
+                                          GtkWindow *parent,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    const char *buttons[] = { "Cancel", "Delete", NULL };
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_default_response(dialog, 0);
+    gtk_alert_dialog_set_cancel_response(dialog, 0);
+    gtk_alert_dialog_choose(dialog, parent, NULL, callback, user_data);
+}
+
+static inline int vv_confirmation_finish(GtkAlertDialog *dialog, GAsyncResult *result) {
+    return gtk_alert_dialog_choose_finish(dialog, result, NULL);
+}
+
 /* Keyvals are macros in gdk/gdkkeysyms.h. */
 static inline guint vv_key_return(void)    { return GDK_KEY_Return; }
 static inline guint vv_key_kp_enter(void)  { return GDK_KEY_KP_Enter; }
