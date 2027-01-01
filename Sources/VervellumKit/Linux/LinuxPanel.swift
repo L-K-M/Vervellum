@@ -190,7 +190,10 @@ final class LinuxPanel {
         }
         GTK.addStyle(history, "level")
         GTK.append(bar, history)
-        GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
+        GTK.append(bar, GTK.button("New") { [weak self] in
+            self?.clearComposerAndAttachments()
+            self?.newThread()
+        })
         GTK.append(bar, GTK.button("Close") { [weak self] in
             guard let self else { return }
             gtk_widget_set_visible(self.window, 0)
@@ -381,6 +384,14 @@ final class LinuxPanel {
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
         activate(makeSession(thread: ResearchThread()))
+    }
+
+    /// Clears the draft as one unit.
+    ///
+    /// Slash commands replace the words in the composer, so an attachment left behind
+    /// from the abandoned draft must not ride into the next question. Stop's
+    /// `onQueueReturned` path deliberately appends to both after this helper has run.
+    private func clearComposerAndAttachments() {
         GTK.setText(composer, "")
         pendingAttachments = []
         renderAttachments()
@@ -416,38 +427,8 @@ final class LinuxPanel {
             return
         }
 
-        switch ComposerCommand.parse(text) {
-        case .none:
-            return
-        case .newThread:
-            newThread()
-        case .showHelp:
-            GTK.setText(composer, "")
-            appendNotice(ComposerCommand.helpText(
-                legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
-        case .openSettings:
-            GTK.setText(composer, "")
-            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
-        case .openHistory:
-            GTK.setText(composer, "")
-            showsHistory = true
-            render()
-        case .copyLastAnswer:
-            GTK.setText(composer, "")
-            // The same text macOS puts on the pasteboard: the last turn's plain-text
-            // transcript, not a selection the reader has no practical way to make in
-            // a GTK label.
-            guard let last = Self.turnToCopy(in: active.thread) else {
-                appendNotice("There is no answer to copy yet.")
-                return
-            }
-            GTK.setClipboardText(composer, last.transcript)
-            appendNotice("Copied the answer.")
-        case .selectModel(let name):
-            GTK.setText(composer, "")
-            selectModel(named: name)
-        case .ask(let question, let level):
+        guard let command = ComposerCommand.parse(text) else { return }
+        if case .ask(let question, let level) = command {
             // A typed level is this question's alone; the selector keeps whatever it was
             // set to, and nil means "whatever it says" — resolved inside `ask`. See
             // `ComposerCommand.ask`.
@@ -463,13 +444,15 @@ final class LinuxPanel {
             // refused is how you lose one, and the chip row below says what to do
             // about it.
             let followWasOn = scrollToNewest
+            let wasShowingHistory = showsHistory
             scrollToNewest = true
             // A question asked from the history view is the reader leaving it — the
             // thread they were reading stays in the archive unchanged.
             showsHistory = false
             let attachments = takePendingAttachments()
             GTK.setText(composer, "")
-            switch active.ask(question, mode: level, attachments: attachments) {
+            let outcome = active.ask(question, mode: level, attachments: attachments)
+            switch outcome {
             case .started:
                 break
             case .queued:
@@ -481,8 +464,55 @@ final class LinuxPanel {
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
+                // Refusal publishes no session change, so restoring the flag alone would
+                // leave the visible History rows under a status line that says Escape
+                // goes back to the thread.
+                if Self.restoresHistory(wasShowingHistory: wasShowingHistory, outcome: outcome) {
+                    showsHistory = true
+                    render()
+                }
             }
+            return
         }
+
+        // Every non-ask command consumes the command word in the composer. Treat the
+        // words and their attachments as one draft so a screenshot from an abandoned
+        // question cannot be sent with the next one.
+        clearComposerAndAttachments()
+        switch command {
+        case .newThread:
+            newThread()
+        case .showHelp:
+            appendNotice(ComposerCommand.helpText(
+                legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
+        case .openSettings:
+            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
+                         + "Edit it and the next run reads the new values.")
+        case .openHistory:
+            showsHistory = true
+            render()
+        case .copyLastAnswer:
+            // The same text macOS puts on the pasteboard: the last turn's plain-text
+            // transcript, not a selection the reader has no practical way to make in
+            // a GTK label.
+            guard let last = Self.turnToCopy(in: active.thread) else {
+                appendNotice("There is no answer to copy yet.")
+                return
+            }
+            GTK.setClipboardText(composer, last.transcript)
+            appendNotice("Copied the answer.")
+        case .selectModel(let name):
+            selectModel(named: name)
+        case .ask:
+            preconditionFailure("handled before non-ask commands")
+        }
+    }
+
+    /// A refused ask is the one path where a command can keep the reader in History.
+    /// Accepted work leaves History; an idle refusal leaves the view as it found it.
+    static func restoresHistory(wasShowingHistory: Bool,
+                                outcome: ResearchSession.AskOutcome) -> Bool {
+        wasShowingHistory && (outcome == .queueFull || outcome == .ignored)
     }
 
     /// `/model` — list the configured providers, or switch to one.

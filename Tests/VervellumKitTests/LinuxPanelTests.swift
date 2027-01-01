@@ -40,6 +40,19 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    func testRefusedAsksRestoreHistoryOnlyWhenItWasShowing() {
+        XCTAssertTrue(LinuxPanel.restoresHistory(wasShowingHistory: true,
+                                                 outcome: .queueFull))
+        XCTAssertTrue(LinuxPanel.restoresHistory(wasShowingHistory: true,
+                                                 outcome: .ignored))
+        XCTAssertFalse(LinuxPanel.restoresHistory(wasShowingHistory: true,
+                                                  outcome: .started))
+        XCTAssertFalse(LinuxPanel.restoresHistory(wasShowingHistory: true,
+                                                  outcome: .queued))
+        XCTAssertFalse(LinuxPanel.restoresHistory(wasShowingHistory: false,
+                                                  outcome: .queueFull))
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.
