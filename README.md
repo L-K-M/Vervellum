@@ -70,7 +70,9 @@ runs the searches and answers based on current sources.
   interrupted work reopens as incomplete, with its partial answer retained.
 - **Keyboard-first.** `Return` asks, `Esc` clears then closes, `↑`/`↓` walk back
   through earlier questions, `/` opens commands. Everything in the header is also a
-  command.
+  command. On Linux, `Ctrl-N` starts a thread, `Ctrl-H` opens history, `Ctrl-.` stops
+  the run, `Ctrl-W` closes the window and `Page Up`/`Page Down` scroll the thread;
+  walking back through questions is macOS only.
 - **Ask while it's still working.** The composer never locks. A follow-up typed during
   a run waits its turn and starts on its own, listed above the composer and removable
   until it does. Stop cancels what is waiting too, and puts the text back in the

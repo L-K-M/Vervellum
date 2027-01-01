@@ -72,6 +72,30 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseKeyBox)
     }
 
+    /// Runs `handler` for a key anywhere in `window`, before the focused widget sees it.
+    /// Returning false passes the key on.
+    ///
+    /// GTK matches the key through the keyboard layout, so Control-N is the same key under
+    /// a Cyrillic layout as under a Latin one.
+    static func onShortcut(_ window: Widget, _ keyval: Int32, _ modifiers: GdkModifierType,
+                           _ handler: @escaping () -> Bool) {
+        let box = Unmanaged.passRetained(ShortcutBox(handler)).toOpaque()
+        let callback: GtkShortcutFunc = { _, _, data in
+            guard let data else { return 0 }
+            return Unmanaged<ShortcutBox>.fromOpaque(data).takeUnretainedValue().call() ? 1 : 0
+        }
+        let release: GDestroyNotify = { data in
+            guard let data else { return }
+            Unmanaged<ShortcutBox>.fromOpaque(data).release()
+        }
+        let controller = gtk_shortcut_controller_new()!
+        gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
+        // Each call takes ownership of what it is given: the shortcut of its trigger and
+        // action, the controller of its shortcut, and the window of its controller.
+        vv_shortcut_controller_add(controller, guint(keyval), modifiers, callback, box, release)
+        gtk_widget_add_controller(window, controller)
+    }
+
     /// Connects a `GSimpleAction`'s "activate".
     ///
     /// A *separate* function from `onSignal`, and the difference is not cosmetic. That
@@ -273,6 +297,11 @@ enum GTK {
         Unmanaged<KeyBox>.fromOpaque(data).release()
     }
 
+    private final class ShortcutBox {
+        let call: () -> Bool
+        init(_ call: @escaping () -> Bool) { self.call = call }
+    }
+
     private final class LinkBox {
         let call: (String) -> Bool
         init(_ call: @escaping (String) -> Bool) { self.call = call }
@@ -420,6 +449,13 @@ enum GTK {
         return value >= end - 8
     }
 
+    /// Scrolls by whole pages, less a little so a line stays in view to read on from.
+    static func scroll(_ scroller: Widget, byPages pages: Double) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment)
+                                 + pages * gtk_adjustment_get_page_increment(adjustment))
+    }
+
     /// Scrolls to the end of the content. Call from an idle after a rebuild, once
     /// the adjustment's upper bound reflects the new children.
     static func scrollToBottom(_ scroller: Widget) {
@@ -455,6 +491,9 @@ enum GTK {
 
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new_with_label(title)!
+        // A click leaves the focus in the composer, so the next thing typed lands there.
+        // Tab still reaches every button.
+        gtk_widget_set_focus_on_click(button, 0)
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
         return button
     }
@@ -464,6 +503,7 @@ enum GTK {
     static func button(content: Widget, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new()!
         gtk_button_set_child(vv_button(button), content)
+        gtk_widget_set_focus_on_click(button, 0)
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
         return button
     }

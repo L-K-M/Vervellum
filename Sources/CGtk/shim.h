@@ -95,6 +95,16 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
+/* GTK_SHORTCUT_CONTROLLER() is a macro. */
+static inline void vv_shortcut_controller_add(GtkEventController *controller, guint keyval,
+                                              GdkModifierType modifiers, GtkShortcutFunc callback,
+                                              gpointer user_data, GDestroyNotify destroy) {
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(controller),
+        gtk_shortcut_new(gtk_keyval_trigger_new(keyval, modifiers),
+                         gtk_callback_action_new(callback, user_data, destroy)));
+}
+
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),

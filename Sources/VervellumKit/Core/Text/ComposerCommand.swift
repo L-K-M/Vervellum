@@ -528,12 +528,12 @@ enum ComposerCommand: Equatable {
                 alwaysSubmitKey: "Ctrl-Return",
                 closeNoun: "window",
                 hasRecall: false,
-                newThreadKey: nil,
-                historyKey: nil,
-                stopKey: nil,
+                newThreadKey: "Ctrl-N",
+                historyKey: "Ctrl-H",
+                stopKey: "Ctrl-.",
                 settingsKey: nil,
-                windowCloseKey: nil,
-                scrollKeys: nil,
+                windowCloseKey: "Ctrl-W",
+                scrollKeys: "`Page Up` / `Page Down` — scroll the thread",
                 // `/history` and `/copy` work here; `/settings` has no window to open, so
                 // the legend points at the settings file instead.
                 hiddenCommands: ["settings"],
