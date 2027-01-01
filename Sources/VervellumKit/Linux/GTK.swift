@@ -31,6 +31,11 @@ enum GTK {
         init(_ call: @escaping () -> Void) { self.call = call }
     }
 
+    private final class ConfirmBox {
+        let confirmation: () -> Void
+        init(_ confirmation: @escaping () -> Void) { self.confirmation = confirmation }
+    }
+
     private static let releaseBox: GClosureNotify = { data, _ in
         guard let data else { return }
         Unmanaged<Box>.fromOpaque(data).release()
@@ -90,6 +95,29 @@ enum GTK {
         }
         vv_connect(action, "activate",
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
+    }
+
+    /// A native, parent-modal two-choice confirmation. Button zero is the safe
+    /// default and the cancel response; only button one runs the action.
+    static func confirm(message: String, detail: String, confirmLabel: String,
+                        on parent: Widget, confirmation: @escaping () -> Void) {
+        guard let dialog = vv_alert_dialog_new(message, detail) else { return }
+        vv_alert_dialog_set_buttons(dialog, "Cancel", confirmLabel)
+        vv_alert_dialog_set_cancel_button(dialog, 0)
+        vv_alert_dialog_set_default_button(dialog, 0)
+
+        let box = Unmanaged.passRetained(ConfirmBox(confirmation)).toOpaque()
+        let callback: GAsyncReadyCallback = { source, result, data in
+            guard let data else { return }
+            let confirmation = Unmanaged<ConfirmBox>.fromOpaque(data)
+                .takeRetainedValue().confirmation
+            guard let source, let result,
+                  vv_alert_dialog_choose_finish(vv_alert_dialog(source), result) == 1
+            else { return }
+            confirmation()
+        }
+        vv_alert_dialog_choose(dialog, vv_window(parent), callback, box)
+        g_object_unref(UnsafeMutableRawPointer(dialog))
     }
 
     /// Connects a `GtkLabel`'s "activate-link", which fires when a markup link is

@@ -40,6 +40,7 @@ static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTO
 static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_VIEW(w); }
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
+static inline GtkAlertDialog      *vv_alert_dialog(GObject *o) { return GTK_ALERT_DIALOG(o); }
 static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICATION(a); }
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }
 static inline GActionGroup       *vv_action_group(GtkApplication *a) { return G_ACTION_GROUP(a); }
@@ -99,6 +100,40 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+}
+
+/* GtkAlertDialog construction and button setup are variadic. The Linux panel only
+ * asks one two-choice question, so keep that fixed shape here rather than teaching
+ * Swift to call a C variadic. */
+static inline GtkAlertDialog *vv_alert_dialog_new(const char *message, const char *detail) {
+    return gtk_alert_dialog_new(message, detail);
+}
+
+static inline void vv_alert_dialog_set_buttons(GtkAlertDialog *dialog,
+                                                const char *cancel,
+                                                const char *confirm) {
+    const char *buttons[] = { cancel, confirm, NULL };
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+}
+
+static inline void vv_alert_dialog_set_cancel_button(GtkAlertDialog *dialog, int button) {
+    gtk_alert_dialog_set_cancel_button(dialog, button);
+}
+
+static inline void vv_alert_dialog_set_default_button(GtkAlertDialog *dialog, int button) {
+    gtk_alert_dialog_set_default_button(dialog, button);
+}
+
+static inline void vv_alert_dialog_choose(GtkAlertDialog *dialog,
+                                           GtkWindow *parent,
+                                           GAsyncReadyCallback callback,
+                                           gpointer user_data) {
+    gtk_alert_dialog_choose(dialog, parent, NULL, callback, user_data);
+}
+
+static inline int vv_alert_dialog_choose_finish(GtkAlertDialog *dialog,
+                                                 GAsyncResult *result) {
+    return gtk_alert_dialog_choose_finish(dialog, result, NULL);
 }
 
 /*

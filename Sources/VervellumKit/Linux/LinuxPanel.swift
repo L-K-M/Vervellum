@@ -877,10 +877,37 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
+            GTK.append(row, Self.historyDeletionButton(named: thread.title) { [weak self] in
+                self?.requestDeletion(id: id, title: thread.title)
             })
             GTK.append(threadBox, row)
+        }
+    }
+
+    /// The compact visual button used by each history row. Its accessible name and
+    /// tooltip identify the thread; the visible glyph alone says nothing about scope.
+    static func historyDeletionButton(named title: String,
+                                      action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        let label = "Delete thread \(title)"
+        GTK.setAccessibleLabel(label, on: button)
+        gtk_widget_set_tooltip_text(button, label)
+        return button
+    }
+
+    static func deletionConfirmation(title: String) -> (message: String, detail: String) {
+        (message: "Delete this thread?",
+         detail: "“\(title)” will be removed from history. "
+            + "Any research still running in it will stop. This cannot be undone.")
+    }
+
+    /// Deletion is irreversible and also discards a detached session, so a bare ✕
+    /// must not perform it directly. Cancellation leaves both archive and focus alone.
+    private func requestDeletion(id: UUID, title: String) {
+        let copy = Self.deletionConfirmation(title: title)
+        GTK.confirm(message: copy.message, detail: copy.detail,
+                    confirmLabel: "Delete thread", on: window) { [weak self] in
+            self?.deleteThread(id: id)
         }
     }
 
