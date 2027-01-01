@@ -17,7 +17,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         XCTAssertEqual(
             vv_test_accessible_label_matches(button, "Delete thread Synthetic research"), 1)
         let tooltip = try XCTUnwrap(gtk_widget_get_tooltip_text(button))
-        defer { g_free(tooltip) }
+        defer { g_free(UnsafeMutableRawPointer(tooltip)) }
         XCTAssertEqual(String(cString: tooltip),
                        "Delete thread Synthetic research")
     }
