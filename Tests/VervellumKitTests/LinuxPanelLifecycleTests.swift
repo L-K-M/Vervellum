@@ -6,6 +6,27 @@ import XCTest
 
 final class LinuxPanelLifecycleTests: XCTestCase {
 
+    func testHistoryDeletionButtonNamesTheThreadForAssistiveTechnology() throws {
+        guard try requireDisplay() else { return }
+
+        let button = LinuxPanel.historyDeletionButton(named: "Synthetic research") {}
+        _ = g_object_ref_sink(button)
+        defer { g_object_unref(button) }
+
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(button))), "✕")
+        XCTAssertEqual(
+            vv_test_accessible_label_matches(button, "Delete thread Synthetic research"), 1)
+        XCTAssertEqual(String(cString: gtk_widget_get_tooltip_text(button)),
+                       "Delete thread Synthetic research")
+    }
+
+    func testHistoryDeletionConfirmationNamesTheIrreversibleScope() {
+        let copy = LinuxPanel.deletionConfirmation(title: "Synthetic research")
+        XCTAssertEqual(copy.message, "Delete this thread?")
+        XCTAssertEqual(copy.detail, "“Synthetic research” will be removed from history. "
+                       + "Any research still running in it will stop. This cannot be undone.")
+    }
+
     func testAttachmentRemovalButtonNamesTheFileForAssistiveTechnology() throws {
         guard try requireDisplay() else { return }
 
