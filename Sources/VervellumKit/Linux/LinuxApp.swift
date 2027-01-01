@@ -25,66 +25,39 @@ public enum VervellumLinuxApp {
     public static func main() -> Int32 {
         let arguments = Array(CommandLine.arguments.dropFirst())
 
-        switch arguments.first {
-        case "--help", "-h":
-            printUsage()
-            return 0
-        case "--version":
-            print("vervellum \(AppIdentity.version)")
-            return 0
-        case "--install-shortcut":
-            return ShortcutInstaller.install() ? 0 : 1
-        case "--ask":
-            return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
-        case "--gapplication-service":
+        switch LinuxCommand(arguments: arguments) {
+        case .panel:
+            return runPanel(asService: false)
+        case .service:
             // D-Bus activation passes this. GLib's own convention, and it must not be
             // treated as an unknown option: the session bus starts the app this way when
             // the keyboard shortcut fires and nothing is running yet.
             return runPanel(asService: true)
-        case .some(let flag) where flag.hasPrefix("-"):
-            // Every level's own flag, and the older spellings, from one table — see
-            // `level(for:)`. Asked here rather than in a `where` clause of its own, so
-            // the lookup happens once and its answer is the one that is used: a `where`
-            // that tested it and a body that asked again would need a fallback for a
-            // case that cannot occur, which is a line nobody can ever check.
-            //
-            // After `--ask`, which is not a level: it is the verb, and it means the
-            // level this app has always asked at rather than whatever the panel's
-            // selector was last set to. A script that pins nothing must not change
-            // behaviour because somebody moved a chip.
-            if let level = level(for: flag) {
-                return ask(arguments, flag: flag, level: level)
-            }
+        case .help:
+            printUsage()
+            return 0
+        case .version:
+            print("vervellum \(AppIdentity.version)")
+            return 0
+        case .installShortcut:
+            return ShortcutInstaller.install() ? 0 : 1
+        case .ask(let flag, let level, let questionArguments):
+            return ask(questionArguments, flag: flag, level: level)
+        case .unknownOption(let flag):
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
             printUsage()
             return 2
-        default:
-            return runPanel(asService: false)
+        case .unexpectedArgument(let argument):
+            FileHandle.standardError.write(Data("vervellum: unexpected argument \(argument)\n".utf8))
+            FileHandle.standardError.write(Data("usage: vervellum [--ask] [level flag] \"question\"\n".utf8))
+            return 2
         }
-    }
-
-    /// The level a `--flag` names, or nil when it names something else.
-    ///
-    /// Both the canonical `--deep-rounds` and the older `--deep` shapes, because a flag
-    /// is the half of this app most likely to be sitting in somebody's shell script.
-    ///
-    /// Case-insensitive throughout, though only one of the two lines below says so:
-    /// `ResearchLevel.named` lowercases what it is given, so `--DEEP-ROUNDS` resolves
-    /// exactly as `--deep` does. Said here because the call site cannot show it, and a
-    /// reader who assumes otherwise concludes the two spellings disagree.
-    private static func level(for flag: String) -> ResearchLevel? {
-        guard flag.hasPrefix("--") else { return nil }
-        let word = String(flag.dropFirst(2))
-        if let named = ResearchLevel.named(word) { return named }
-        // The pre-levels flags, which were the level's bare name rather than its command
-        // word: `--deep`, `--agent`, `--direct`.
-        return ResearchLevel.ordered.first { $0.rawValue == word.lowercased() }
     }
 
     /// Runs one headless turn from `--flag "question"`, or explains the usage.
     private static func ask(_ arguments: [String], flag: String,
                             level: ResearchLevel) -> Int32 {
-        guard let question = CLIQuestion.joined(arguments.dropFirst()) else {
+        guard let question = CLIQuestion.joined(arguments[...]) else {
             FileHandle.standardError.write(
                 Data("usage: vervellum \(flag) \"your question\"\n".utf8))
             return 2
