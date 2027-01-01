@@ -427,8 +427,8 @@ final class LinuxPanel {
                 legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
         case .openSettings:
             GTK.setText(composer, "")
-            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
+            appendNotice(Self.settingsNotice(
+                settingsFile: LinuxPaths.display(LinuxPaths.settingsFile)))
         case .openHistory:
             GTK.setText(composer, "")
             showsHistory = true
@@ -1020,6 +1020,11 @@ final class LinuxPanel {
         }
         GTK.openLink(uri)
         return true
+    }
+
+    static func settingsNotice(settingsFile: String) -> String {
+        "Settings live in `\(settingsFile)`. External edits are read at the next launch, "
+            + "not by the next question."
     }
 
     /// The turn `/copy` means: the last real question's transcript. A panel notice

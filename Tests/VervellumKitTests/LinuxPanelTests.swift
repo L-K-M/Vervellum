@@ -28,6 +28,13 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testSettingsNoticeDoesNotPromisePerQuestionReloads() {
+        let notice = LinuxPanel.settingsNotice(settingsFile: "~/.config/vervellum/settings.json")
+        XCTAssertTrue(notice.contains("~/.config/vervellum/settings.json"))
+        XCTAssertTrue(notice.contains("next launch"))
+        XCTAssertFalse(notice.contains("next run reads"))
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,
