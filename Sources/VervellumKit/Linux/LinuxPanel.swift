@@ -270,6 +270,7 @@ final class LinuxPanel {
         for (level, button) in levelButtons {
             let isSelected = level == selected
             GTK.setButtonTitle(button, isSelected ? "• " + level.displayName : level.displayName)
+            GTK.setAccessibleLabel(level.displayName + (isSelected ? ", selected" : ""), on: button)
             if isSelected {
                 GTK.addStyle(button, "level-selected")
             } else {
@@ -636,9 +637,14 @@ final class LinuxPanel {
         gtk_widget_set_visible(attachmentBox, pendingAttachments.isEmpty ? 0 : 1)
         for pending in pendingAttachments {
             let row = GTK.horizontalBox(spacing: 8)
-            let glyph = pending.attachment.kind == .image ? "🖼" : "📄"
+            let kind: String
+            switch pending.attachment.kind {
+            case .image: kind = "Image"
+            case .text: kind = "Text file"
+            case .other: kind = "File"
+            }
             let label = GTK.markupLabel(
-                "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
+                "<span size=\"small\"><b>\(kind)</b> \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
@@ -665,22 +671,23 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\" weight=\"bold\">Queue full. Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove one below.</span>"))
         }
         for item in queued {
             let row = GTK.horizontalBox(spacing: 8)
             let detail = item.mode.displayName
-                + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
+                + (item.attachments.isEmpty ? ""
+                   : ", \(item.attachments.count) attachment\(item.attachments.count == 1 ? "" : "s")")
             let label = GTK.markupLabel(
-                "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
-                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
+                "<span size=\"small\">Queued: \(GTK.escape(String(item.question.prefix(90)))) "
+                + "<span alpha=\"60%\">(\(GTK.escape(detail)))</span></span>")
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.queueRemovalButton(question: item.question) { [weak self] in
                 self?.active.removeQueued(id)
             })
             GTK.append(queueBox, row)
@@ -693,6 +700,23 @@ final class LinuxPanel {
                                         action: @escaping () -> Void) -> GTK.Widget {
         let button = GTK.button("✕", action)
         GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
+        gtk_widget_set_tooltip_text(button, "Remove \(name) attachment")
+        return button
+    }
+
+    static func queueRemovalButton(question: String,
+                                   action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        GTK.setAccessibleLabel("Remove queued question: \(String(question.prefix(90)))", on: button)
+        gtk_widget_set_tooltip_text(button, "Remove queued question")
+        return button
+    }
+
+    static func threadDeletionButton(named name: String,
+                                     action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        GTK.setAccessibleLabel("Delete thread: \(name)", on: button)
+        gtk_widget_set_tooltip_text(button, "Delete thread")
         return button
     }
 
@@ -877,7 +901,7 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            GTK.append(row, Self.threadDeletionButton(named: thread.title) { [weak self] in
                 self?.deleteThread(id: id)
             })
             GTK.append(threadBox, row)
