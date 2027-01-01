@@ -129,7 +129,8 @@ final class LinuxEnvironment {
     /// keeps the last valid configuration rather than replacing it with defaults.
     @discardableResult
     func reloadSettings() -> Bool {
-        guard settingsStore.reloadFromDisk() else { return false }
+        guard let store = settingsStore as? JSONFileSettingsStore,
+              store.reloadFromDisk() else { return false }
         preferences.reloadFromStore()
         synchronizeArchiveSettings()
         return true
