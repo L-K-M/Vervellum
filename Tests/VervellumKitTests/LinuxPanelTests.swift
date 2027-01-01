@@ -28,6 +28,28 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testStorageWarningPreservesFailuresAndNamesTheRetry() {
+        let empty = LinuxPanel.storageWarning(read: nil, erase: nil, save: nil, backup: nil)
+        XCTAssertNil(empty.message)
+        XCTAssertNil(empty.retryTitle)
+
+        let read = LinuxPanel.storageWarning(read: "Could not read threads.json", erase: nil,
+                                             save: nil, backup: nil)
+        XCTAssertTrue(read.message?.contains("Could not read threads.json") == true)
+        XCTAssertTrue(read.message?.contains("restart Vervellum") == true)
+        XCTAssertNil(read.retryTitle)
+
+        let save = LinuxPanel.storageWarning(read: nil, erase: nil,
+                                             save: "Could not save", backup: "Could not back up")
+        XCTAssertTrue(save.message?.contains("Could not save") == true)
+        XCTAssertTrue(save.message?.contains("Could not back up") == true)
+        XCTAssertEqual(save.retryTitle, "Retry save")
+
+        let erase = LinuxPanel.storageWarning(read: nil, erase: "Could not erase",
+                                              save: nil, backup: nil)
+        XCTAssertEqual(erase.retryTitle, "Retry erase")
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,

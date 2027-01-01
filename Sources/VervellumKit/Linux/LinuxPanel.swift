@@ -30,6 +30,9 @@ final class LinuxPanel {
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
     private let statusLabel: GTK.Widget
+    private let storageBox: GTK.Widget
+    private let storageLabel: GTK.Widget
+    private let storageRetryButton: GTK.Widget
     /// One row per attached file, above the composer. Rebuilt rather than diffed, like
     /// the thread: there are at most four of them.
     private let attachmentBox: GTK.Widget
@@ -108,6 +111,10 @@ final class LinuxPanel {
         threadBox = GTK.verticalBox(spacing: 18)
         composer = GTK.textView()
         statusLabel = GTK.markupLabel("")
+        storageBox = GTK.horizontalBox(spacing: 8)
+        storageLabel = GTK.markupLabel("")
+        // The retry handler is connected after initialization, like the send handler.
+        storageRetryButton = gtk_button_new_with_label("Retry save")!
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
@@ -136,6 +143,7 @@ final class LinuxPanel {
         // property for why it is lazy. Registering is what retains a session after
         // it is detached: the map is the only strong owner of one nobody can see.
         sessions[active.id] = active
+        wireStorageFailures()
         render()
     }
 
@@ -202,6 +210,11 @@ final class LinuxPanel {
         let footer = GTK.verticalBox(spacing: 4)
         GTK.margins(footer, 10)
 
+        GTK.append(storageBox, storageLabel)
+        GTK.append(storageBox, storageRetryButton)
+        gtk_widget_set_hexpand(storageLabel, 1)
+        gtk_widget_set_visible(storageBox, 0)
+        GTK.append(footer, storageBox)
         GTK.addStyle(statusLabel, "status")
         GTK.append(footer, statusLabel)
         GTK.append(footer, queueBox)
@@ -371,6 +384,59 @@ final class LinuxPanel {
             self.submit()
             return true
         }
+    }
+
+    // MARK: Storage failures
+
+    static func storageWarning(read: String?, erase: String?, save: String?, backup: String?) ->
+        (message: String?, retryTitle: String?) {
+        var messages: [String] = []
+        if let read {
+            messages.append(read + " Repair the file and restart Vervellum.")
+        }
+        if let erase { messages.append(erase) }
+        if let save { messages.append(save) }
+        if let backup { messages.append(backup) }
+        let retryTitle: String?
+        if erase != nil { retryTitle = "Retry erase" }
+        else if save != nil || backup != nil { retryTitle = "Retry save" }
+        else { retryTitle = nil }
+        return (messages.isEmpty ? nil : messages.joined(separator: "\n\n"), retryTitle)
+    }
+
+    private func wireStorageFailures() {
+        GTK.onSignal(UnsafeMutableRawPointer(storageRetryButton), "clicked") { [weak self] in
+            self?.retryStorage()
+        }
+        environment.archive.onFailureChanged = { [weak self] in
+            // The archive calls this from its private write queue. Reading the failure
+            // snapshot back through queue.sync is safe only after returning to GLib.
+            GTK.onMainLoop { [weak self] in self?.renderStorageStatus() }
+        }
+        renderStorageStatus()
+    }
+
+    private func renderStorageStatus() {
+        let failures = environment.archive.storageFailures()
+        let status = Self.storageWarning(read: environment.archive.readFailure,
+                                         erase: environment.archive.eraseFailure,
+                                         save: failures.save, backup: failures.backup)
+        if let message = status.message {
+            GTK.setMarkup(storageLabel, "<span size=\"small\" weight=\"bold\">Storage warning</span>\n"
+                + GTK.escape(message))
+        }
+        gtk_widget_set_visible(storageBox, status.message == nil ? 0 : 1)
+        if let retryTitle = status.retryTitle {
+            gtk_button_set_label(vv_button(storageRetryButton), retryTitle)
+        }
+        gtk_widget_set_visible(storageRetryButton, status.retryTitle == nil ? 0 : 1)
+    }
+
+    private func retryStorage() {
+        if environment.archive.eraseFailure != nil { environment.archive.retryErase() }
+        let failures = environment.archive.storageFailures()
+        if failures.save != nil || failures.backup != nil { environment.archive.retrySave() }
+        renderStorageStatus()
     }
 
     // MARK: Actions
