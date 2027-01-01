@@ -338,6 +338,26 @@ enum GTK {
     static func verticalBox(spacing: Int32 = 0) -> Widget { vv_vbox(spacing) }
     static func horizontalBox(spacing: Int32 = 0) -> Widget { vv_hbox(spacing) }
 
+    /// A native GNOME header bar, used as the window titlebar so the app does not
+    /// stack its own controls underneath the compositor's titlebar.
+    static func headerBar() -> Widget { vv_header_bar_new()! }
+
+    static func setTitlebar(_ window: Widget, _ bar: Widget) {
+        vv_window_set_titlebar(window, bar)
+    }
+
+    static func setHeaderTitle(_ bar: Widget, _ title: Widget) {
+        vv_header_bar_set_title_widget(bar, title)
+    }
+
+    static func packHeaderEnd(_ bar: Widget, _ child: Widget) {
+        vv_header_bar_pack_end(bar, child)
+    }
+
+    static func plainLabel(_ text: String) -> Widget {
+        gtk_label_new(text)!
+    }
+
     static func append(_ parent: Widget, _ child: Widget) {
         gtk_box_append(vv_box(parent), child)
     }

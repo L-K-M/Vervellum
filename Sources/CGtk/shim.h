@@ -88,6 +88,23 @@ static inline GtkWidget *vv_hbox(int spacing) {
     return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
 }
 
+/* GtkHeaderBar is final in GTK4, so the cast from its widget base stays here. */
+static inline GtkWidget *vv_header_bar_new(void) {
+    return gtk_header_bar_new();
+}
+
+static inline void vv_window_set_titlebar(GtkWidget *window, GtkWidget *bar) {
+    gtk_window_set_titlebar(GTK_WINDOW(window), bar);
+}
+
+static inline void vv_header_bar_pack_end(GtkWidget *bar, GtkWidget *child) {
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(bar), child);
+}
+
+static inline void vv_header_bar_set_title_widget(GtkWidget *bar, GtkWidget *title) {
+    gtk_header_bar_set_title_widget(GTK_HEADER_BAR(bar), title);
+}
+
 static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_top(w, all);
     gtk_widget_set_margin_bottom(w, all);

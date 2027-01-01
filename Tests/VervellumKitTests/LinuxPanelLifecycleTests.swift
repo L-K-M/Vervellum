@@ -39,6 +39,8 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         let panel = LinuxPanel(application: application, environment: environment)
         panel.show()
         let window = try XCTUnwrap(gtk_application_get_active_window(application))
+        XCTAssertNotNil(gtk_window_get_titlebar(vv_window(window)),
+                        "the panel should use a native GTK header bar as its titlebar")
         // Hold the object through the failing baseline's destruction, so this test
         // detects lost application ownership instead of dereferencing freed memory.
         _ = g_object_ref(window)

@@ -120,7 +120,7 @@ final class LinuxPanel {
         threadScroller = GTK.scrolled(threadBox)
 
         gtk_window_set_child(vv_window(window), root)
-        GTK.append(root, header())
+        GTK.setTitlebar(window, headerBar())
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
@@ -175,26 +175,19 @@ final class LinuxPanel {
 
     // MARK: Chrome
 
-    private func header() -> GTK.Widget {
-        let bar = GTK.horizontalBox(spacing: 8)
-        GTK.margins(bar, 10)
-
-        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
-        gtk_widget_set_hexpand(title, 1)
-        GTK.append(bar, title)
+    private func headerBar() -> GTK.Widget {
+        let bar = GTK.headerBar()
+        let title = GTK.plainLabel("Vervellum")
+        GTK.addStyle(title, "title")
+        GTK.setHeaderTitle(bar, title)
 
         let history = GTK.button("History") { [weak self] in
             guard let self else { return }
             self.showsHistory.toggle()
             self.render()
         }
-        GTK.addStyle(history, "level")
-        GTK.append(bar, history)
-        GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
-        GTK.append(bar, GTK.button("Close") { [weak self] in
-            guard let self else { return }
-            gtk_widget_set_visible(self.window, 0)
-        })
+        GTK.packHeaderEnd(bar, history)
+        GTK.packHeaderEnd(bar, GTK.button("New") { [weak self] in self?.newThread() })
         return bar
     }
 
