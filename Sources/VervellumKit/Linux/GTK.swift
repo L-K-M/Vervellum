@@ -534,23 +534,9 @@ enum GTK {
         gtk_widget_add_css_class(widget, name)
     }
 
-    static func removeStyle(_ widget: Widget, _ name: String) {
-        gtk_widget_remove_css_class(widget, name)
-    }
-
     /// A thin vertical rule, for separating groups inside a horizontal box.
     static func verticalSeparator() -> Widget {
         gtk_separator_new(GTK_ORIENTATION_VERTICAL)
-    }
-
-    /// Retitles an existing button.
-    ///
-    /// The alternative to rebuilding a row of them whenever one of them changes — which
-    /// matters for a row that is a *selection*: rebuilding destroys the very button the
-    /// keyboard is focused on, and a reader who reached it with Tab and pressed Space
-    /// would have the focus come out somewhere else.
-    static func setButtonTitle(_ button: Widget, _ title: String) {
-        gtk_button_set_label(vv_button(button), title)
     }
 
     // MARK: Text
@@ -568,6 +554,15 @@ enum GTK {
         gtk_label_set_xalign(vv_label(label), 0)
         gtk_label_set_selectable(vv_label(label), 1)
         gtk_widget_set_halign(label, GTK_ALIGN_FILL)
+        return label
+    }
+
+    /// A label that belongs to the window rather than to an answer: not selectable, which
+    /// also keeps it out of the Tab order. GTK focuses the first widget that takes focus
+    /// when a window opens and selects its text, so a selectable title opened highlighted.
+    static func interfaceLabel(_ markup: String) -> Widget {
+        let label = markupLabel(markup)
+        gtk_label_set_selectable(vv_label(label), 0)
         return label
     }
 
@@ -743,6 +738,21 @@ enum GTK {
         gtk_widget_set_focus_on_click(button, 0)
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
         return button
+    }
+
+    /// One of several buttons of which exactly one is pressed. `action` runs for the one
+    /// that becomes pressed, whether by a click or through `choose`.
+    static func choice(_ title: String, in group: Widget?, _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_toggle_button_new_with_label(title)!
+        if let group { gtk_toggle_button_set_group(vv_toggle(button), vv_toggle(group)) }
+        onSignal(UnsafeMutableRawPointer(button), "toggled") {
+            if gtk_toggle_button_get_active(vv_toggle(button)) != 0 { action() }
+        }
+        return button
+    }
+
+    static func choose(_ choice: Widget) {
+        gtk_toggle_button_set_active(vv_toggle(choice), 1)
     }
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {

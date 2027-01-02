@@ -56,8 +56,8 @@ final class LinuxPanel {
     private let redactionLabel: GTK.Widget
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
-    /// The buttons themselves, in ladder order, built once and then retitled in place.
-    /// See `markSelectedLevel` for why they are not rebuilt.
+    /// The buttons themselves, in ladder order, built once and then pressed in
+    /// place. See `markSelectedLevel` for why they are not rebuilt.
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
     /// What the selected level does and what it may spend, under the buttons.
     ///
@@ -135,12 +135,12 @@ final class LinuxPanel {
         threadBox = GTK.verticalBox(spacing: 18)
         storageBox = GTK.verticalBox(spacing: 6)
         composer = GTK.textView()
-        statusLabel = GTK.markupLabel("")
+        statusLabel = GTK.interfaceLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         redactionLabel = GTK.markupLabel("")
         levelBox = GTK.horizontalBox(spacing: 4)
-        levelSummary = GTK.markupLabel("")
+        levelSummary = GTK.interfaceLabel("")
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
@@ -150,7 +150,7 @@ final class LinuxPanel {
         follower = ScrollFollower(threadScroller, turns: threadBox)
 
         gtk_window_set_child(vv_window(window), root)
-        GTK.append(root, header())
+        gtk_window_set_titlebar(vv_window(window), header())
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
         GTK.margins(storageBox, 16)
@@ -235,22 +235,18 @@ final class LinuxPanel {
     // MARK: Chrome
 
     private func header() -> GTK.Widget {
-        let bar = GTK.horizontalBox(spacing: 8)
-        GTK.margins(bar, 10)
-
-        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
-        gtk_widget_set_hexpand(title, 1)
-        GTK.append(bar, title)
+        // The window's own title bar, which shows the window title and a close button that
+        // hides the panel (`hideOnClose`). A row of our own repeated both underneath it.
+        let bar = gtk_header_bar_new()!
 
         let history = GTK.button("History") { [weak self] in
             self?.toggleHistory()
         }
         GTK.addStyle(history, "level")
-        GTK.append(bar, history)
-        GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
-        GTK.append(bar, GTK.button("Close") { [weak self] in
-            self?.hide()
-        })
+        let new = GTK.button("New") { [weak self] in self?.newThread() }
+        GTK.addStyle(new, "level")
+        gtk_header_bar_pack_start(vv_header_bar(bar), new)
+        gtk_header_bar_pack_end(vv_header_bar(bar), history)
         return bar
     }
 
@@ -278,6 +274,7 @@ final class LinuxPanel {
         gtk_widget_set_hexpand(composerScroller, 1)
         GTK.addStyle(composerScroller, "composer")
         GTK.append(row, composerScroller)
+        GTK.addStyle(sendButton, "suggested-action")
         GTK.append(row, sendButton)
         GTK.append(footer, row)
         return footer
@@ -290,8 +287,8 @@ final class LinuxPanel {
     private func buildLevelSelector() {
         for level in ResearchLevel.ordered {
             if level.beginsGroup { GTK.append(levelBox, GTK.verticalSeparator()) }
-            let button = GTK.button(level.displayName) { [weak self] in
-                guard let self else { return }
+            let button = GTK.choice(level.displayName, in: levelButtons.first?.button) { [weak self] in
+                guard let self, self.environment.preferences.researchLevel != level else { return }
                 self.environment.preferences.researchLevel = level
                 self.markSelectedLevel()
                 // Readiness depends on the level, so the cached empty state is stale.
@@ -307,37 +304,17 @@ final class LinuxPanel {
 
     /// Marks which level the next question will be asked at, and says what it spends.
     ///
-    /// The buttons are retitled and restyled where they stand rather than the row being
-    /// torn down and rebuilt, which is what the attachment row above does. Two reasons,
-    /// and the first is a bug rather than a preference:
+    /// The buttons are changed where they stand rather than rebuilt: this runs inside one of
+    /// their own handlers, and rebuilding would destroy the widget the keyboard is on.
     ///
-    /// * **This row is a selection, and it is redrawn from inside one of its own
-    ///   buttons' click handlers.** Rebuilding would destroy the widget the keyboard is
-    ///   focused on at the moment it is being activated, so a reader who tabbed to
-    ///   `Deep rounds` and pressed Space would have the focus come out somewhere else —
-    ///   and it would also be destroying a widget during its own signal emission, which
-    ///   GObject survives only because emission holds a reference to the closure. The
-    ///   attachment row has neither problem: nothing in it is focusable and it is
-    ///   redrawn from outside itself.
-    /// * A rebuild of four buttons for a one-character change is visible as a flicker.
-    ///
-    /// The selection is carried in the *label* as well as in a CSS class, because a
-    /// theme decides what a class looks like and some decide nothing at all. The bullet
-    /// is not decoration: it is the answer to "which one am I asking at", and it is what
-    /// a screen reader reads.
+    /// GTK draws the chosen one as pressed in every theme and tells a screen reader so.
     private func markSelectedLevel() {
         let selected = environment.preferences.researchLevel
         for (level, button) in levelButtons {
-            let isSelected = level == selected
-            GTK.setButtonTitle(button, isSelected ? "• " + level.displayName : level.displayName)
-            if isSelected {
-                GTK.addStyle(button, "level-selected")
-            } else {
-                GTK.removeStyle(button, "level-selected")
-            }
+            if level == selected { GTK.choose(button) }
         }
         let settings = environment.preferences.providerSettings
-        GTK.setMarkup(levelSummary, GTK.escape(selected.summary + " " + selected.cost(settings)))
+        GTK.setMarkup(levelSummary, GTK.escape(selected.summary + ". " + selected.cost(settings)))
     }
 
     private func wireComposer() {
@@ -1173,7 +1150,7 @@ final class LinuxPanel {
             if active.thread.turns.isEmpty {
                 let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
                 cachedEmptyState = markup
-                GTK.append(threadBox, GTK.markupLabel(markup))
+                GTK.append(threadBox, GTK.interfaceLabel(markup))
             }
 
             for (index, turn) in active.thread.turns.enumerated() {
@@ -1614,7 +1591,6 @@ final class LinuxPanel {
             .suggestion { padding: 3px 8px; min-height: 0; font-weight: normal; }
             .suggestion-offered { background: alpha(currentColor, 0.12); }
             .level { padding: 2px 8px; font-size: 0.9em; }
-            .level-selected { font-weight: bold; }
             """
     }
 }
