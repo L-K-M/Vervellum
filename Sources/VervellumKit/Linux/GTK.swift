@@ -467,6 +467,9 @@ enum GTK {
     /// The composer: a wrapping text view.
     static func textView() -> Widget {
         let view = gtk_text_view_new()!
+        // Tab moves on to the next control. Typing a tab character instead left the keyboard
+        // no way out of the composer, which is where every session starts.
+        gtk_text_view_set_accepts_tab(vv_text_view(view), 0)
         gtk_text_view_set_wrap_mode(vv_text_view(view), GTK_WRAP_WORD_CHAR)
         gtk_text_view_set_top_margin(vv_text_view(view), 6)
         gtk_text_view_set_bottom_margin(vv_text_view(view), 6)
