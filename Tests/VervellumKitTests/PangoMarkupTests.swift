@@ -53,7 +53,11 @@ final class PangoMarkupTests: XCTestCase {
         let hostlessMarkup = PangoMarkup.sources([hostless], cited: [3])!
         XCTAssertTrue(hostlessMarkup.contains("search summary"), hostlessMarkup)
         XCTAssertFalse(hostlessMarkup.contains("· search summary"), hostlessMarkup)
-        XCTAssertFalse(hostlessMarkup.contains("·  ·"), hostlessMarkup)
+        XCTAssertTrue(hostlessMarkup.contains("3 Unknown"), hostlessMarkup)
+
+        let blankDomain = Source(number: 4, url: "   ", title: "Blank", snippet: "")
+        let blankMarkup = PangoMarkup.sources([blankDomain], cited: [4])!
+        XCTAssertFalse(blankMarkup.contains("· search summary"), blankMarkup)
     }
 
     /// Hovering a citation says what it cites, which on GTK is one attribute rather than

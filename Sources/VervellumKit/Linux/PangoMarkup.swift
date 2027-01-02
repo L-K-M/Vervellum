@@ -381,7 +381,8 @@ enum PangoMarkup {
             // users cannot inspect on demand.
             return "\(number) \(title)\n"
                 + small(GTK.escape(source.domain)
-                        + (source.domain.isEmpty ? "" : " · ")
+                        + (source.domain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                           ? "" : " · ")
                         + (source.wasRead ? "page read" : "search summary"))
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
