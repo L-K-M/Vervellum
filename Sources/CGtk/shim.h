@@ -38,7 +38,9 @@ static inline GtkBox             *vv_box(GtkWidget *w)        { return GTK_BOX(w
 static inline GtkLabel           *vv_label(GtkWidget *w)      { return GTK_LABEL(w); }
 static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTON(w); }
 static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_VIEW(w); }
+static inline GtkGrid            *vv_grid(GtkWidget *w)       { return GTK_GRID(w); }
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
+static inline int                 vv_test_is_label(GtkWidget *w) { return GTK_IS_LABEL(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
 static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICATION(a); }
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }

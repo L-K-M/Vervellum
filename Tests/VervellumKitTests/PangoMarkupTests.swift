@@ -14,7 +14,7 @@ final class PangoMarkupTests: XCTestCase {
     func testTablesKeepLongCellsAndActionableCitations() {
         let cell = String(repeating: "evidence ", count: 20) + "[2]"
         let markdown = "| Claim | Detail |\n| --- | --- |\n| <tag> | \(cell) |"
-        let markup = PangoMarkup.answer(markdown, sources: sources)
+        let markup = MarkdownParser.parse(markdown).map { PangoMarkup.block($0, sources: sources) }.joined()
         XCTAssertTrue(markup.contains(String(repeating: "evidence ", count: 20)))
         XCTAssertTrue(markup.contains("&lt;tag&gt;"))
         XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\" title="))

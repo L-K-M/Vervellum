@@ -88,11 +88,10 @@ final class LinuxPanel {
     /// inside the old chain's one-second window — would repaint twice a second, then
     /// three times, for as long as runs keep following each other.
     private var isStatusTickerArmed = false
-    /// The live answer label of each rendered turn, so streaming growth can repaint one
-    /// label instead of the whole thread. Cleared on every full rebuild — the widgets
-    /// die with the rebuild (`gtk_box_remove` drops the last reference), and a stored
-    /// pointer to one would be a pointer into freed memory.
-    private var turnAnswerLabels: [UUID: GTK.Widget] = [:]
+    /// The answer view of each rendered turn, so streaming growth can repaint its last block
+    /// instead of the whole thread. Cleared on every full rebuild: the widgets die with it
+    /// (`gtk_box_remove` drops the last reference), and a stored view would point at them.
+    private var answerViews: [UUID: AnswerView] = [:]
     /// What the last render drew. The diff against the next snapshot decides between
     /// the in-place answer update and a full rebuild.
     private var lastRenderedTurns: [ResearchTurn] = []
@@ -852,19 +851,18 @@ final class LinuxPanel {
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
         // rebuild for it re-parses the markup of every turn the reader is not looking
-        // at, on a thread long enough to feel it. One label is repainted instead.
+        // at, on a thread long enough to feel it. The answer's view is updated instead.
         if turns.count == lastRenderedTurns.count,
            let old = lastRenderedTurns.last,
            let live = turns.last,
            turns.dropLast().elementsEqual(lastRenderedTurns.dropLast()),
            Self.isAnswerGrowth(old, live),
-           let label = turnAnswerLabels[live.id] {
+           let view = answerViews[live.id] {
             lastRenderedTurns = turns
-            // `follower` keeps the end in view once the taller label is laid out.
+            // `follower` keeps the end in view once the taller answer is laid out.
             if scrollToNewest { follower.isFollowing = true }
             scrollToNewest = false
-            gtk_label_set_markup(vv_label(label),
-                                 PangoMarkup.answer(live.answer, sources: live.sources))
+            view.show(live.answer, sources: live.sources)
             return
         }
 
@@ -876,7 +874,7 @@ final class LinuxPanel {
         scrollToNewest = false
         follower.isPaused = showsHistory
         GTK.removeAllChildren(of: threadBox)
-        turnAnswerLabels = [:]
+        answerViews = [:]
 
         // The history list replaces the thread rather than covering it: there is one
         // content area, and a list the reader cannot scroll is not a list. While it is
@@ -1080,11 +1078,12 @@ final class LinuxPanel {
             GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {
-            let answer = GTK.markupLabel(PangoMarkup.answer(turn.answer, sources: turn.sources))
-            GTK.onLinkActivated(answer) { [weak self] in self?.handleLink($0) ?? true }
-            // Registered for the in-place streaming update; see `turnAnswerLabels`.
-            turnAnswerLabels[turn.id] = answer
-            GTK.append(box, answer)
+            let answer = answerView(turn.answer, sources: turn.sources)
+            // Registered for the in-place streaming update; see `answerViews`.
+            answerViews[turn.id] = answer
+            GTK.append(box, answer.widget)
+            // A notice from the panel is not something to paste elsewhere.
+            if turn.stage.isTerminal, !turn.question.isEmpty { GTK.append(box, copyButton(for: turn)) }
             if DraftComparison.isOffered(draft: turn.draftAnswer, answer: turn.answer),
                let draft = turn.draftAnswer {
                 let open = expandedDrafts.contains(turn.id)
@@ -1105,9 +1104,7 @@ final class LinuxPanel {
                     DraftComparison.description(for: turn).hint)
                 GTK.append(box, toggle)
                 if open {
-                    let shown = GTK.markupLabel(PangoMarkup.answer(draft, sources: turn.sources))
-                    GTK.onLinkActivated(shown) { [weak self] in self?.handleLink($0) ?? true }
-                    GTK.append(box, shown)
+                    GTK.append(box, answerView(draft, sources: turn.sources).widget)
                 }
             }
         }
@@ -1134,6 +1131,36 @@ final class LinuxPanel {
         }
         return box
     }
+
+    private func answerView(_ markdown: String, sources: [Source]) -> AnswerView {
+        let view = AnswerView { [weak self] in self?.handleLink($0) ?? true }
+        view.show(markdown, sources: sources)
+        return view
+    }
+
+    /// Copies what `/copy` does, for any answer in the thread, and says so on the button.
+    private func copyButton(for turn: ResearchTurn) -> GTK.Widget {
+        let button = gtk_button_new_with_label(Self.copyTitle)!
+        gtk_widget_set_halign(button, GTK_ALIGN_START)
+        gtk_widget_set_focus_on_click(button, 0)
+        gtk_widget_set_tooltip_text(button, "Copy the answer with its claims and sources")
+        GTK.addStyle(button, "level")
+        GTK.onSignal(UnsafeMutableRawPointer(button), "clicked") {
+            GTK.setClipboardText(button, turn.transcript)
+            gtk_button_set_label(vv_button(button), Self.copiedTitle)
+            // The thread may be drawn again within the delay, which destroys the button.
+            _ = g_object_ref(button)
+            GTK.after(Self.copiedDuration) {
+                gtk_button_set_label(vv_button(button), Self.copyTitle)
+                g_object_unref(button)
+            }
+        }
+        return button
+    }
+
+    private static let copyTitle = "Copy"
+    private static let copiedTitle = "Copied"
+    private static let copiedDuration: TimeInterval = 2
 
     /// A link in the thread: a follow-up asks, anything else opens in the browser.
     ///
@@ -1263,6 +1290,8 @@ final class LinuxPanel {
             .thread { font-size: \(String(format: "%.2fem", textScale)); }
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
+            .answer-code { background: alpha(currentColor, 0.07); border-radius: 6px; padding: 8px 10px; }
+            .answer-quote { border-left: 3px solid alpha(currentColor, 0.25); padding-left: 10px; }
             .status { opacity: 0.7; }
             .storage-warning { font-size: 0.9em; }
             .level { padding: 2px 8px; font-size: 0.9em; }

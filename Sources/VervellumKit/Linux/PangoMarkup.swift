@@ -54,35 +54,28 @@ enum PangoMarkup {
 
     // MARK: Answer
 
-    /// The answer's markdown as markup, with `[n]` citations turned into links.
-    static func answer(_ markdown: String, sources: [Source]) -> String {
-        MarkdownParser.parse(markdown).map { block in
-            switch block.kind {
-            case .paragraph:
-                return inline(block.text, sources: sources)
-            case .heading(let level):
-                let size = level == 1 ? "large" : (level == 2 ? "medium" : "small")
-                return "<span size=\"\(size)\" weight=\"bold\">"
-                    + inline(block.text, sources: sources) + "</span>"
-            case .bullet(let depth):
-                return String(repeating: "    ", count: depth) + "• "
-                    + inline(block.text, sources: sources)
-            case .ordered(let number, let depth):
-                return String(repeating: "    ", count: depth) + "\(number). "
-                    + inline(block.text, sources: sources)
-            case .quote:
-                return "<span foreground=\"\(Colour.secondary)\">"
-                    + inline(block.text, sources: sources) + "</span>"
-            case .code:
-                // Not run through `inline`: inside a code block, markdown emphasis
-                // markers and bracketed numbers are literal text.
-                return "<tt>" + GTK.escape(block.text) + "</tt>"
-            case .table(let headers, let rows):
-                return table(headers, rows: rows, sources: sources)
-            case .rule:
-                return "<span foreground=\"\(Colour.secondary)\">──────────</span>"
-            }
-        }.joined(separator: "\n\n")
+    /// One block's text as markup, with `[n]` citations turned into links. `AnswerView`
+    /// draws what markup cannot: list markers, indentation, surfaces and table columns.
+    static func block(_ block: MarkdownParser.Block, sources: [Source]) -> String {
+        switch block.kind {
+        case .paragraph, .bullet, .ordered:
+            return inline(block.text, sources: sources)
+        case .heading(let level):
+            let size = level == 1 ? "x-large" : (level == 2 ? "large" : "medium")
+            return "<span size=\"\(size)\" weight=\"bold\">"
+                + inline(block.text, sources: sources) + "</span>"
+        case .quote:
+            return "<span foreground=\"\(Colour.secondary)\">"
+                + inline(block.text, sources: sources) + "</span>"
+        case .code:
+            // Not run through `inline`: inside a code block, markdown emphasis
+            // markers and bracketed numbers are literal text.
+            return "<tt>" + GTK.escape(block.text) + "</tt>"
+        case .table(let headers, let rows):
+            return table(headers, rows: rows, sources: sources)
+        case .rule:
+            return ""
+        }
     }
 
     /// Inline markdown plus citations, as markup.
@@ -270,7 +263,7 @@ enum PangoMarkup {
     // MARK: Tables
 
     /// Labeled rows wrap without truncating evidence or disabling cell citations.
-    private static func table(_ headers: [String], rows: [[String]], sources: [Source]) -> String {
+    static func table(_ headers: [String], rows: [[String]], sources: [Source]) -> String {
         guard !rows.isEmpty else {
             return headers.map { inline($0, sources: sources) }.joined(separator: " · ")
         }
