@@ -180,6 +180,10 @@ The Flatpak cannot set the shortcut, and neither can the packages on desktops ot
 GNOME. There, open your desktop's keyboard settings and add a shortcut that runs
 `gapplication action ch.lkmc.Vervellum toggle`.
 
+Closing the window hides it and leaves research running. To quit the application and
+all of its sessions, run `vervellum --quit` or use **Quit Vervellum** in the desktop
+entry's actions.
+
 Configure a native `.deb` or `.rpm` install by editing:
 
 ```text

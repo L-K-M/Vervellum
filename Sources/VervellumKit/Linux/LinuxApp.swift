@@ -32,6 +32,8 @@ public enum VervellumLinuxApp {
         case "--version":
             print("vervellum \(AppIdentity.version)")
             return 0
+        case "--quit":
+            return runQuit()
         case "--install-shortcut":
             return ShortcutInstaller.install() ? 0 : 1
         case "--ask":
@@ -140,6 +142,7 @@ public enum VervellumLinuxApp {
               vervellum --ask "question"    research a question and print the answer
               vervellum --install-shortcut  bind the summon shortcut in your desktop
               vervellum --version
+              vervellum --quit               quit the running panel and its sessions
               vervellum --help
 
             HOW HARD TO LOOK
@@ -235,6 +238,41 @@ public enum VervellumLinuxApp {
     }
 
     // MARK: Panel
+
+    /// Quit is a remote command first: the ordinary shortcut-style invocation asks
+    /// the primary instance to exit. With no primary instance there is nothing to
+    /// stop, so a successful registration is enough and must not cold-start a panel.
+    /// A plain GApplication, not GtkApplication: registering the latter initializes
+    /// GTK and fails on a displayless host even though quitting needs no window.
+    private static func runQuit() -> Int32 {
+        let application = g_application_new(applicationID, vv_app_default_flags())!
+        var error: UnsafeMutablePointer<GError>?
+        guard g_application_register(application, nil, &error) != 0 else {
+            let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
+                ?? "could not reach the session bus"
+            FileHandle.standardError.write(Data("vervellum: \(message)\n".utf8))
+            if let error { g_error_free(error) }
+            g_object_unref(UnsafeMutableRawPointer(application))
+            return 1
+        }
+        if g_application_get_is_remote(application) != 0 {
+            // A synchronous remote call is deliberate: an older primary may not
+            // export `quit`, and the asynchronous GActionGroup API cannot report
+            // that failure (nor can flushing the connection prove delivery).
+            guard vv_activate_remote_action(application, "quit", &error) != 0 else {
+                let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
+                    ?? "could not reach the running application"
+                FileHandle.standardError.write(
+                    Data("vervellum: could not quit the running application: \(message)\n".utf8)
+                )
+                if let error { g_error_free(error) }
+                g_object_unref(UnsafeMutableRawPointer(application))
+                return 1
+            }
+        }
+        g_object_unref(UnsafeMutableRawPointer(application))
+        return 0
+    }
 
     private static func runPanel(asService: Bool) -> Int32 {
         let application = gtk_application_new(applicationID, vv_app_default_flags())!

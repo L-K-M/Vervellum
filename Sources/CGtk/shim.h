@@ -136,6 +136,38 @@ static inline GApplicationFlags vv_app_default_flags(void) {
 #endif
 }
 
+/*
+ * Invoke a primary instance's exported action and wait for its D-Bus reply.
+ * g_action_group_activate_action() sends asynchronously, so neither it nor a
+ * connection flush reports a missing action or a failed remote invocation.
+ * g_action_group_has_action() is also asynchronous for GApplication's remote
+ * action group: before DescribeAll completes it returns FALSE even for actions
+ * that exist. The org.gtk.Actions interface is GApplication's documented D-Bus API.
+ */
+static inline gboolean vv_activate_remote_action(GApplication *application,
+                                                  const char *name,
+                                                  GError **error) {
+    GDBusConnection *connection = g_application_get_dbus_connection(application);
+    if (connection == NULL) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                    "the running application has no session bus connection");
+        return FALSE;
+    }
+
+    // Both NULLs create empty containers. This returns a floating variant, which
+    // g_dbus_connection_call_sync consumes; the caller must not unref it. Do not
+    // auto-start an activatable replacement if the owner exits after the remote
+    // check in runQuit().
+    GVariant *parameters = g_variant_new("(sava{sv})", name, NULL, NULL);
+    GVariant *reply = g_dbus_connection_call_sync(
+        connection, g_application_get_application_id(application),
+        g_application_get_dbus_object_path(application), "org.gtk.Actions", "Activate",
+        parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, error);
+    if (reply == NULL) return FALSE;
+    g_variant_unref(reply);
+    return TRUE;
+}
+
 /* ---- Attachments: drops and clipboard reads -------------------------------- */
 
 /*

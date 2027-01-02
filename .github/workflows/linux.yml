@@ -61,6 +61,18 @@ jobs:
       - name: Test provider protocols over loopback
         run: python3 Tests/Integration/provider_fixtures.py .build/release/vervellum
 
+      - name: Test Linux launch and quit commands
+        run: |
+          for tool in clang dbus-run-session dbus-daemon gdbus; do
+            command -v "$tool" >/dev/null || { echo "missing required test tool: $tool" >&2; exit 1; }
+          done
+          clang -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0) \
+            Tests/Integration/linux_application.c -o .build/release/linux_application \
+            $(pkg-config --libs gio-2.0)
+          xvfb-run --auto-servernum \
+            env VERVELLUM_TEST_APPLICATION="$PWD/.build/release/linux_application" \
+            python3 Tests/Integration/linux_launch.py .build/release/vervellum
+
       - name: Test package dependency discovery
         run: python3 Tests/Integration/deb_dependencies.py
 
