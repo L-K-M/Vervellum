@@ -231,12 +231,12 @@ final class ProviderSettingsTests: XCTestCase {
                                         selectedSearchID: search.id)
 
         XCTAssertEqual(settings.problems(hasModelKey: true, hasSearchKey: true), [
-            "Two or more model providers have the same internal identifier. Remove and re-add one in Settings.",
-            "Two or more search providers have the same internal identifier. Remove and re-add one in Settings.",
+            "Two or more model providers have the same internal identifier. Remove and re-add one in \(SettingsGuidance.window).",
+            "Two or more search providers have the same internal identifier. Remove and re-add one in \(SettingsGuidance.window).",
         ])
         XCTAssertEqual(settings.problems(hasModelKey: true, hasSearchKey: true,
                                          requiresSearch: false), [
-            "Two or more model providers have the same internal identifier. Remove and re-add one in Settings.",
+            "Two or more model providers have the same internal identifier. Remove and re-add one in \(SettingsGuidance.window).",
         ], "an unused search configuration does not block a no-search turn")
     }
 
@@ -532,7 +532,7 @@ final class ProviderSettingsTests: XCTestCase {
         settings.selectedSearchID = profile.id
         XCTAssertEqual(settings.problems(hasModelKey: true, hasSearchKey: true), [
             "The selected search provider type is not supported by this version. "
-                + "Choose a supported provider in Settings.",
+                + "Choose a supported provider in \(SettingsGuidance.window).",
         ])
         XCTAssertTrue(settings.problems(hasModelKey: true, hasSearchKey: true,
                                         requiresSearch: false).isEmpty)

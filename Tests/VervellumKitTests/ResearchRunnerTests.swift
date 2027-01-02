@@ -24,6 +24,27 @@ final class ResearchRunnerTests: XCTestCase {
 
     // MARK: Fixtures
 
+    /// Counts account reads, so the environment constructor cannot quietly go back to
+    /// probing the selected provider once for its scalar key and again for its chain.
+    private final class CountingSecretStore: SecretStore {
+        private var values: [SecretAccount: String] = [:]
+        private(set) var reads: [SecretAccount: Int] = [:]
+        var backendDescription: String { "test" }
+
+        func value(for account: SecretAccount) -> String? {
+            reads[account, default: 0] += 1
+            return values[account]
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {
+            values[account] = secret
+        }
+
+        func delete(_ account: SecretAccount) throws {
+            values.removeValue(forKey: account)
+        }
+    }
+
     private static let modelEndpoint = "https://model.test/v1"
     private static let modelURL = "https://model.test/v1/chat/completions"
     private static let searchEndpoint = "https://search.test"
@@ -226,6 +247,25 @@ final class ResearchRunnerTests: XCTestCase {
             defer { lock.unlock() }
             lines.append(message)
         }
+    }
+
+    /// The scalar selected keys and the fallback-chain dictionaries describe the same
+    /// accounts. Reading them separately costs a second keyring round trip per selected
+    /// provider on Linux and can never produce a different correct answer.
+    func testEnvironmentReadsEachSelectedCredentialOnce() throws {
+        let configured = settings()
+        let secrets = CountingSecretStore()
+        let model = try XCTUnwrap(configured.selectedModel)
+        let search = try XCTUnwrap(configured.selectedSearch)
+        try secrets.set("model-key", for: model.secretAccount)
+        try secrets.set("search-key", for: search.secretAccount)
+
+        let environment = ResearchRunner.Environment(settings: configured, secrets: secrets)
+
+        XCTAssertEqual(environment.modelKey, "model-key")
+        XCTAssertEqual(environment.searchKey, "search-key")
+        XCTAssertEqual(secrets.reads[model.secretAccount], 1)
+        XCTAssertEqual(secrets.reads[search.secretAccount], 1)
     }
 
     func testDirectAnswerKeepsItsContextProgressWarningsAndTraceLabel() async throws {
@@ -2334,6 +2374,89 @@ final class ResearchRunnerTests: XCTestCase {
         XCTAssertEqual(turn.searches.count, 2)
     }
 
+    /// Stop while the second answer is being written goes back to the first one.
+    ///
+    /// Asked of the session rather than of the runner, because the session stops
+    /// listening the moment Stop is pressed: whatever the runner restores afterwards
+    /// never reaches the screen.
+    func testStopDuringASecondAnswerKeepsTheFirst() async throws {
+        let turn = try await stopDuringRegather { $0.stage == .answering && $0.answer.isEmpty }
+
+        XCTAssertEqual(turn.stage, .cancelled)
+        XCTAssertEqual(turn.answer, "First answer [1].")
+        XCTAssertEqual(turn.sources.count, 1, "the first answer keeps its own source list")
+        XCTAssertEqual(turn.findings.first?.verdict, .insufficient)
+        XCTAssertEqual(turn.searches.count, 2, "the round's searches did run")
+    }
+
+    /// The second answer is there, its check is not. The findings on the turn still grade
+    /// the first answer, so that is the one that stays.
+    func testStopDuringTheSecondCheckKeepsTheFirstAnswer() async throws {
+        let turn = try await stopDuringRegather { $0.stage == .assessing }
+
+        XCTAssertEqual(turn.stage, .cancelled)
+        XCTAssertEqual(turn.answer, "First answer [1].")
+        XCTAssertEqual(turn.sources.count, 1)
+        XCTAssertEqual(turn.findings.first?.verdict, .insufficient)
+    }
+
+    /// Runs a deep question through a session, presses Stop at the first snapshot of the
+    /// second answer that satisfies `moment`, and returns the turn as it is left.
+    private func stopDuringRegather(
+        when moment: @escaping (ResearchTurn) -> Bool) async throws -> ResearchTurn {
+        let transport = Self.regatherTransport(
+            secondAssessment: .completion(json: Self.assessment))
+        let providers = environment()
+        let queue = DispatchQueue(label: "ResearchRunnerTests.session")
+        let ended = expectation(description: "the run reported back")
+        let session = ResearchSession(
+            thread: ResearchThread(),
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: EphemeralSecretStore(),
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, trace, bytes in
+                ReportingRunner(ResearchRunner(environment: providers, trace: trace,
+                                               transport: transport, attachmentBytes: bytes)) {
+                    ended.fulfill()
+                }
+            },
+            deliver: { queue.async(execute: $0) },
+            after: { _, work in work() })
+        session.onChange = { session in
+            guard session.isRunning, let turn = session.thread.turns.last,
+                  turn.sources.count == 2, moment(turn) else { return }
+            XCTAssertEqual(session.persistableThread.turns.last?.answer, "First answer [1].",
+                           "quitting now must not lose the first answer either")
+            session.cancel()
+        }
+
+        queue.sync { _ = session.ask("Does it hold?", mode: .deep) }
+        await fulfillment(of: [ended], timeout: 20)
+        return try queue.sync { try XCTUnwrap(session.thread.turns.last) }
+    }
+
+    /// Says when the run it wraps has returned, so a test can look at what is left after
+    /// everything the runner had to report has been delivered.
+    private struct ReportingRunner: ResearchRunning {
+        let inner: ResearchRunner
+        let ended: () -> Void
+
+        init(_ inner: ResearchRunner, ended: @escaping () -> Void) {
+            self.inner = inner
+            self.ended = ended
+        }
+
+        func run(_ turn: ResearchTurn, mode: ResearchRunner.Mode, history: [ResearchTurn],
+                 onUpdate: @escaping (ResearchTurn) -> Void) async -> ResearchTurn {
+            let finished = await inner.run(turn, mode: mode, history: history, onUpdate: onUpdate)
+            ended()
+            return finished
+        }
+    }
+
     func testReadsOnlyRegatherSpendsAnotherAnswerOnlyWhenPageTextFits() async {
         for tightBudget in [false, true] {
             // The rank-order read fails. The planner asks to retry that same page
@@ -2573,6 +2696,107 @@ final class ResearchRunnerTests: XCTestCase {
         XCTAssertTrue(turn.notices.contains(.noEvidence))
         XCTAssertEqual(turn.reading, "A definition question.")
         XCTAssertFalse(transport.calls.contains { $0.url.path == "/search" })
+    }
+
+    /// Each step is a request of its own, so each one carries the picture. A step that
+    /// only names it as sent is planning searches about a screenshot it never saw.
+    func testAgentResearchShowsTheImageToEveryStep() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: true)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertFalse(turn.notices.contains(.imagesNotSent))
+        XCTAssertEqual(steps.count, 2)
+        for step in steps {
+            XCTAssertTrue(step.hasImage, "a step went without the picture: \(step.text)")
+            XCTAssertTrue(step.text.contains("shot.png"), step.text)
+            XCTAssertFalse(step.text.contains("unavailable"), step.text)
+        }
+    }
+
+    /// Without the picture, no step may say that it came along.
+    func testAgentResearchNamesAWithheldImageAsUnavailable() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: false)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertTrue(turn.notices.contains(.imagesNotSent), "notices: \(turn.notices)")
+        XCTAssertEqual(steps.count, 2)
+        for step in steps {
+            XCTAssertFalse(step.hasImage)
+            XCTAssertTrue(step.text.contains("shot.png"), step.text)
+            XCTAssertTrue(step.text.contains("unavailable"), step.text)
+            XCTAssertFalse(step.text.contains("\"sent\""), step.text)
+        }
+    }
+
+    /// A provider that refuses the picture is asked again without it. The steps after
+    /// that do not offer it another time.
+    func testAgentResearchContinuesWhenAProviderRejectsTheImage() async throws {
+        let (turn, steps) = await runAgentWithImage(sendsImages: true, rejectsImages: true)
+
+        XCTAssertEqual(turn.stage, .complete, turn.failure ?? "no failure recorded")
+        XCTAssertEqual(turn.searches.count, 1)
+        XCTAssertTrue(turn.notices.contains(.imagesNotSent), "notices: \(turn.notices)")
+        XCTAssertTrue(steps.first?.hasImage == true)
+        let withoutImage = steps.drop { $0.hasImage }
+        XCTAssertEqual(withoutImage.count, 2, "the first step again, then the second")
+        for step in withoutImage {
+            XCTAssertFalse(step.hasImage)
+            XCTAssertTrue(step.text.contains("unavailable"), step.text)
+            XCTAssertFalse(step.text.contains("\"sent\""), step.text)
+        }
+    }
+
+    /// One agent turn with a screenshot attached: a search, then the answer. Returns what
+    /// each step's request carried.
+    private func runAgentWithImage(sendsImages: Bool, rejectsImages: Bool = false)
+        async -> (turn: ResearchTurn, steps: [(hasImage: Bool, text: String)]) {
+        let transport = StubTransport { call in
+            if rejectsImages, Self.userMessage(of: call).hasImage {
+                return .failure(ResearchError.badRequest)
+            }
+            switch call.kind {
+            case .fetch:
+                return .html("<p>Text.</p>")
+            case .json where call.url.path == "/search":
+                return .json(Self.searxng([(url: "https://a.example/hit", title: "The hit")]))
+            case .json:
+                switch Self.stage(of: call) {
+                case .agentStep:
+                    if Self.userMessage(of: call).text.contains("\"step\":1") {
+                        return .completion(json: [
+                            "thought": "Look up the message in the screenshot.",
+                            "action": "search",
+                            "arguments": ["q": "the message"],
+                        ])
+                    }
+                    return .completion(json: ["thought": "Settled.", "action": "answer"])
+                case .assess:
+                    return .completion(json: Self.assessment)
+                default:
+                    return .unrouted
+                }
+            case .stream:
+                return .stream(["The gathered evidence settles it [1]."])
+            }
+        }
+        let turn = await run("What does this error mean?", mode: .agent, transport: transport,
+                             sendsImages: sendsImages, attachments: [Self.image],
+                             attachmentBytes: { _ in Data([0x89, 0x50, 0x4E, 0x47]) })
+        let steps = transport.calls.filter { Self.stage(of: $0) == .agentStep }
+            .map { Self.userMessage(of: $0) }
+        return (turn, steps)
+    }
+
+    /// The user message of a request, whether it went as plain text or as parts beside
+    /// a picture.
+    private static func userMessage(of call: StubTransport.Call)
+        -> (hasImage: Bool, text: String) {
+        let messages = call.body?["messages"] as? [[String: Any]]
+        let content = messages?.last?["content"]
+        if let text = content as? String { return (false, text) }
+        let parts = content as? [[String: Any]] ?? []
+        return (parts.contains { $0["type"] as? String == "image_url" },
+                parts.compactMap { $0["text"] as? String }.joined())
     }
 
 

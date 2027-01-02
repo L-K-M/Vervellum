@@ -287,7 +287,7 @@ enum SearchBackendFactory {
             // Preserve the row for a newer build, but never guess which protocol it
             // speaks. In particular, no key or request may leave this process here.
             throw ResearchError("The selected search provider type is not supported by "
-                                + "this version. Choose a supported provider in Settings.")
+                                + "this version. Choose a supported provider in \(SettingsGuidance.window).")
         }
     }
 }

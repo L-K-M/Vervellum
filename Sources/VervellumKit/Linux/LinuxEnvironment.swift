@@ -20,53 +20,54 @@ final class LinuxEnvironment {
     let archive: ThreadArchive
     /// The bytes behind the attachments the threads refer to, beside the thread file.
     let attachments: AttachmentStore
+    /// The archive's own path, kept so deletion warnings can name the folder truthfully.
+    private let archiveFile: URL
+    private var eraseCutoff: Date?
+    private(set) var attachmentEraseFailure: String?
 
     init(settingsFile: URL = LinuxPaths.settingsFile,
          threadsFile: URL = LinuxPaths.threadsFile,
-         secrets: SecretStore = LinuxSecretStore()) {
+         secrets: SecretStore = LinuxSecretStore(),
+         fileManager: FileManager = .default) {
         // Built through locals so the wiring below never has to reach through a
         // partially initialised `self`.
         let store = JSONFileSettingsStore(url: settingsFile)
         let corePreferences = CorePreferences(store: store)
-        let threadArchive = ThreadArchive(fileURL: threadsFile,
+        let threadArchive = ThreadArchive(fileURL: threadsFile, fileManager: fileManager,
                                           historyEnabled: corePreferences.historyEnabled,
                                           keptThreads: corePreferences.keptThreads)
 
         let attachmentDirectory = AttachmentStore.directory(besideThreadFile: threadsFile)
-        let attachmentStore = AttachmentStore(directory: attachmentDirectory)
+        let attachmentStore = AttachmentStore(directory: attachmentDirectory, fileManager: fileManager)
 
         settingsStore = store
         preferences = corePreferences
         self.secrets = secrets
         archive = threadArchive
         attachments = attachmentStore
+        archiveFile = threadsFile
 
         // Once, at launch, and only here. A thread stops being referenced when the
         // archive prunes it or a crash interrupted a write, and neither says so out
         // loud; sweeping by reachability at the one moment the whole library is in hand
         // costs a directory listing and cannot delete anything a thread still names.
         //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
-        // deliberately wrong in — see `AttachmentStore.sweep`.
-        //
         // Never on a library that could not be read. A corrupt or half-written thread
         // file leaves an empty library behind, and sweeping against that would delete
         // every attachment while the file — and its `.bak` — still name them. Deleting
         // is the one thing here that cannot be undone.
         if corePreferences.historyEnabled, threadArchive.libraryIsTrustworthy {
-            attachmentStore.sweep(keeping: Set(threadArchive.library.threads
-                .flatMap { $0.turns }
-                .flatMap { $0.attachments }
-                .map { $0.id }))
+            // Not while the file still holds threads the list leaves out: raising the
+            // limit brings them back, and their pictures have to be there then.
+            if !threadArchive.hidesStoredThreads, let recovery = threadArchive.recoveryAttachmentIDs {
+                attachmentStore.sweep(keeping: Set(threadArchive.library.threads
+                    .flatMap { $0.turns }
+                    .flatMap { $0.attachments }
+                    .map { $0.id }).union(recovery))
+            }
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
-            // names and the sweep above was skipped. Said out loud, because this front
-            // end has no delete and therefore no second moment to sweep at: if the file
-            // stays unreadable, this launch is every launch, and the bytes accumulate
-            // with nothing anywhere reporting why.
+            // names, so keep all of their bytes.
             StandardErrorLog().write(.warning, "Could not read the thread library, so "
                 + "nothing in \(attachmentDirectory.path) was removed: an attachment "
                 + "cannot be shown to be unreferenced while the threads that would "
@@ -95,6 +96,8 @@ final class LinuxEnvironment {
             do {
                 try attachmentStore.removeAll()
             } catch {
+                eraseCutoff = Date()
+                attachmentEraseFailure = "Some saved attachments could not be removed."
                 // The error, not only the guess after it: EACCES, ENOSPC and EBUSY all
                 // land here and want different answers, and the path is already in this
                 // line — so naming the cause adds nothing the message did not disclose.
@@ -109,6 +112,7 @@ final class LinuxEnvironment {
                     + "file in it locked; whatever is still in it was left in place.")
             }
         } else {
+            eraseCutoff = Date()
             // History is off but the thread file outlived the erase that should have
             // taken it. The pictures stay: they are named by threads that still exist,
             // and the next erase — a toggle, or a `deleteAll` — takes both together.
@@ -120,29 +124,81 @@ final class LinuxEnvironment {
         // `historyEnabled` is read once when the archive is built, so without this the
         // archive would keep writing after the user turned history off — the setting
         // would appear to work and change nothing until the next launch.
-        corePreferences.onChange = { [weak threadArchive, weak corePreferences] in
-            guard let threadArchive, let corePreferences else { return }
-            if threadArchive.isHistoryEnabled != corePreferences.historyEnabled {
-                threadArchive.isHistoryEnabled = corePreferences.historyEnabled
-            }
-            // Read once at construction for the same reason, so a lowered limit has to
-            // reach the archive without a relaunch.
-            //
-            // This prunes and writes at once, so lowering the limit here is final —
-            // deliberately unlike the load-time trim, which is memory-only so a hand
-            // edit stays recoverable. The two paths answer the same question differently
-            // and neither should be "fixed" into the other, because they are reached by
-            // different things. `onChange` fires from `CorePreferences`'s *setters*: it
-            // means the running app just wrote the value. A hand edit to `settings.json`
-            // never arrives here at all — `JSONFileSettingsStore` reads the file once at
-            // construction and serves from memory afterwards, with nothing watching it —
-            // so an edit made behind the app's back lands at the next launch, on the
-            // recoverable path. An earlier version of this comment said the hand edit
-            // reached this line, which made a permanent prune look like the wrong answer
-            // to it.
-            if threadArchive.keptThreads != corePreferences.keptThreads {
-                threadArchive.keptThreads = corePreferences.keptThreads
-            }
+        corePreferences.onChange = { [weak self] in
+            self?.synchronizeArchiveSettings()
+        }
+    }
+
+    /// Re-reads the JSON settings file before the next Linux question. A failed parse
+    /// keeps the last valid configuration rather than replacing it with defaults.
+    @discardableResult
+    func reloadSettings() -> Bool {
+        guard let store = settingsStore as? JSONFileSettingsStore,
+              store.reloadFromDisk() else { return false }
+        preferences.reloadFromStore()
+        // A hand edit must stay recoverable. Applying a lowered keptThreads here would
+        // permanently prune history; that limit lands on the memory-only load path at
+        // the next launch instead. The explicit history toggle still takes effect now.
+        synchronizeArchiveSettings()
+        return true
+    }
+
+    private func synchronizeArchiveSettings() {
+        // `historyEnabled` is read once when the archive is built, so without this the
+        // archive would keep writing after the user turned history off — the setting
+        // would appear to work and change nothing until the next launch.
+        if archive.isHistoryEnabled != preferences.historyEnabled {
+            if !preferences.historyEnabled { eraseCutoff = Date() }
+            archive.isHistoryEnabled = preferences.historyEnabled
+            finishAttachmentErase()
+        }
+        // The Linux limit comes from a hand-edited file. Only apply it on
+        // launch, including after an unrelated level or provider change.
+    }
+
+    /// Deletes every thread and, once the thread erase has succeeded, every stored
+    /// attachment byte. Returns the warning a panel should show when either half failed.
+    ///
+    /// The order is the privacy order, even though it looks backwards: the thread file
+    /// is the evidence that a picture still belongs to a conversation. If that file
+    /// cannot be removed, deleting the attachments first would leave the user with
+    /// threads that still exist and point at missing pictures. Once the erase has
+    /// succeeded nothing references the bytes, so keeping them would be the part of
+    /// "delete all" nobody thinks to check.
+    func deleteAllThreads(confirmedIDs: Set<UUID>) -> String? {
+        guard !confirmedIDs.isEmpty, confirmedIDs == Set(archive.library.threads.map(\.id)) else {
+            return "History changed. Review the list and try again."
+        }
+        guard archive.isHistoryEnabled, archive.libraryIsTrustworthy, !archive.isReadOnly,
+              !archive.hidesStoredThreads, archive.eraseFailure == nil,
+              archive.storageFailures().save == nil, archive.storageFailures().backup == nil else {
+            return "History is unavailable or contains hidden threads. Check the settings and restart before deleting."
+        }
+        eraseCutoff = Date()
+        archive.deleteAll()
+        finishAttachmentErase()
+        return archive.eraseFailure ?? attachmentEraseFailure
+    }
+
+    func retryErase() {
+        archive.retryErase()
+        finishAttachmentErase()
+    }
+
+    /// A failed thread erase must keep its files intact. After a retry there
+    /// may already be newer questions whose attachments must survive.
+    private func finishAttachmentErase() {
+        guard let cutoff = eraseCutoff, archive.eraseFailure == nil,
+              archive.libraryIsTrustworthy, !archive.isReadOnly,
+              let recovery = archive.recoveryAttachmentIDs else { return }
+        let live = Set(archive.library.threads.flatMap(\.turns).flatMap(\.attachments).map(\.id))
+        do {
+            try attachments.removeStored(notNewerThan: cutoff, keeping: live.union(recovery))
+            eraseCutoff = nil
+            attachmentEraseFailure = nil
+        } catch {
+            let directory = AttachmentStore.directory(besideThreadFile: archiveFile).path
+            attachmentEraseFailure = "Some saved attachments could not be deleted from \(directory)."
         }
     }
 

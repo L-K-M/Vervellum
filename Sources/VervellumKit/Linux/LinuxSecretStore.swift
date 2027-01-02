@@ -1,5 +1,6 @@
 #if os(Linux)
 import Foundation
+import Glibc
 
 /// Stores API keys on Linux, using the best backend actually available.
 ///
@@ -23,7 +24,8 @@ import Foundation
 /// tiny contract and the alternative is variadic C interop for a feature that must
 /// degrade gracefully anyway. Its cost is that it cannot distinguish "no such key" from
 /// "the keyring is broken" — the man page documents only "0 on success, non-zero
-/// otherwise" — so any failure is treated as "not stored" and the ladder moves on.
+/// otherwise" — so lookup and store failures move down the ladder. Deletion is stricter:
+/// an unconfirmed clear throws rather than claiming every copy was removed.
 final class LinuxSecretStore: SecretStore {
 
     private enum Backend {
@@ -31,8 +33,14 @@ final class LinuxSecretStore: SecretStore {
         case file
     }
 
+    typealias CommandRunner = (String?, [String], String?) -> String?
+    typealias RenameCommand = (String, String) -> Int32
+
     private let service: String
     private let fileURL: URL
+    private let toolPath: String?
+    private let renameFile: RenameCommand
+    private let runCommand: CommandRunner
 
     /// What the last successful write actually used. There is no reliable way to *probe*
     /// the Secret Service — `secret-tool lookup` reports "not found" and "the keyring is
@@ -40,9 +48,18 @@ final class LinuxSecretStore: SecretStore {
     /// operation and the outcome is recorded rather than predicted.
     private var lastWriteBackend: Backend?
 
-    init(service: String = AppIdentity.bundleIdentifier, fileURL: URL = LinuxPaths.secretsFile) {
+    init(service: String = AppIdentity.bundleIdentifier,
+         fileURL: URL = LinuxPaths.secretsFile,
+         toolPath: String? = LinuxSecretStore.secretToolPath,
+         renameFile: @escaping RenameCommand = LinuxSecretStore.rename,
+         runCommand: @escaping CommandRunner = { path, arguments, input in
+             LinuxSecretStore.run(path, arguments, input: input)
+         }) {
         self.service = service
         self.fileURL = fileURL
+        self.toolPath = toolPath
+        self.renameFile = renameFile
+        self.runCommand = runCommand
     }
 
     var backendDescription: String {
@@ -51,7 +68,7 @@ final class LinuxSecretStore: SecretStore {
         case .secretService: return "your login keyring"
         case .file: return "an unencrypted file in \(directory) (no keyring was available)"
         case nil:
-            return Self.secretToolPath == nil
+            return toolPath == nil
                 ? "an unencrypted file in \(directory) (install libsecret-tools for a keyring)"
                 : "your login keyring, or an unencrypted file if none is running"
         }
@@ -69,12 +86,12 @@ final class LinuxSecretStore: SecretStore {
         }
         // The ladder, walked for real. `secret-tool lookup` cannot distinguish "no such
         // key" from "no keyring", so a failure simply moves to the next tier.
-        if let stored = Self.run(Self.secretToolPath, ["lookup", "service", service,
-                                                      "account", account.rawValue])?
+        if let stored = runCommand(toolPath, ["lookup", "service", service,
+                                             "account", account.rawValue], nil)?
             .trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return stored
         }
-        return fileValues()[account.rawValue]?.nonEmpty
+        return (try? fileValues())?[account.rawValue]?.nonEmpty
     }
 
     func set(_ secret: String, for account: SecretAccount) throws {
@@ -86,41 +103,63 @@ final class LinuxSecretStore: SecretStore {
         // the value must not be echoed with a trailing newline — that newline would
         // become part of the stored secret, and every request would then carry a
         // malformed header.
-        if Self.run(Self.secretToolPath,
-                    ["store", "--label", "Vervellum \(account.rawValue)",
-                     "service", service, "account", account.rawValue],
-                    input: trimmed) != nil {
+        if runCommand(toolPath,
+                      ["store", "--label", "Vervellum \(account.rawValue)",
+                       "service", service, "account", account.rawValue], trimmed) != nil {
             lastWriteBackend = .secretService
             // Remove any earlier file copy, so the weaker tier does not keep a stale key
             // that would silently win nothing but still sit on disk.
-            var values = fileValues()
-            if values.removeValue(forKey: account.rawValue) != nil { try? writeFile(values) }
+            var values = try fileValues()
+            if values.removeValue(forKey: account.rawValue) != nil { try writeFile(values) }
             return
         }
 
-        var values = fileValues()
+        var values = try fileValues()
         values[account.rawValue] = trimmed
         try writeFile(values)
         lastWriteBackend = .file
     }
 
-    /// Clears the key from *every* tier. A delete that left a copy behind in the
-    /// weaker one would be the worst possible outcome: the user believes the key is
-    /// gone and it is still on disk.
+    /// Clears the key from every tier the process can control. `secret-tool` does not
+    /// distinguish an absent item from a broken keyring, so an unconfirmed clear is an
+    /// error, not success: the file copy remains untouched for a later attempt.
     func delete(_ account: SecretAccount) throws {
-        _ = Self.run(Self.secretToolPath, ["clear", "service", service,
-                                           "account", account.rawValue])
-        var values = fileValues()
-        if values.removeValue(forKey: account.rawValue) != nil { try writeFile(values) }
+        if let name = Self.environmentKey(account),
+           let value = ProcessInfo.processInfo.environment[name], !value.isEmpty {
+            throw ResearchError("Vervellum cannot delete a key supplied by \(name). "
+                + "Unset that environment variable and try again.")
+        }
+        if toolPath != nil {
+            guard runCommand(toolPath, ["clear", "service", service,
+                                       "account", account.rawValue], nil) != nil else {
+                throw ResearchError("Vervellum could not confirm that the keyring copy was "
+                    + "removed. The file copy was left unchanged. Check the login keyring "
+                    + "and try again.")
+            }
+        }
+
+        var values = try fileValues()
+        guard values.removeValue(forKey: account.rawValue) != nil else { return }
+        do {
+            try writeFile(values)
+        } catch {
+            throw ResearchError("Vervellum could not remove \(fileURL.path). Check the login "
+                + "keyring and remove any remaining copy manually.")
+        }
     }
 
     // MARK: File backend
 
-    private func fileValues() -> [String: String] {
-        guard let data = try? Data(contentsOf: fileURL),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-        else { return [:] }
-        return object
+    private func fileValues() throws -> [String: String] {
+        // A missing file is empty. Treating any other failure that way would
+        // acknowledge a deletion we cannot verify, or overwrite other keys.
+        do {
+            return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: fileURL))
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        } catch {
+            throw ResearchError("Could not read the saved keys. Repair the secrets file and try again.")
+        }
     }
 
     private func writeFile(_ values: [String: String]) throws {
@@ -143,10 +182,12 @@ final class LinuxSecretStore: SecretStore {
         }
         do {
             try data.write(to: temporary)
-            if manager.fileExists(atPath: fileURL.path) {
-                _ = try manager.replaceItemAt(fileURL, withItemAt: temporary)
-            } else {
-                try manager.moveItem(at: temporary, to: fileURL)
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+            // POSIX rename replaces the destination atomically within this directory.
+            // Unlike replaceItemAt on corelibs-foundation, it needs no destination unlink;
+            // a failure leaves the prior secrets file and its other accounts untouched.
+            guard renameFile(temporary.path, fileURL.path) == 0 else {
+                throw ResearchError("Vervellum could not replace \(fileURL.path) atomically.")
             }
         } catch {
             try? manager.removeItem(at: temporary)
@@ -170,6 +211,12 @@ final class LinuxSecretStore: SecretStore {
         case SecretAccount.searchAPIKey.rawValue: return "VERVELLUM_SEARCH_KEY"
         case SecretAccount.readerAPIKey.rawValue: return "VERVELLUM_READER_KEY"
         default: return nil
+        }
+    }
+
+    private static func rename(_ oldPath: String, _ newPath: String) -> Int32 {
+        oldPath.withCString { old in
+            newPath.withCString { new in Glibc.rename(old, new) }
         }
     }
 

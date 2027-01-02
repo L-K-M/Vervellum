@@ -264,7 +264,13 @@ final class ThreadStore: ObservableObject {
     func save(_ thread: ResearchThread) { archive.save(thread) }
 
     func delete(id: UUID) {
-        archive.delete(id: id)
+        if archive.isHistoryEnabled, archive.libraryIsTrustworthy, !archive.isReadOnly,
+           archive.eraseFailure == nil, archive.library.threads.contains(where: { $0.id == id }) {
+            guard archive.deleteDurably(id: id) else { return }
+        } else {
+            // Session-only threads still need a tombstone for late callbacks.
+            archive.delete(id: id)
+        }
         onRemove?(id)
         sweepAttachments()
     }
@@ -364,13 +370,19 @@ final class ThreadStore: ObservableObject {
         // The `isReadOnly` half is belt-and-braces: a newer-version document already
         // fails `libraryIsTrustworthy` above, so the sweep never reached here for it.
         guard !archive.isReadOnly, archive.eraseFailure == nil else { return }
+        // Never while the file still holds threads the list leaves out. Raising the limit
+        // brings them back, which is what the archive's own warning advises, and doing
+        // that in Settings ends up here as well.
+        archive.flush()
+        guard !archive.hidesStoredThreads, archive.storageFailures().save == nil else { return }
         // `archive.library`, not the published mirror beside it. `onChange` hops to the
         // main thread when it is not on it, so the copy this object publishes can be one
         // delivery behind the archive that a delete has already changed — and a sweep
         // reading it would find a deleted thread's attachments still referenced and keep
         // them until the next launch. The error direction is safe, which is exactly why
         // it would never be noticed.
-        attachmentStore.sweep(keeping: liveAttachmentIDs)
+        guard let recovery = archive.recoveryAttachmentIDs else { return }
+        attachmentStore.sweep(keeping: liveAttachmentIDs.union(recovery))
     }
 
     /// The attachments the library's turns still name.

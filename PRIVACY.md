@@ -67,7 +67,9 @@ Vervellum makes network requests in exactly five cases, each with a fixed purpos
   text in the payload. Nothing is uploaded anywhere else to make a link for it. It is
   sent **only on the turn you attached it to**: later questions in the same thread carry
   the file's *name* so the model knows something was attached, and nothing more, so a
-  follow-up never re-bills you for a picture you sent once. The bytes are kept beside
+  follow-up does not resend the picture. Within an Agent loop, each model step
+  can include the image again (up to 16 steps), which can increase costs.
+  The bytes are kept beside
   your threads in `attachments/` — a `0700` directory, the files inside it `0600` — and
   deleted once no thread refers to them any more, which also means an attachment you
   attached moments ago is never swept out from under you. An image is sent to the
@@ -110,9 +112,8 @@ your IP address.
   server, and `VERVELLUM_READER_KEY` for a reader service; otherwise the keyring is
   tried before the mode-0600 file. Writes prefer the keyring, then the file. In every case they are never written to
   preferences, never included as configuration in a stored thread, and never logged.
-  Typed, dropped or attached secrets are ordinary user content, and so is anything
-  pasted on Linux. Pastes on macOS are scanned (see below), which cannot catch
-  everything; review what you send.
+  Typed, dropped or attached secrets are ordinary user content. Check what
+  you send even when paste redaction is enabled.
 
 ## The selection shortcut (macOS only)
 
@@ -127,14 +128,16 @@ embedded passwords — and tells you how many it removed. This reduces accidenta
 disclosure; it cannot catch a secret that looks like ordinary text, so read what you
 are about to send. The behaviour can be turned off in Settings ▸ Shortcuts.
 
-## Pasted text (macOS only)
+Because macOS ties the selection permission to an app's code signature and released
+builds are ad-hoc signed, the grant is reset by every update.
 
-Text pasted into the composer goes through the same removal, under the same setting,
-whether or not the selection shortcut is on. The original stays on your clipboard;
-only what is inserted into the composer changes.
+## Pasted text
 
-Because macOS ties this permission to an app's code signature and released builds are
-ad-hoc signed, the grant is reset by every update. Vervellum says so when that happens.
+The composer scans ordinary text pastes on both platforms by default. The original
+stays on the clipboard. On Linux this covers the text view’s Paste command,
+including Ctrl-V and Shift-Insert. Middle-click primary selection, text dragged
+into the field, files and images can bypass the scan. Check the draft before sending.
+Use `redactSecrets` in Linux settings to control the scan.
 
 ## Logging
 

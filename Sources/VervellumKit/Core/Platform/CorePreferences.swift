@@ -257,6 +257,12 @@ final class CorePreferences {
         return settings
     }
 
+    /// Forgets the assembled provider configuration after the backing store reloads.
+    /// Other preferences are read through on demand and need no cache invalidation.
+    func reloadFromStore() {
+        cachedProviderSettings = nil
+    }
+
     // MARK: Behaviour
 
     var historyEnabled: Bool {

@@ -55,6 +55,35 @@ final class ResearchSession {
         case ignored
     }
 
+    /// A secret-store facade for credential construction inside one cancellable turn.
+    ///
+    /// `Environment` intentionally owns the snapshot logic — which model chain, which
+    /// search profiles, and which selected provider — so cancellation cannot be added
+    /// by copying those loops here. What the session can do is make every individual
+    /// secret read pass through this gate. A read already inside synchronous keyring
+    /// or file I/O is allowed to finish; every later call returns absent before the
+    /// underlying store can launch another subprocess or block on the keyring again.
+    private final class CancellationGatedSecretStore: SecretStore {
+        private let wrapped: SecretStore
+
+        init(wrapping wrapped: SecretStore) { self.wrapped = wrapped }
+
+        var backendDescription: String { wrapped.backendDescription }
+
+        func value(for account: SecretAccount) -> String? {
+            guard !Task.isCancelled else { return nil }
+            return wrapped.value(for: account)
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {
+            try wrapped.set(secret, for: account)
+        }
+
+        func delete(_ account: SecretAccount) throws {
+            try wrapped.delete(account)
+        }
+    }
+
     /// The most questions that may wait at once. A queue with no visible end is a way
     /// to spend a provider's quota by accident.
     static let maxQueued = 3
@@ -165,7 +194,8 @@ final class ResearchSession {
     func ask(_ question: String, mode: Mode? = nil,
              attachments: [PendingAttachment] = []) -> AskOutcome {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isDiscarded else { return .ignored }
+        guard !trimmed.isEmpty, !isDiscarded,
+              AttachmentIntake.submissionNotice(for: attachments) == nil else { return .ignored }
         // Resolved before the queue, not after it. A question that waits is asked at the
         // level in force when it was *typed*: moving the chip while three questions are
         // queued must not silently re-price the two the reader has stopped thinking about.
@@ -270,8 +300,14 @@ final class ResearchSession {
         // and a turn with an empty one would be researched, persisted and sent as
         // history to every later turn in the thread.
         guard !trimmed.isEmpty else { return }
+        // Captured before anything is appended or a task is queued. The credential
+        // lookup itself happens inside the task below, but it must describe the
+        // providers as they were when the question was accepted — a settings edit in
+        // the milliseconds before the cooperative pool starts the task is still a
+        // mid-run edit as far as this turn is concerned.
+        let settings = preferences.providerSettings
         var turn = ResearchTurn(question: trimmed)
-        turn.model = preferences.providerSettings.modelName
+        turn.model = settings.modelName
         turn.level = mode
         // Through `addNotice` like every other notice on this turn, rather than an
         // assignment that happens to be first. `addNotice` appends *and* refuses a
@@ -343,12 +379,26 @@ final class ResearchSession {
         // turn's picture away from it half-way through.
         let inFlight = Dictionary(attachments.map { ($0.id, $0.data) },
                                   uniquingKeysWith: { first, _ in first })
-        let runner = makeRunner(.init(preferences: preferences, secrets: secrets),
-                                ResearchTrace(sink: logSink),
-                                { inFlight[$0.id] })
-
         let deliver = self.deliver
+        // Copied out rather than reaching through `self` in the task: the run may
+        // outlive the session object after a discard, but it must not keep the session
+        // itself alive merely to finish reading its credentials.
+        let makeRunner = self.makeRunner
+        let secrets = self.secrets
+        let logSink = self.logSink
         task = Task { [weak self] in
+            // Key acquisition belongs to the turn, not to the thread that asked for it.
+            // On Linux a Secret Service lookup is a child process with a bounded but
+            // multi-second worst case; multiplied across every model and search profile
+            // it can make the panel appear hung exactly when the user presses Ask. The
+            // settings are the value captured above, so doing the work here changes
+            // *where* the wait happens, not *which* credentials the turn uses.
+            guard let environment = Self.uncancelledCredentialEnvironment(settings: settings,
+                                                                           secrets: secrets)
+            else { return }
+            let runner = makeRunner(environment,
+                                    ResearchTrace(sink: logSink),
+                                    { inFlight[$0.id] })
             // The runner reports from whatever thread it is running on, so every
             // snapshot is hopped onto the front end's queue in order. `async` is FIFO,
             // so the streamed chunks arrive in the order they were produced.
@@ -362,11 +412,28 @@ final class ResearchSession {
         }
     }
 
+    /// Reads the credentials for one turn, or returns nil when the turn was cancelled
+    /// before that slow synchronous work began or while it was still inside it. Static
+    /// and small because both sides of the read are cancellation boundaries: a task
+    /// cancelled before it first runs must not launch keyring subprocesses at all, and
+    /// one cancelled during them must not continue on to construct and start a runner.
+    static func uncancelledCredentialEnvironment(
+        settings: ProviderSettings,
+        secrets: SecretStore
+    ) -> ResearchRunner.Environment? {
+        guard !Task.isCancelled else { return nil }
+        let gatedSecrets = CancellationGatedSecretStore(wrapping: secrets)
+        let environment = ResearchRunner.Environment(settings: settings, secrets: gatedSecrets)
+        guard !Task.isCancelled else { return nil }
+        return environment
+    }
+
     // MARK: Stopping
 
     /// Stops the running turn. The partial answer is kept: a half-written answer with
     /// its sources is often still useful, and discarding it would punish the user for
-    /// changing their mind.
+    /// changing their mind. The one exception is a second answer to a question that has
+    /// a whole one already, see `ResearchTurn.stop`.
     ///
     /// Stop means stop *everything that was asked for*, so anything still queued is
     /// cancelled too — and handed back to the composer rather than thrown away.
@@ -389,8 +456,7 @@ final class ResearchSession {
         if let id = runningTurnID {
             update(id) { turn in
                 if !turn.stage.isTerminal {
-                    turn.stage = .cancelled
-                    turn.duration = Date().timeIntervalSince(turn.askedAt)
+                    turn.stop()
                     turn.applyCitationValidation(sourceCount: turn.sources.count)
                 }
             }
@@ -499,16 +565,22 @@ final class ResearchSession {
     /// `persistableThread`.
     func appendLocalTurn(_ turn: ResearchTurn) {
         thread.turns.append(turn)
-        thread.updatedAt = Date()
+        // Local notices are not conversation activity: real turns advance `updatedAt`
+        // in `start` and each applied snapshot, while this must leave history recency
+        // untouched.
         onChange?(self)
     }
 
     /// The thread minus local turns. The archive writes this — a notice that exists
     /// only to answer a keystroke is not part of the conversation the user asked to
     /// keep, and a stored one would resurface as an empty bubble on reopen.
+    ///
+    /// While a second answer is being written, the first one is what is stored: quitting
+    /// in the middle of it must not cost an answer the user has already read.
     var persistableThread: ResearchThread {
         var copy = thread
         copy.turns = copy.turns.filter { !$0.question.isEmpty }
+            .map { $0.standing.first ?? $0 }
         return copy
     }
 

@@ -200,7 +200,9 @@ VervellumTests/              macOS-only tests (hotkeys, panel geometry, Accessib
 - `Store/` — `ThreadLibrary` (the versioned document) and `ThreadArchive`.
 - `Text/` — `MarkdownParser`, `ComposerCommand`, `Formatting`, `TranscriptFormatter`.
 - `Platform/` — the seams: `SecretStore`, `SettingsStore`, `LogSink`,
-  `CorePreferences`, `SecretRedactor`.
+  `CorePreferences`, `SecretRedactor`; `SettingsGuidance`, the words that send a
+  reader to their configuration on each platform (a Settings pane on macOS, the
+  settings file on Linux).
 
 `Sources/VervellumKit/Linux/` — `GTK` (every raw C call), `PangoMarkup` (rendering),
 `LinuxPanel`, `LinuxApp`, `LinuxEnvironment`, `LinuxPaths`, `LinuxSecretStore`,

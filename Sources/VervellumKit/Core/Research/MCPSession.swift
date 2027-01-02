@@ -162,7 +162,7 @@ final class MCPSession {
         if Self.describesAuthenticationFailure(message) {
             throw ResearchError(
                 "The \(subject) rejected the API key (authentication failed). "
-                + "Replace its key in Settings ▸ Providers.")
+                + "Replace its key in \(SettingsGuidance.providers).")
         }
         let suffix = code.map { " (code \($0))" } ?? ""
         throw ResearchError("The \(subject)'s gateway rejected \(method)\(suffix). "

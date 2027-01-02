@@ -3,6 +3,7 @@
 
 import json
 import os
+import pty
 import subprocess
 import sys
 import tempfile
@@ -163,6 +164,45 @@ class ProviderFixtures(unittest.TestCase):
         self.assertNotIn(PROVIDER_ERROR, result.stdout + result.stderr)
         return result
 
+    def run_cli(self, *arguments, environment=None):
+        """Runs the binary with `capture_output`, which gives it pipes for both streams."""
+        return subprocess.run([str(BINARY), *arguments], env=environment or self.environment,
+                              text=True, capture_output=True, timeout=CLI_TIMEOUT)
+
+    def run_question_on_a_terminal(self, question="Verify fixture fact"):
+        """As `run_question`, with stderr on a pty: the only thing isatty() believes.
+
+        `terminal` holds what was written there, as text.
+        """
+        master, slave = pty.openpty()
+        terminal = bytearray()
+
+        def drain():
+            # The last copy of the slave is closed below, once the child has exited;
+            # what it wrote is still read first, and the read then fails with EIO.
+            while True:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                terminal.extend(chunk)
+
+        # A daemon, so a grandchild that kept the slave open cannot keep the test alive.
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        try:
+            result = subprocess.run([str(BINARY), "--ask", question], env=self.environment,
+                                    text=True, stdout=subprocess.PIPE, stderr=slave,
+                                    timeout=CLI_TIMEOUT)
+        finally:
+            os.close(slave)
+            reader.join(timeout=CLI_TIMEOUT)
+            os.close(master)
+        result.terminal = terminal.decode("utf-8", errors="replace")
+        return result
+
     def model_requests(self):
         return [entry for entry in self.fixture.requests if entry[0] == "/v1/chat/completions"]
 
@@ -171,6 +211,40 @@ class ProviderFixtures(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
         self.assertEqual(result.stderr, 'usage: vervellum --ask "your question"\n')
+        self.assertEqual(self.fixture.requests, [])
+
+    def test_help_is_output_on_stdout(self):
+        result = self.run_cli("--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertIn("USAGE", result.stdout)
+        self.assertIn("vervellum --quit", result.stdout)
+
+    def test_usage_errors_are_diagnosed_on_stderr_before_any_provider_call(self):
+        question = "what is a velvet ant"
+        for arguments, diagnostic in [
+            ([question], f'vervellum: unexpected argument "{question}". '
+                         f'To ask a question, use: vervellum --ask "{question}"\n'),
+            (["--not-an-option"], "vervellum: unknown option --not-an-option\n"),
+            (["--quit", "now"], 'vervellum: unexpected argument "now" after --quit\n'),
+        ]:
+            with self.subTest(arguments=arguments):
+                result = self.run_cli(*arguments)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr.startswith(diagnostic), result.stderr)
+                self.assertEqual(self.fixture.requests, [])
+
+    def test_a_missing_search_key_is_reported_with_the_settings_file(self):
+        environment = dict(self.environment)
+        del environment["VERVELLUM_SEARCH_KEY"]
+        result = self.run_cli("--ask", "Verify fixture fact", environment=environment)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("vervellum: not configured. The web-search key is missing. "
+                      f"Edit {self.settings_path} (see vervellum --help).",
+                      result.stderr.splitlines(), result.stderr)
+        self.assertNotIn(FAKE_KEY, result.stderr)
         self.assertEqual(self.fixture.requests, [])
 
     def test_fixture_disables_page_reading(self):
@@ -183,6 +257,13 @@ class ProviderFixtures(unittest.TestCase):
         self.assertIn("Fixture fact [1].", result.stdout)
         self.assertIn("https://retrieved.example/fact", result.stdout)
         self.assertIn("supported", result.stdout.lower())
+        # Captured stderr has no live display to update. It stays clear for logs and
+        # command substitution; failures are still reported after the run.
+        progress = [line for line in result.stderr.splitlines() if line.startswith("… ")]
+        self.assertEqual(progress, [], "captured stderr must not contain stage progress")
+        other = [line for line in result.stderr.splitlines()
+                 if not line.startswith(("vervellum info:", "vervellum warning:"))]
+        self.assertEqual(other, [], "unexpected output on stderr")
         requests = self.model_requests()
         self.assertEqual(len(requests), 3)
         for _, headers, body in requests:
@@ -191,6 +272,18 @@ class ProviderFixtures(unittest.TestCase):
             else:
                 self.assertEqual(headers["Accept"], JSON_TYPE)
             self.assertEqual(headers["Authorization"], "Bearer " + FAKE_KEY)
+
+    def test_a_terminal_stderr_shows_each_stage_once(self):
+        result = self.run_question_on_a_terminal()
+        self.assertEqual(result.returncode, 0, result.terminal)
+        self.assertIn("Fixture fact [1].", result.stdout)
+        self.assertNotIn(FAKE_KEY, result.terminal)
+        # Reported on a stage *change*: a streamed answer would otherwise print a line
+        # per token.
+        stages = [line[len("… "):] for line in result.terminal.splitlines()
+                  if line.startswith("… ")]
+        self.assertIn("Writing the answer", stages, result.terminal)
+        self.assertEqual(len(stages), len(set(stages)), result.terminal)
 
     def test_optional_parameter_retry_is_once_and_remembered(self):
         self.fixture.scenario = Scenario.RETRY

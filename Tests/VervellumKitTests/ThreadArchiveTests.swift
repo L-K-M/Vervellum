@@ -143,6 +143,73 @@ final class ThreadArchiveTests: XCTestCase {
         XCTAssertEqual(reloaded.library.threads.first?.title, "remembered")
     }
 
+    func testSavingAnUnchangedThreadDoesNotReorderHistory() {
+        var older = thread("older")
+        older.updatedAt = Date(timeIntervalSince1970: 100)
+        var newer = thread("newer")
+        newer.updatedAt = Date(timeIntervalSince1970: 200)
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        store.save(older)
+        store.save(newer)
+        store.flush()
+
+        var changes = 0
+        store.onChange = { changes += 1 }
+        store.save(older)
+
+        XCTAssertEqual(store.library.threads.map(\.title), ["newer", "older"])
+        XCTAssertEqual(changes, 0, "an unchanged save must not publish a history change")
+    }
+
+    func testSavingANewEmptyThreadDoesNotCreateAFile() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        store.save(ResearchThread())
+        store.flush()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(changes, 0)
+    }
+
+    func testSavingAnExistingThreadThatBecameEmptyPersistsTheRemoval() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        var subject = thread("removed")
+        store.save(subject)
+        store.flush()
+        subject.turns = []
+
+        store.save(subject)
+        store.flush()
+
+        XCTAssertTrue(store.library.threads.isEmpty)
+        let reloaded = ThreadArchive(fileURL: fileURL)
+        XCTAssertTrue(reloaded.library.threads.isEmpty)
+    }
+
+    func testAnUnchangedSaveRetriesAPreviouslyFailedWrite() throws {
+        let manager = FailingDirectoryProbe()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 0)
+        let subject = thread("retry")
+
+        store.save(subject)
+        store.flush()
+        XCTAssertNotNil(store.storageFailures().save)
+
+        manager.shouldFail = false
+        store.save(subject)
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline
+            && (store.storageFailures().save != nil
+                || !FileManager.default.fileExists(atPath: fileURL.path)) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNil(store.storageFailures().save)
+    }
+
     func testKeepsAPreviousCopyAsABackup() {
         let store = ThreadArchive(fileURL: fileURL, debounce: 0)
         store.save(thread("one"))
@@ -403,6 +470,19 @@ final class ThreadArchiveTests: XCTestCase {
         }
     }
 
+    private final class FailingDirectoryProbe: FileManager {
+        var shouldFail = true
+
+        override func createDirectory(at url: URL,
+                                      withIntermediateDirectories createIntermediates: Bool,
+                                      attributes: [FileAttributeKey: Any]? = nil) throws {
+            if shouldFail { throw NSError(domain: "VervellumTests", code: 1) }
+            try super.createDirectory(at: url,
+                                      withIntermediateDirectories: createIntermediates,
+                                      attributes: attributes)
+        }
+    }
+
     /// Research questions are personal; the file must not inherit a permissive umask.
     func testTheFileIsOwnerReadableOnly() throws {
         let store = ThreadArchive(fileURL: fileURL, debounce: 0)
@@ -449,6 +529,65 @@ final class ThreadArchiveTests: XCTestCase {
         store.flush()
         XCTAssertTrue(store.library.threads.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    func testRecoveryCannotResurrectADeletedThread() throws {
+        let store = ThreadArchive(fileURL: fileURL)
+        let doomed = thread("remove")
+        let survivor = thread("keep")
+        store.save(doomed)
+        store.save(survivor)
+        store.flush()
+        XCTAssertTrue(store.deleteDurably(id: doomed.id))
+        try Data("broken".utf8).write(to: fileURL)
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL).library.threads.map(\.id), [survivor.id])
+    }
+
+    func testFailedDeletePreservesThePendingSnapshot() {
+        let manager = FailingDirectoryProbe()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 60)
+        let pending = thread("pending")
+        store.save(pending)
+        XCTAssertFalse(store.deleteDurably(id: pending.id))
+        manager.shouldFail = false
+        store.retrySave()
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL).library.threads.map(\.id), [pending.id])
+    }
+
+    func testDurableDeleteWritesTheRemovalBeforeReturning() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        let removed = thread("removed"), kept = thread("kept")
+        store.save(removed)
+        store.save(kept)
+        store.flush()
+
+        XCTAssertTrue(store.deleteDurably(id: removed.id))
+        XCTAssertEqual(store.library.threads.map(\.id), [kept.id])
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads.map(\.id),
+                       [kept.id])
+    }
+
+    func testDurableDeleteRollsBackWhenTheWriteFails() {
+        let seed = ThreadArchive(fileURL: fileURL, debounce: 0)
+        let removed = thread("removed"), kept = thread("kept")
+        seed.save(removed)
+        seed.save(kept)
+        seed.flush()
+
+        let manager = FlakyFileManager()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 0)
+        XCTAssertFalse(store.deleteDurably(id: removed.id))
+        XCTAssertEqual(Set(store.library.threads.map(\.id)), [removed.id, kept.id])
+        XCTAssertNotNil(store.storageFailures().save)
+        XCTAssertEqual(Set(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads.map(\.id)),
+                       [removed.id, kept.id])
+
+        manager.createDirectoryFailures = 0
+        store.save(removed)
+        store.flush()
+        XCTAssertNil(store.storageFailures().save)
+        XCTAssertTrue(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads
+            .contains { $0.id == removed.id })
     }
 
     func testReenablingHistoryDoesNotRestoreErasedActiveThreads() {
@@ -1206,6 +1345,42 @@ final class ThreadArchiveTests: XCTestCase {
                                      debounce: 0)
         XCTAssertEqual(restored.library.threads.count, 40,
                        "the load-time trim must be recoverable by raising the limit")
+    }
+
+    /// Whatever deletes things the list does not mention has to know that the file
+    /// mentions more, for exactly as long as it does.
+    func testHiddenThreadsStayProtectedOnFailedSave() throws {
+        let writer = ThreadArchive(fileURL: fileURL, keptThreads: 50)
+        for i in 0..<14 { writer.save(thread("item "+String(i))) }
+        writer.flush()
+        let narrowed = ThreadArchive(fileURL: fileURL, fileManager: FailingDirectoryProbe(),
+                                     keptThreads: 10)
+        narrowed.save(thread("Another"))
+        narrowed.flush()
+        XCTAssertNotNil(narrowed.storageFailures().save)
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+    }
+
+    func testThreadsHiddenAtLoadAreReportedUntilASave() throws {
+        let writer = ThreadArchive(fileURL: fileURL,
+                                   keptThreads: ThreadLibrary.keptThreadsRange.upperBound,
+                                   debounce: 0)
+        for index in 0..<40 { writer.save(thread("q\(index)")) }
+        writer.flush()
+        XCTAssertFalse(writer.hidesStoredThreads)
+
+        let narrowed = ThreadArchive(fileURL: fileURL, keptThreads: 12, debounce: 0)
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+        // A higher limit alone writes nothing, so the file is still ahead of the list.
+        narrowed.keptThreads = ThreadLibrary.keptThreadsRange.upperBound
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+        narrowed.save(thread("one more"))
+        narrowed.flush()
+        XCTAssertFalse(narrowed.hidesStoredThreads)
+
+        let erased = ThreadArchive(fileURL: fileURL, keptThreads: 12, debounce: 0)
+        erased.deleteAll()
+        XCTAssertFalse(erased.hidesStoredThreads)
     }
 
     /// Changing the limit with history off must change nothing, and must still be

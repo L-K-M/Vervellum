@@ -332,7 +332,7 @@ enum TurnNotice: String, Codable, Equatable {
             // calculation — produces a plan with none, and the answer then rests on the
             // model alone. Saying what did *not* happen is true in every case, and is
             // the part the reader needs.
-            return "This question contains a link, but page reading is off in Settings, so its "
+            return "This question contains a link, but \(SettingsGuidance.pageReadingOff), so its "
                 + "contents were not read. The answer does not rest on that page."
         case .linkNotRead:
             return "A link in this question was not read, so nothing below rests on it. Either "
@@ -363,8 +363,8 @@ enum TurnNotice: String, Codable, Equatable {
                 + "kind."
         case .imagesNotSent:
             return "An image was attached, but the model that answered is not set to be sent "
-                + "images, so it answered without seeing it. Turn on \"Send images\" for "
-                + "that provider in Settings to have it look."
+                + "images, so it answered without seeing it. \(SettingsGuidance.sendImages) "
+                + "to have it look."
         case .unknown:
             return "This turn carries a note recorded by a newer version of Vervellum."
         }
@@ -463,6 +463,16 @@ struct ResearchTurn: Codable, Identifiable, Equatable {
     /// `runningProgressLabel` rather than through a `ResearchStage` case, because a new
     /// case is a value an older build cannot decode — see the note on that method.
     var isRevising = false
+    /// The turn as it stood before a second answer began to replace it, for as long as
+    /// that answer is being written and checked. Empty the rest of the time.
+    ///
+    /// The second answer is adopted whole or not at all, and Stop is one of the ways it
+    /// is not. It travels with every snapshot because Stop cannot wait for the runner:
+    /// the session marks the turn at once and no longer listens to what comes after.
+    ///
+    /// Transient in the same sense as `isRevising`, and omitted from `CodingKeys` for the
+    /// same reason. An array only because a struct cannot contain itself.
+    var standing: [ResearchTurn] = []
     var findings: [Finding] = []
     var limitations: String = ""
     var followups: [String] = []
@@ -567,6 +577,7 @@ struct ResearchTurn: Codable, Identifiable, Equatable {
         draftAnswer = try container.decodeIfPresent(String.self, forKey: .draftAnswer)
         // Not decoded, and not encoded either — see `isRevising` and `pagesInFlight`.
         isRevising = false
+        standing = []
         findings = try container.decode([Finding].self, forKey: .findings)
         limitations = try container.decode(String.self, forKey: .limitations)
         followups = try container.decode([String].self, forKey: .followups)
@@ -657,6 +668,17 @@ struct ResearchTurn: Codable, Identifiable, Equatable {
         }
         guard !searches.isEmpty else { return stage.label }
         return "Searching the web · \(searches.count) of \(searches.count)"
+    }
+
+    /// Ends the turn where the user stopped it.
+    ///
+    /// What has arrived is kept, except for a second answer that was not adopted yet:
+    /// that one is given up whole, and the first answer is back with its own sources and
+    /// findings.
+    mutating func stop() {
+        if let first = standing.first { self = first }
+        stage = .cancelled
+        duration = Date().timeIntervalSince(askedAt)
     }
 
     /// Records a notice once. Notices are a set in spirit but an array on disk, so

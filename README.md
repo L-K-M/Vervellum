@@ -12,7 +12,7 @@ A hotkey-summoned research panel for macOS and Linux. It looks things up, then s
 > [!IMPORTANT]
 > LLM Disclosure: Vervellum was built with substantial help from large language models.
 
-Press ⌃⌥⌘Space anywhere, even over another app's full-screen window, and a panel
+On macOS, press ⌃⌥⌘Space anywhere, even over another app's full-screen window, and a panel
 slides in at the edge of the screen. Type a question. Vervellum plans web searches,
 runs them, streams an answer that cites only what it actually found, and then grades
 its own claims against that same evidence.
@@ -50,12 +50,12 @@ runs the searches and answers based on current sources.
 
 ## Features
 
-- **Summon from anywhere.** A global shortcut that needs no permission and works
-  over another app's full-screen window without switching Spaces.
+- **Summon from anywhere.** The Mac shortcut works over full-screen apps without
+  switching Spaces. On Linux the desktop owns the shortcut and window placement.
 - **Threaded.** Follow-up questions carry the thread's context, including which
   earlier claims were left unsettled. Threads are searchable, and it's up to you
   whether they're kept at all, and how many are kept — older ones past the limit are
-  deleted. Lowering the limit **in the app** takes effect at once rather than at the
+  deleted. Lowering the limit **in the Mac app** takes effect at once rather than at the
   next question: on screen immediately, and on disk with the save that follows. Raising
   it again does not undo that — nothing restores a thread the list has dropped; it is
   re-read from a file that still has it. Lowering it **behind the app's back** — a hand
@@ -68,18 +68,20 @@ runs the searches and answers based on current sources.
   `threads.json.bak.tmp`, which stays until a failed rotation can be finished.)
   Active turns are checkpointed;
   interrupted work reopens as incomplete, with its partial answer retained.
-- **Keyboard-first.** `Return` asks, `Esc` clears then closes, `↑`/`↓` walk back
-  through earlier questions, `/` opens commands. Everything in the header is also a
-  command.
+- **Keyboard-first.** `Return` asks by default and `/` shows commands. On macOS
+  the arrow keys recall questions. On Linux, `Ctrl-N` starts a thread, `Ctrl-H`
+  opens History, `Ctrl-.` stops a run, and `Ctrl-W` hides the window. Page Up
+  and Page Down scroll the current view. Escape steps back through suggestions,
+  History and the draft before hiding the window.
 - **Ask while it's still working.** The composer never locks. A follow-up typed during
   a run waits its turn and starts on its own, listed above the composer and removable
   until it does. Stop cancels what is waiting too, and puts the text back in the
   composer rather than discarding it.
-- **Settings you can watch work.** The panel's edge, width, height and text size apply
+- **Settings you can watch work.** On macOS the panel's edge, width, height and text size apply
   to an open panel as you change them. Opening Settings dismisses the panel — it would
   otherwise cover the window it was opened from — so **Settings ▸ General ▸ Preview**
   puts it back beside Settings while you adjust it.
-- **Research the selection.** An optional second shortcut opens the panel with
+- **Research the selection.** On macOS an optional second shortcut opens the panel with
   whatever text you had selected, with credential-shaped values stripped out first.
 - **Paste a link and it reads it first.** A question carrying a URL has that page
   fetched *before* the searches are planned, so the plan is written against what the
@@ -96,7 +98,8 @@ runs the searches and answers based on current sources.
   provider by default; a text-only endpoint that refuses one is retried without the
   picture, and the turn says the image was left out. Untick **Send attached images**
   for a provider that accepts the part and silently ignores it. Both front ends: ⌘V or
-  a drag on macOS, Ctrl-V or a drag on Linux.
+  a drag on macOS, Ctrl-V or a drag anywhere in the window on Linux. The Agent
+  loop can send an image with each of its up to 16 steps. Each can incur charges.
 - **One dial: how hard to look.** Four levels, shown in a selector above the composer
   with what each one does and what it may spend, and remembered until you change it.
   **No search** answers from the model alone and is badged as unsourced; **One pass**
@@ -180,6 +183,15 @@ The Flatpak cannot set the shortcut, and neither can the packages on desktops ot
 GNOME. There, open your desktop's keyboard settings and add a shortcut that runs
 `gapplication action ch.lkmc.Vervellum toggle`.
 
+Closing the window hides it and leaves research running. To quit the application and
+all of its sessions, run `vervellum --quit` or use **Quit Vervellum** in the desktop
+entry's actions.
+
+Search History by question, answer or source. Deleting one thread or all
+saved threads asks for confirmation. Deleting all includes filtered-out results.
+In the answer, click a citation number to open that source. Expand research
+details to inspect the plan and searches, or show uncited sources for more results.
+
 Configure a native `.deb` or `.rpm` install by editing:
 
 ```text
@@ -205,8 +217,13 @@ Both files use the same JSON shape:
 ```
 
 The behaviour toggles are the same keys the macOS Settings window writes:
-`historyEnabled`, `showProcessTrail`, `submitOnReturn` (booleans) and `textScale`
-(0.85–1.4). The file is read at launch.
+`historyEnabled`, `showProcessTrail`, `submitOnReturn`, `redactSecrets` (booleans) and `textScale`
+(0.85–1.4). Provider and behavior settings are reloaded before the next question, so
+an endpoint or model fix does not require a relaunch. Restart Vervellum to apply a new
+`textScale`. A malformed edit leaves the last valid settings in use.
+Live reload is Linux-only. Deleting the Linux settings file resets the live
+configuration to defaults on the next question. A hand-edited `keptThreads` limit is
+applied by the recoverable load-time trim at the next launch, not pruned live.
 
 To search a SearXNG instance instead, set `searchProvider` and point `searchEndpoint`
 at the instance (its home page is enough — `/search` is appended):
@@ -356,10 +373,11 @@ page reading also contacts up to three pages for One pass, or eight shared
 between pasted links and search results for Deep rounds and Agent loop; reader-service
 mode sends those URLs to the configured reader instead. Threads and preferences stay
 on your machine. API keys live in the Keychain on macOS. Linux reads explicit
-environment keys first, then the keyring, then an unencrypted mode-0600 file. On macOS,
-text captured by the selection shortcut or pasted into the composer is scanned for
-credential-shaped values before it reaches the composer, and you're told how many were
-removed. See [PRIVACY.md](PRIVACY.md) for the complete per-stage account.
+environment keys first, then the keyring, then an unencrypted mode-0600 file. Ordinary
+text pastes are scanned for credential-shaped values by default. Check the draft,
+especially after a text drop or a Linux middle-click paste. macOS also scans text
+captured by the selection shortcut. See [PRIVACY.md](PRIVACY.md) for the complete
+per-stage account.
 
 ## Distribution
 

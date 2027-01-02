@@ -8,6 +8,20 @@ evidence.
 
 ---
 
+## Linux interaction and storage
+
+The GTK window keeps the transcript and searchable History in separate scrollers.
+Session snapshots update the archive even for a detached run. The active view
+owns keyboard focus. GTK handles input method composition before window dismissal.
+Only generated follow-up links may request a new question. Evidence links pass
+the shared web address checks.
+
+Explicit deletion writes the remaining threads before reclaiming their attachments.
+Recovery copies and live sessions protect shared files. If the primary write fails,
+the original document stays available for retry. Disabling history erases files
+only after the thread archive is gone. The Linux settings file reloads before an
+ask or retry. Text size and the recoverable retention limit apply on launch.
+
 ## 1. What this is, and what it deliberately is not
 
 There is a well-established shape for "LLM in a floating window": a hotkey, a text

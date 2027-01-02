@@ -35,10 +35,15 @@
 
 static inline GtkWindow          *vv_window(GtkWidget *w)     { return GTK_WINDOW(w); }
 static inline GtkBox             *vv_box(GtkWidget *w)        { return GTK_BOX(w); }
+static inline GtkFlowBox *vv_flow_box(GtkWidget *w) { return GTK_FLOW_BOX(w); }
 static inline GtkLabel           *vv_label(GtkWidget *w)      { return GTK_LABEL(w); }
 static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTON(w); }
+static inline GtkToggleButton    *vv_toggle(GtkWidget *w)     { return GTK_TOGGLE_BUTTON(w); }
+static inline GtkHeaderBar       *vv_header_bar(GtkWidget *w) { return GTK_HEADER_BAR(w); }
 static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_VIEW(w); }
+static inline GtkGrid            *vv_grid(GtkWidget *w)       { return GTK_GRID(w); }
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
+static inline int                 vv_test_is_label(GtkWidget *w) { return GTK_IS_LABEL(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
 static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICATION(a); }
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }
@@ -95,11 +100,96 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
+/*
+ * GtkAlertDialog's constructor is variadic, which Swift cannot call. This fixed-arity
+ * form also fixes the safe button order: cancel first and default, destructive second.
+ * GTK copies the label array into the boxed property; the strings themselves only need
+ * to survive this call.
+ */
+static inline gpointer vv_alert_dialog_new(const char *message,
+                                           const char *detail,
+                                           const char *cancel_label,
+                                           const char *destructive_label) {
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", message ? message : "");
+    if (detail) gtk_alert_dialog_set_detail(dialog, detail);
+    const char *buttons[3] = { cancel_label, destructive_label, NULL };
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, 0);
+    gtk_alert_dialog_set_default_button(dialog, 0);
+    return (gpointer)dialog;
+}
+
+/* gpointer at the boundary: the public GtkAlertDialog struct is opaque, and whether
+ * Swift imports it as an opaque or mutable pointer is exactly the sort of detail this
+ * header exists to keep out of the interface code. */
+static inline void vv_alert_dialog_choose(gpointer dialog,
+                                          GtkWindow *parent,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    gtk_alert_dialog_choose((GtkAlertDialog *)dialog, parent, NULL, callback, user_data);
+}
+
+static inline int vv_alert_dialog_choice(gpointer dialog, GAsyncResult *result) {
+    return gtk_alert_dialog_choose_finish((GtkAlertDialog *)dialog, result, NULL);
+    }
+
+/* g_object_set() is variadic. */
+static inline void vv_settings_prefer_dark(GtkSettings *settings) {
+    g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+}
+
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
+
+static inline void vv_accessible_set_description(GtkWidget *widget,
+                                                 const char *description) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                   description, -1);
+}
+
+/*
+ * Whether the resolved theme is dark. GTK 4.10 exposes the widget's resolved CSS
+ * foreground, which is the truth even when GTK_THEME or a desktop overrides the theme
+ * name. Older GTK falls back to the two settings that express dark appearance.
+ */
+static inline int vv_widget_prefers_dark(GtkWidget *widget) {
+#if GTK_CHECK_VERSION(4, 10, 0)
+    GdkRGBA color = {0};
+    gtk_widget_get_color(widget, &color);
+    double luminance = 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue;
+    return luminance > 0.5;
+#else
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings == NULL) return 0;
+    char *name = NULL;
+    gboolean preferDark = FALSE;
+    g_object_get(settings,
+                 "gtk-theme-name", &name,
+                 "gtk-application-prefer-dark-theme", &preferDark,
+                 NULL);
+    char *folded = name ? g_ascii_strdown(name, -1) : NULL;
+    int dark = preferDark || (folded && g_strrstr(folded, "dark") != NULL);
+    g_free(name);
+    g_free(folded);
+    return dark;
+#endif
+}
+
+/* GTK_EDITABLE() is a macro, and the placeholder setter is newer than GTK 4.0. */
+static inline const char *vv_entry_text(GtkWidget *w) { return gtk_editable_get_text(GTK_EDITABLE(w)); }
+static inline void vv_entry_set_text(GtkWidget *w, const char *text) {
+    gtk_editable_set_text(GTK_EDITABLE(w), text);
+}
+static inline void vv_search_entry_set_placeholder(GtkWidget *w, const char *text) {
+    g_object_set(w, "placeholder-text", text, NULL);
+}
+
+/* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_click(GtkWidget *button) { g_signal_emit_by_name(button, "clicked"); }
 
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
@@ -117,6 +207,21 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
     return 0;
 }
 
+/* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_emit_preedit(GtkWidget *view, const char *text) {
+    g_signal_emit_by_name(view, "preedit-changed", text);
+    }
+
+static inline int vv_test_accessible_description_matches(GtkWidget *widget,
+                                                         const char *expected) {
+    char *actual = gtk_test_accessible_check_property(
+        GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, expected);
+    if (actual == NULL) return 1;
+    g_printerr("vv_test_accessible_description_matches: %s\n", actual);
+    g_free(actual);
+    return 0;
+}
+
 /* Keyvals are macros in gdk/gdkkeysyms.h. */
 static inline guint vv_key_return(void)    { return GDK_KEY_Return; }
 static inline guint vv_key_kp_enter(void)  { return GDK_KEY_KP_Enter; }
@@ -127,6 +232,16 @@ static inline guint vv_mask_control(void)  { return GDK_CONTROL_MASK; }
 /* GDK_ALT_MASK in GTK4 — the MOD1 name is GTK3's and no longer exists. */
 static inline guint vv_mask_alt(void)      { return GDK_ALT_MASK; }
 
+/* GTK_SHORTCUT_CONTROLLER() is a macro. */
+static inline void vv_shortcut_controller_add(GtkEventController *controller, guint keyval,
+                                              GdkModifierType modifiers, GtkShortcutFunc callback,
+                                              gpointer user_data, GDestroyNotify destroy) {
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(controller),
+        gtk_shortcut_new(gtk_keyval_trigger_new(keyval, modifiers),
+                         gtk_callback_action_new(callback, user_data, destroy)));
+}
+
 /* G_APPLICATION_DEFAULT_FLAGS is 4.6+; G_APPLICATION_FLAGS_NONE before that. */
 static inline GApplicationFlags vv_app_default_flags(void) {
 #if GLIB_CHECK_VERSION(2, 74, 0)
@@ -134,6 +249,38 @@ static inline GApplicationFlags vv_app_default_flags(void) {
 #else
     return G_APPLICATION_FLAGS_NONE;
 #endif
+}
+
+/*
+ * Invoke a primary instance's exported action and wait for its D-Bus reply.
+ * g_action_group_activate_action() sends asynchronously, so neither it nor a
+ * connection flush reports a missing action or a failed remote invocation.
+ * g_action_group_has_action() is also asynchronous for GApplication's remote
+ * action group: before DescribeAll completes it returns FALSE even for actions
+ * that exist. The org.gtk.Actions interface is GApplication's documented D-Bus API.
+ */
+static inline gboolean vv_activate_remote_action(GApplication *application,
+                                                  const char *name,
+                                                  GError **error) {
+    GDBusConnection *connection = g_application_get_dbus_connection(application);
+    if (connection == NULL) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                    "the running application has no session bus connection");
+        return FALSE;
+    }
+
+    // Both NULLs create empty containers. This returns a floating variant, which
+    // g_dbus_connection_call_sync consumes; the caller must not unref it. Do not
+    // auto-start an activatable replacement if the owner exits after the remote
+    // check in runQuit().
+    GVariant *parameters = g_variant_new("(sava{sv})", name, NULL, NULL);
+    GVariant *reply = g_dbus_connection_call_sync(
+        connection, g_application_get_application_id(application),
+        g_application_get_dbus_object_path(application), "org.gtk.Actions", "Activate",
+        parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, error);
+    if (reply == NULL) return FALSE;
+    g_variant_unref(reply);
+    return TRUE;
 }
 
 /* ---- Attachments: drops and clipboard reads -------------------------------- */
@@ -296,6 +443,20 @@ static inline void vv_clipboard_read_texture(GdkClipboard *clipboard,
 }
 
 /*
+ * Text has its own asynchronous API rather than the GValue path above. The string
+ * returned by the finish function is transfer-full: the caller frees it with g_free.
+ */
+static inline void vv_clipboard_read_text(GdkClipboard *clipboard,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    gdk_clipboard_read_text_async(clipboard, NULL, callback, user_data);
+}
+
+static inline char *vv_clipboard_read_text_finish(GObject *source, GAsyncResult *result) {
+    return gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), result, NULL);
+}
+
+/*
  * NULL on failure, which includes "the clipboard changed while we were asking".
  * The GValue is transfer-none -- "the returned data is owned by the instance", says
  * gdk_clipboard_read_value_finish -- so it is read and left alone. Unsetting or freeing
@@ -305,19 +466,12 @@ static inline const GValue *vv_clipboard_read_finish(GObject *source, GAsyncResu
     return gdk_clipboard_read_value_finish(GDK_CLIPBOARD(source), result, NULL);
 }
 
-/*
- * Match the shortcut through GDK rather than comparing the effective keyval. A
- * PARTIAL match means the active keyboard group differs, so Ctrl-V continues to work
- * under Cyrillic and Greek layouts as well as Latin ones. The current event is
- * transfer-none and exists only while the controller dispatches this signal; reduce it
- * to a boolean here and never retain or unref it.
+/* Stopping a keybinding signal from a connected handler keeps its default handler
+ * from running afterwards. Spelled here because GTK's signal API takes gpointer and
+ * this call must never be made from the wrong trampoline arity.
  */
-static inline int vv_key_controller_matches_paste(gpointer controller) {
-    GdkEvent *event = gtk_event_controller_get_current_event(
-        GTK_EVENT_CONTROLLER(controller));
-    if (event == NULL) return 0;
-    return gdk_key_event_matches(event, GDK_KEY_v, GDK_CONTROL_MASK)
-        != GDK_KEY_MATCH_NONE;
+static inline void vv_stop_emission(gpointer instance, const char *name) {
+    g_signal_stop_emission_by_name(instance, name);
 }
 
 #endif /* VERVELLUM_CGTK_SHIM_H */

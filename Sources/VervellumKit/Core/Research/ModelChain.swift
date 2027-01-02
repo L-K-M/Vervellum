@@ -210,10 +210,10 @@ final class ModelChain {
         // and hides the one thing they could go and fix.
         guard let firstError else {
             guard !profiles.isEmpty else {
-                throw ResearchError("No model provider is configured. Check Settings ▸ Providers.")
+                throw ResearchError("No model provider is configured. Check \(SettingsGuidance.providers).")
             }
             throw ResearchError("No model provider could be used. Check the endpoint and "
-                + "model name on each one in Settings ▸ Providers.")
+                + "model name on each one in \(SettingsGuidance.providers).")
         }
         guard attempted > 1 else { throw firstError }
         throw ResearchError("All \(attempted) model providers failed. " + firstError.message)

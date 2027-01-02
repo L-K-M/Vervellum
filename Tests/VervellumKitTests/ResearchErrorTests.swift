@@ -58,7 +58,7 @@ final class ResearchErrorTests: XCTestCase {
             XCTAssertTrue(error.message.hasSuffix(".") || error.message.hasSuffix("?"),
                           "not a sentence: \(error.message)")
         }
-        XCTAssertTrue(ResearchError.notConfigured.message.contains("Settings"))
+        XCTAssertTrue(ResearchError.notConfigured.message.contains(SettingsGuidance.providers))
         XCTAssertTrue(ResearchError.providerStatus(429).message.contains("429"))
     }
 

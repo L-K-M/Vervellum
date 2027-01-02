@@ -1,4 +1,5 @@
 #if os(Linux)
+import Foundation
 import XCTest
 @testable import VervellumKit
 
@@ -11,10 +12,25 @@ final class PangoMarkupTests: XCTestCase {
         Source(number: 2, url: "https://two.example.com", title: "Two", snippet: ""),
     ]
 
+    func testResearchDetailsIncludeEscapedPlanSearchesAndPageCounts() {
+        var turn = ResearchTurn(question: "Question")
+        turn.reading = "Check <sources>"
+        turn.searches = [PlannedSearch(purpose: "Verify <claim>",
+                                      argumentsJSON: "{\"query\":\"fixture & evidence\"}")]
+        turn.pagesAttempted = 3
+        turn.pagesRead = 2
+
+        let details = PangoMarkup.researchDetails(turn)!
+        XCTAssertTrue(details.contains("Check &lt;sources&gt;"), details)
+        XCTAssertTrue(details.contains("Verify &lt;claim&gt;: fixture &amp; evidence"), details)
+        XCTAssertTrue(details.contains("2 of 3 pages read"), details)
+        XCTAssertNil(PangoMarkup.researchDetails(ResearchTurn(question: "Empty")))
+    }
+
     func testTablesKeepLongCellsAndActionableCitations() {
         let cell = String(repeating: "evidence ", count: 20) + "[2]"
         let markdown = "| Claim | Detail |\n| --- | --- |\n| <tag> | \(cell) |"
-        let markup = PangoMarkup.answer(markdown, sources: sources)
+        let markup = MarkdownParser.parse(markdown).map { PangoMarkup.block($0, sources: sources) }.joined()
         XCTAssertTrue(markup.contains(String(repeating: "evidence ", count: 20)))
         XCTAssertTrue(markup.contains("&lt;tag&gt;"))
         XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\" title="))
@@ -36,6 +52,19 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\" title="))
         XCTAssertTrue(markup.contains("[1]</span></a>."))
         XCTAssertTrue(markup.hasPrefix("As shown "))
+    }
+
+    func testGroupedCitationLinksEachNumberToItsOwnSource() {
+        let markup = PangoMarkup.inline("Evidence [1,2].", sources: sources)
+
+        XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2)
+        XCTAssertEqual(markup.components(separatedBy: "</a>").count - 1, 2)
+        XCTAssertTrue(markup.contains("href=\"https://one.example.com\""), markup)
+        XCTAssertTrue(markup.contains("href=\"https://two.example.com\""), markup)
+        XCTAssertTrue(markup.contains(">1</a>,<a href="), markup)
+        XCTAssertTrue(markup.contains(">2</a>]</span>"), markup)
+        XCTAssertTrue(markup.contains("title=\"[1] One"), markup)
+        XCTAssertTrue(markup.contains("title=\"[2] Two"), markup)
     }
 
     /// Hovering a citation says what it cites, which on GTK is one attribute rather than
@@ -147,6 +176,17 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertLessThan(preview.count, 120, preview)
     }
 
+    /// A cut queue question says that it was cut, within the same visible budget.
+    func testTruncationEarnsItsEllipsis() {
+        let exact = String(repeating: "x", count: 90)
+        XCTAssertEqual(PangoMarkup.truncated(exact, to: 90), exact)
+
+        let long = exact + " ask the rest"
+        let shown = PangoMarkup.truncated(long, to: 90)
+        XCTAssertTrue(shown.hasSuffix("…"), shown)
+        XCTAssertEqual(shown.count, 90)
+    }
+
     /// The cap counts what the reader will be shown, not what the page's markup held.
     ///
     /// The two halves of one bug. A `<title>` is usually a line break and the
@@ -225,6 +265,42 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testIncompleteTripleDelimiterStaysLiteral() {
+        XCTAssertEqual(PangoMarkup.emphasis("***bold**"), "***bold**")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold****"), "***bold****")
+    }
+
+    func testSharedStarRunsRenderBoldItalicNesting() {
+        XCTAssertEqual(PangoMarkup.emphasis("***both***"), "<b><i>both</i></b>")
+        XCTAssertEqual(PangoMarkup.emphasis("**bold *italic***"),
+                       "<b>bold <i>italic</i></b>")
+        XCTAssertEqual(PangoMarkup.emphasis("*italic **bold***"),
+                       "<i>italic <b>bold</b></i>")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold** italic*"),
+                       "<i><b>bold</b> italic</i>")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold* italic**"),
+                       "<b><i>bold</i> italic</b>")
+    }
+
+    func testUnmatchedStarRunsStayLiteralWhileStreaming() {
+        XCTAssertEqual(PangoMarkup.emphasis("**open *half"), "**open *half")
+        XCTAssertEqual(PangoMarkup.emphasis("***both"), "***both")
+        XCTAssertEqual(PangoMarkup.emphasis("a * b"), "a * b")
+    }
+
+    func testCodeWinsOverStarMarkers() {
+        XCTAssertEqual(PangoMarkup.emphasis("`**literal**` and **bold**"),
+                       "<tt>**literal**</tt> and <b>bold</b>")
+        XCTAssertEqual(PangoMarkup.emphasis("**bold `*literal*`**"),
+                       "<b>bold <tt>*literal*</tt></b>")
+    }
+
+    func testSharedStarRunCanContainCitations() {
+        let markup = PangoMarkup.inline("***see [1]***", sources: sources)
+        XCTAssertTrue(markup.hasPrefix("<b><i>see <a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a></i></b>"), markup)
+    }
+
     /// Markup characters in the prose are escaped, on both sides of a citation.
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
@@ -232,12 +308,13 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasSuffix("</a> &amp; c &gt; d"), markup)
     }
 
-    /// The placeholder is a private-use character; one that arrives in the answer
-    /// must not become a citation.
-    func testAPrivateUseCharacterInTheAnswerIsNotACitation() {
-        let markup = PangoMarkup.inline("odd \u{E000} text [1]", sources: sources)
+    /// A private-use character before a citation is content, not a citation sentinel.
+    func testAPrivateUseCharacterBeforeACitationIsPreserved() {
+        let markup = PangoMarkup.inline("odd \u{E000} text [1].", sources: sources)
         XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 1)
-        XCTAssertTrue(markup.hasPrefix("odd  text "), markup)
+        XCTAssertEqual(markup.components(separatedBy: "\u{E000}").count - 1, 1)
+        XCTAssertTrue(markup.hasPrefix("odd \u{E000} text <a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a>."), markup)
     }
 
     /// An out-of-range citation stays as the model wrote it, without a link.
@@ -261,20 +338,117 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
+    func testAttachmentRowsShowWhatWasSentAndWhetherItIsStored() {
+        let image = Attachment(kind: .image, name: "Screen <one>.png",
+                               mediaType: "image/png", byteCount: 1024 * 1024)
+        let stored = PangoMarkup.attachmentRows([image], historyEnabled: true,
+                                                isStored: { _ in true })!
+        XCTAssertTrue(stored.contains("Image"))
+        XCTAssertTrue(stored.contains("Screen &lt;one&gt;.png"))
+        XCTAssertTrue(stored.contains("1.0 MB"))
+        XCTAssertTrue(stored.contains("\n"))
+        XCTAssertEqual(stored.components(separatedBy: "\n").count, 2)
+        XCTAssertFalse(stored.contains("\\n"))
+        XCTAssertFalse(stored.contains("stored file missing"))
+
+        let missing = PangoMarkup.attachmentRows([image], historyEnabled: true,
+                                                 isStored: { _ in false })!
+        XCTAssertTrue(missing.contains("stored file missing"))
+
+        let historyOff = PangoMarkup.attachmentRows([image], historyEnabled: false,
+                                                    isStored: { _ in false })!
+        XCTAssertTrue(historyOff.contains("not stored because history is off"))
+        XCTAssertFalse(historyOff.contains("stored file missing"))
+
+        let historyOffButStored = PangoMarkup.attachmentRows([image], historyEnabled: false,
+                                                             isStored: { _ in true })!
+        XCTAssertFalse(historyOffButStored.contains("not stored because history is off"))
+        XCTAssertFalse(historyOffButStored.contains("stored file missing"))
+        XCTAssertNil(PangoMarkup.attachmentRows([], historyEnabled: true,
+                                                isStored: { _ in true }))
+    }
+
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {
         let status = PangoMarkup.notices([.answerRevised])!
-        XCTAssertTrue(status.contains(PangoMarkup.Colour.secondary), status)
+        XCTAssertTrue(status.contains(PangoMarkup.Palette.light.secondary), status)
         XCTAssertTrue(status.contains("ℹ"), status)
 
         let caveat = PangoMarkup.notices([.contextTrimmed])!
-        XCTAssertTrue(caveat.contains(PangoMarkup.Colour.mixed), caveat)
+        XCTAssertTrue(caveat.contains(PangoMarkup.Palette.light.mixed), caveat)
         XCTAssertTrue(caveat.contains("⚠"), caveat)
 
         let critical = PangoMarkup.notices([.assessmentUnavailable])!
-        XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
+        XCTAssertTrue(critical.contains(PangoMarkup.Palette.light.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
+    }
+
+    func testEveryLightAndDarkSemanticColourClearsNormalTextContrast() {
+        for colour in PangoMarkup.Palette.light.colours {
+            XCTAssertGreaterThanOrEqual(contrast(colour, "#f6f5f4"), 4.5,
+                                        "light palette \(colour)")
+        }
+        for colour in PangoMarkup.Palette.dark.colours {
+            XCTAssertGreaterThanOrEqual(contrast(colour, "#353535"), 4.5,
+                                        "dark palette \(colour)")
+        }
+    }
+
+    func testMarkupUsesTheResolvedAppearancePalette() {
+        let finding = Finding(claim: "A claim", verdict: .supported,
+                              reasoning: "Reasoning", sourceNumbers: [1])
+        let darkFindings = PangoMarkup.findings([finding], palette: .dark)!
+        XCTAssertTrue(darkFindings.contains(PangoMarkup.Palette.dark.supported), darkFindings)
+        XCTAssertFalse(darkFindings.contains(PangoMarkup.Palette.light.supported), darkFindings)
+
+        let darkNotice = PangoMarkup.notices([.answerRevised], palette: .dark)!
+        XCTAssertTrue(darkNotice.contains(PangoMarkup.Palette.dark.secondary), darkNotice)
+        XCTAssertFalse(darkNotice.contains(PangoMarkup.Palette.light.secondary), darkNotice)
+    }
+
+    private func contrast(_ foreground: String, _ background: String) -> Double {
+        let values = [foreground, background].map { hex -> Double in
+            let digits = hex.dropFirst()
+            let components = stride(from: 0, to: 6, by: 2).map { offset -> Double in
+                let start = digits.index(digits.startIndex, offsetBy: offset)
+                let end = digits.index(start, offsetBy: 2)
+                return Double(Int(digits[start..<end], radix: 16) ?? 0) / 255
+            }
+            let linear = components.map {
+                $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        return (max(values[0], values[1]) + 0.05) / (min(values[0], values[1]) + 0.05)
+    }
+
+    // MARK: Evidence
+
+    func testEvidenceCannotBecomeAFollowupCommand() throws {
+        let source = Source(number: 1, url: "vervellum-ask:unexpected", title: "Action", snippet: "")
+        let entries = try XCTUnwrap(PangoMarkup.sources([source], cited: [1]))
+        XCTAssertFalse(entries.contains("href="))
+        XCTAssertFalse(PangoMarkup.inline("[1]", sources: [source]).contains("href="))
+    }
+
+    func testAVerdictLinksEachOfItsSources() throws {
+        let finding = Finding(claim: "A claim", verdict: .contradicted, reasoning: "", sourceNumbers: [1, 2, 9])
+        let markup = try XCTUnwrap(PangoMarkup.findings([finding], sources: sources))
+        XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\""))
+        XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\""))
+        XCTAssertFalse(markup.contains("[9]"), "a number with no source has nothing to open")
+    }
+
+    func testUncitedSourcesAreListedOnlyOnRequest() throws {
+        let short = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: false))
+        XCTAssertTrue(short.contains("two.example.com"))
+        XCTAssertFalse(short.contains("one.example.com"))
+        XCTAssertTrue(short.contains("1 of 2 cited"), "the heading still says how many there were")
+
+        let full = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: true))
+        XCTAssertTrue(full.contains("one.example.com"))
+        XCTAssertTrue(full.contains("search summary"))
     }
 }
 #endif

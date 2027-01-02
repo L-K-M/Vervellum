@@ -17,19 +17,23 @@ import Foundation
 /// paragraph renders as an error message.
 enum PangoMarkup {
 
-    /// Colours, as hex, mirroring the macOS palette's meaning rather than its exact
-    /// values — GTK draws on a themed background, so these are chosen to read on both
-    /// the light and dark Adwaita palettes.
-    enum Colour {
-        static let accent = "#c4630f"
-        static let secondary = "#7a7a7a"
-        static let supported = "#217a4a"
-        static let contradicted = "#b32d2d"
-        static let mixed = "#9a6a10"
-        static let insufficient = "#5a6a80"
-        static let opinion = "#6a54a8"
+    /// Semantic colours for one resolved GTK appearance. A single hex cannot clear
+    /// 4.5:1 on both light and dark Adwaita, so the panel chooses the palette from the
+    /// widget's resolved foreground rather than assuming a background.
+    struct Palette: Equatable {
+        let accent: String
+        let secondary: String
+        let supported: String
+        let contradicted: String
+        let mixed: String
+        let insufficient: String
+        let opinion: String
 
-        static func verdict(_ verdict: Verdict) -> String {
+        var colours: [String] {
+            [accent, secondary, supported, contradicted, mixed, insufficient, opinion]
+        }
+
+        func verdict(_ verdict: Verdict) -> String {
             switch verdict {
             case .supported: return supported
             case .contradicted: return contradicted
@@ -37,6 +41,30 @@ enum PangoMarkup {
             case .insufficient: return insufficient
             case .opinion: return opinion
             }
+        }
+
+        /// Measured against the resolved Adwaita surfaces used by the Linux panel:
+        /// `rgb(246, 245, 244)` light and `rgb(53, 53, 53)` dark.
+        static let light = Palette(
+            accent: "#9a4a0a",
+            secondary: "#5e5e5e",
+            supported: "#1b6b3f",
+            contradicted: "#a32222",
+            mixed: "#7a5200",
+            insufficient: "#47566c",
+            opinion: "#5b3f99")
+
+        static let dark = Palette(
+            accent: "#ffb86b",
+            secondary: "#c9c9c9",
+            supported: "#7bdca4",
+            contradicted: "#ff9090",
+            mixed: "#f4c56b",
+            insufficient: "#a9bfd9",
+            opinion: "#c7adff")
+
+        static func forAppearance(dark: Bool) -> Palette {
+            dark ? .dark : .light
         }
     }
 
@@ -54,35 +82,28 @@ enum PangoMarkup {
 
     // MARK: Answer
 
-    /// The answer's markdown as markup, with `[n]` citations turned into links.
-    static func answer(_ markdown: String, sources: [Source]) -> String {
-        MarkdownParser.parse(markdown).map { block in
-            switch block.kind {
-            case .paragraph:
-                return inline(block.text, sources: sources)
-            case .heading(let level):
-                let size = level == 1 ? "large" : (level == 2 ? "medium" : "small")
-                return "<span size=\"\(size)\" weight=\"bold\">"
-                    + inline(block.text, sources: sources) + "</span>"
-            case .bullet(let depth):
-                return String(repeating: "    ", count: depth) + "• "
-                    + inline(block.text, sources: sources)
-            case .ordered(let number, let depth):
-                return String(repeating: "    ", count: depth) + "\(number). "
-                    + inline(block.text, sources: sources)
-            case .quote:
-                return "<span foreground=\"\(Colour.secondary)\">"
-                    + inline(block.text, sources: sources) + "</span>"
-            case .code:
-                // Not run through `inline`: inside a code block, markdown emphasis
-                // markers and bracketed numbers are literal text.
-                return "<tt>" + GTK.escape(block.text) + "</tt>"
-            case .table(let headers, let rows):
-                return table(headers, rows: rows, sources: sources)
-            case .rule:
-                return "<span foreground=\"\(Colour.secondary)\">──────────</span>"
-            }
-        }.joined(separator: "\n\n")
+    /// One block's text as markup, with `[n]` citations turned into links. `AnswerView`
+    /// draws what markup cannot: list markers, indentation, surfaces and table columns.
+    static func block(_ block: MarkdownParser.Block, sources: [Source], palette: Palette = .light) -> String {
+        switch block.kind {
+        case .paragraph, .bullet, .ordered:
+            return inline(block.text, sources: sources, palette: palette)
+        case .heading(let level):
+            let size = level == 1 ? "x-large" : (level == 2 ? "large" : "medium")
+            return "<span size=\"\(size)\" weight=\"bold\">"
+                + inline(block.text, sources: sources, palette: palette) + "</span>"
+        case .quote:
+            return "<span foreground=\"\(palette.secondary)\">"
+                + inline(block.text, sources: sources, palette: palette) + "</span>"
+        case .code:
+            // Not run through `inline`: inside a code block, markdown emphasis
+            // markers and bracketed numbers are literal text.
+            return "<tt>" + GTK.escape(block.text) + "</tt>"
+        case .table(let headers, let rows):
+            return table(headers, rows: rows, sources: sources, palette: palette)
+        case .rule:
+            return ""
+        }
     }
 
     /// Inline markdown plus citations, as markup.
@@ -94,29 +115,38 @@ enum PangoMarkup {
     /// run that contains a citation — `**Cost [2]:**`, the commonest shape a model
     /// writes — with its opening marker in one piece and its closing marker in
     /// another, and both would be printed as literal asterisks.
-    static func inline(_ text: String, sources: [Source]) -> String {
-        let mask = CitationMask(text, sourceCount: sources.count)
+    static func inline(_ text: String, sources: [Source], palette: Palette = .light) -> String {
+        // Pango must display whatever private-use characters the model wrote. Choose a
+        // collision-free sentinel for this block instead of the shared default one.
+        let mask = CitationMask(text, sourceCount: sources.count,
+                                preservingRawPlaceholders: true)
         let citations = mask.sourceIndices.map { indices -> String in
             let cited = indices.map { sources[$0] }
-            // A grouped marker links and describes its *first* source, the same rule the
-            // macOS chip follows: a tooltip is a line about one page, not a list, and
-            // `[3,7]` still shows both numbers and still has both rows in the source
-            // list under the answer. What it must not become is a summary of two pages
-            // in one line — least of all one line saying "page read" for a pair where
-            // only one was.
             guard let first = cited.first else { return "" }
-            let label = cited.map { String($0.number) }.joined(separator: ",")
-            return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
-                + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a>"
+            if cited.count == 1 {
+                return sourceLink(first, markup: "<span font_family=\"monospace\" foreground=\"\(palette.accent)\">[\(first.number)]</span>")
+            }
+            let links = cited.map { source in
+                sourceLink(source, markup: String(source.number))
+            }.joined(separator: ",")
+            return "<span font_family=\"monospace\" foreground=\"\(palette.accent)\">[\(links)]</span>"
         }
 
         var result = ""
         var pending = citations.makeIterator()
-        for piece in emphasis(mask.text).split(separator: CitationMask.placeholder, omittingEmptySubsequences: false) {
+        for piece in emphasis(mask.text).split(separator: mask.sentinel, omittingEmptySubsequences: false) {
             result += piece
             if let citation = pending.next() { result += citation }
         }
         return result
+    }
+
+    /// Only validated web addresses may become evidence links. The private
+    /// follow-up scheme belongs exclusively to suggestions built by the app.
+    private static func sourceLink(_ source: Source, markup: String) -> String {
+        guard SourceHarvester.openableURL(source.url) != nil else { return markup }
+        return "<a href=\"\(GTK.escape(source.url))\" title=\"\(GTK.escape(preview(of: source)))\">"
+            + markup + "</a>"
     }
 
     /// What hovering a citation says about the source it names.
@@ -173,6 +203,19 @@ enum PangoMarkup {
             .joined(separator: " · ")
     }
 
+    /// `text` cut to at most `limit` visible characters, with the ellipsis inside that
+    /// budget rather than added after it.
+    ///
+    /// The queue uses this for user-written questions rather than source metadata, so it
+    /// deliberately does not flatten newlines: the first lines of a multi-line question
+    /// are real question text, not markup padding. The ellipsis is what makes the cut
+    /// honest; without it a row reads as if the user asked only the visible fragment.
+    static func truncated(_ text: String, to limit: Int) -> String {
+        precondition(limit > 0, "a truncated string needs room for its ellipsis")
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit - 1)) + "…"
+    }
+
     /// `text` flattened to one line and cut to `limit` visible characters.
     ///
     /// Flattened first, so the cut counts what the reader will be shown rather than the
@@ -220,65 +263,169 @@ enum PangoMarkup {
     /// converter that mangles an unmatched marker is worse than one that leaves it
     /// visible — which is the streaming case, where every answer is briefly malformed.
     static func emphasis(_ text: String) -> String {
-        var result = ""
-        var rest = Substring(text)
-
-        while let marker = nextMarker(in: rest) {
-            result += GTK.escape(String(rest[rest.startIndex..<marker.start]))
-            result += marker.open + GTK.escape(String(marker.content)) + marker.close
-            rest = rest[marker.end...]
-        }
-        result += GTK.escape(String(rest))
-        return result
+        renderEmphasis(Substring(text), depth: 0)
     }
 
-    private struct Marker {
-        var start: Substring.Index
+    /// Deeply nested model output becomes visible markers rather than an unbounded
+    /// recursive call stack.
+    private static let maxEmphasisDepth = 24
+
+    private struct StarMatch {
+        var content: String
         var end: Substring.Index
-        var content: Substring
         var open: String
         var close: String
     }
 
-    /// The earliest complete `**bold**`, `*italic*` or `` `code` `` run.
-    ///
-    /// Only *complete* pairs match, so a marker whose partner has not streamed in yet
-    /// stays literal and settles into place when it arrives.
-    private static func nextMarker(in text: Substring) -> Marker? {
-        let candidates: [(String, String, String)] = [
-            ("**", "<b>", "</b>"),
-            ("`", "<tt>", "</tt>"),
-            ("*", "<i>", "</i>"),
-        ]
-        var best: Marker?
-        for (delimiter, open, close) in candidates {
-            guard let openRange = text.range(of: delimiter) else { continue }
-            let afterOpen = openRange.upperBound
-            guard afterOpen < text.endIndex,
-                  let closeRange = text.range(of: delimiter, range: afterOpen..<text.endIndex),
-                  closeRange.lowerBound > afterOpen
-            else { continue }
-            let marker = Marker(start: openRange.lowerBound,
-                                end: closeRange.upperBound,
-                                content: text[afterOpen..<closeRange.lowerBound],
-                                open: open, close: close)
-            if best == nil || marker.start < best!.start { best = marker }
+    /// Renders one span, recursively, so a bold run may contain italic emphasis and a
+    /// triple run may contain both. Matching stars by run length is what prevents
+    /// `***both***` from pairing the first two stars with the first two of the closer
+    /// and leaving a stray `*` behind.
+    private static func renderEmphasis(_ text: Substring, depth: Int) -> String {
+        guard depth < maxEmphasisDepth else { return GTK.escape(String(text)) }
+        var result = ""
+        var cursor = text.startIndex
+
+        while cursor < text.endIndex {
+            let character = text[cursor]
+            if character == "`" {
+                let after = text.index(after: cursor)
+                if after < text.endIndex,
+                   let close = text[after...].firstIndex(of: "`"),
+                   close > after {
+                    result += "<tt>" + GTK.escape(String(text[after..<close])) + "</tt>"
+                    cursor = text.index(after: close)
+                } else {
+                    result += "`"
+                    cursor = after
+                }
+                continue
+            }
+
+            guard character == "*" else {
+                result += GTK.escape(String(character))
+                cursor = text.index(after: cursor)
+                continue
+            }
+
+            let runEnd = starRunEnd(in: text, from: cursor)
+            let runLength = text.distance(from: cursor, to: runEnd)
+            let match: StarMatch?
+            switch runLength {
+            case 1:
+                match = starMatch(in: text, openerLength: 1, contentStart: runEnd)
+            case 2:
+                match = starMatch(in: text, openerLength: 2, contentStart: runEnd)
+            case 3:
+                if let triple = starMatch(in: text, openerLength: 3, contentStart: runEnd) {
+                    match = triple
+                } else {
+                    // `***bold** italic*` opens italic then bold; `***bold* italic**`
+                    // opens bold then italic. Try both one-character and two-character
+                    // prefixes and keep the interpretation that reaches farther.
+                    let italic = starMatch(in: text, openerLength: 1,
+                                           contentStart: text.index(after: cursor))
+                    let bold = starMatch(in: text, openerLength: 2,
+                                         contentStart: text.index(cursor, offsetBy: 2))
+                    // A split close needs both halves. A lone ** after
+                    // three stars is still an unfinished streamed marker.
+                    if let italic, let bold {
+                        match = italic.end >= bold.end ? italic : bold
+                    } else {
+                        match = nil
+                    }
+                }
+            default:
+                match = nil
+            }
+
+            if let match {
+                result += match.open
+                    + renderEmphasis(Substring(match.content), depth: depth + 1)
+                    + match.close
+                cursor = match.end
+            } else {
+                result += String(text[cursor..<runEnd])
+                cursor = runEnd
+            }
         }
-        return best
+        return result
+    }
+
+    private static func starRunEnd(in text: Substring,
+                                   from start: Substring.Index) -> Substring.Index {
+        var cursor = start
+        while cursor < text.endIndex, text[cursor] == "*" {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
+    }
+
+    /// A closing run for the star delimiter opened at `contentStart`.
+    ///
+    /// A single star deliberately ignores a `**` run because that can be an inner bold
+    /// opener. A bold closer accepts the last two stars of a `***` run, leaving the
+    /// extra star in its content to close an inner italic. Backtick spans are skipped
+    /// so stars inside code never terminate surrounding emphasis.
+    private static func starMatch(in text: Substring,
+                                  openerLength: Int,
+                                  contentStart: Substring.Index) -> StarMatch? {
+        var cursor = contentStart
+        while cursor < text.endIndex {
+            if text[cursor] == "`" {
+                let after = text.index(after: cursor)
+                if after < text.endIndex,
+                   let close = text[after...].firstIndex(of: "`"),
+                   close > after {
+                    cursor = text.index(after: close)
+                    continue
+                }
+            }
+
+            guard text[cursor] == "*" else {
+                cursor = text.index(after: cursor)
+                continue
+            }
+
+            let runStart = cursor
+            let runEnd = starRunEnd(in: text, from: runStart)
+            let runLength = text.distance(from: runStart, to: runEnd)
+            let canClose = runLength == openerLength || runLength == 3
+            guard canClose else {
+                cursor = runEnd
+                continue
+            }
+
+            let extraStars = max(0, runLength - openerLength)
+            var content = String(text[contentStart..<runStart])
+            if extraStars > 0 {
+                content += String(repeating: "*", count: extraStars)
+            }
+            let wrapper: (open: String, close: String)
+            switch openerLength {
+            case 1: wrapper = ("<i>", "</i>")
+            case 2: wrapper = ("<b>", "</b>")
+            default: wrapper = ("<b><i>", "</i></b>")
+            }
+            return StarMatch(content: content, end: runEnd,
+                             open: wrapper.open, close: wrapper.close)
+        }
+        return nil
     }
 
     // MARK: Tables
 
     /// Labeled rows wrap without truncating evidence or disabling cell citations.
-    private static func table(_ headers: [String], rows: [[String]], sources: [Source]) -> String {
+    static func table(_ headers: [String], rows: [[String]], sources: [Source], palette: Palette = .light) -> String {
         guard !rows.isEmpty else {
-            return headers.map { inline($0, sources: sources) }.joined(separator: " · ")
+            return headers.map { inline($0, sources: sources, palette: palette) }
+                .joined(separator: " · ")
         }
         return rows.map { row in
             headers.indices.map { column in
                 let value = row.indices.contains(column) ? row[column] : ""
-                return "<b>" + inline(headers[column], sources: sources) + ":</b> "
-                    + inline(value, sources: sources)
+                return "<b>" + inline(headers[column], sources: sources, palette: palette) + ":</b> "
+                    + inline(value, sources: sources, palette: palette)
             }.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
@@ -289,7 +436,57 @@ enum PangoMarkup {
         "<span weight=\"bold\">" + GTK.escape(text) + "</span>"
     }
 
-    static func trail(_ turn: ResearchTurn) -> String {
+    /// The records of what was sent with a question, including whether the bytes are
+    /// still available for a retry. History-off is an intentional storage choice, not a
+    /// missing file, so the two states need different words.
+    static func attachmentRows(_ attachments: [Attachment], historyEnabled: Bool,
+                               isStored: (Attachment) -> Bool) -> String? {
+        guard !attachments.isEmpty else { return nil }
+        return attachments.map { attachment in
+            let kind: String
+            switch attachment.kind {
+            case .image: kind = "Image"
+            case .text: kind = "Text file"
+            case .other: kind = "File"
+            }
+            var detail = attachment.sizeDescription
+            if !isStored(attachment) {
+                detail += historyEnabled
+                    ? " · stored file missing"
+                    : " · not stored because history is off"
+            }
+            return "<span size=\"small\"><b>" + kind + "</b> "
+                + GTK.escape(attachment.name) + "\n" + GTK.escape(detail) + "</span>"
+        }.joined(separator: "\n")
+    }
+
+    static func researchDetails(_ turn: ResearchTurn) -> String? {
+        var sections: [String] = []
+        if !turn.reading.isEmpty {
+            sections.append("<span size=\"small\"><b>Plan</b>\n"
+                + GTK.escape(turn.reading) + "</span>")
+        }
+        if !turn.searches.isEmpty {
+            let rows = turn.searches.enumerated().map { index, search in
+                let purpose = search.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+                let query = search.displayQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                var text: String
+                if purpose.isEmpty { text = query }
+                else if query.isEmpty || query == purpose { text = purpose }
+                else { text = purpose + ": " + query }
+                if text.isEmpty { text = "Search" }
+                return "\(index + 1). " + GTK.escape(text)
+            }.joined(separator: "\n")
+            sections.append("<span size=\"small\"><b>Searches</b>\n" + rows + "</span>")
+        }
+        if turn.pagesAttempted > 0 {
+            sections.append("<span size=\"small\"><b>Pages</b>\n"
+                + "\(turn.pagesRead) of \(turn.pagesAttempted) pages read</span>")
+        }
+        return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
+    }
+
+    static func trail(_ turn: ResearchTurn, palette: Palette = .light) -> String {
         guard !turn.stage.isTerminal else {
             var parts: [String] = []
             // A stopped run must say so: a truncated paragraph over an ordinary-looking
@@ -306,21 +503,21 @@ enum PangoMarkup {
                 parts.append("\(turn.findings.count) claim\(turn.findings.count == 1 ? "" : "s") checked")
             }
             if let duration = turn.duration { parts.append(Formatting.duration(duration)) }
-            var line = small(parts.joined(separator: " · "))
+            var line = small(parts.joined(separator: " · "), palette: palette)
             // When nothing was searched, the planner's reading is the explanation of
             // why — and, on this platform, the only place it is shown.
             if turn.searches.isEmpty, !turn.reading.isEmpty {
-                line += "\n" + small(GTK.escape(turn.reading))
+                line += "\n" + small(GTK.escape(turn.reading), palette: palette)
             }
             return line
         }
-        return small(turn.runningProgressLabel + "…")
+        return small(turn.runningProgressLabel + "…", palette: palette)
     }
 
-    static func notices(_ notices: [TurnNotice]) -> String? {
+    static func notices(_ notices: [TurnNotice], palette: Palette = .light) -> String? {
         guard !notices.isEmpty else { return nil }
         return notices
-            .map { "<span foreground=\"\(colour(for: $0.tone))\">"
+            .map { "<span foreground=\"\(colour(for: $0.tone, palette: palette))\">"
                 + glyph(for: $0.tone) + " " + GTK.escape($0.message) + "</span>" }
             .joined(separator: "\n")
     }
@@ -328,11 +525,11 @@ enum PangoMarkup {
     /// A colour per notice tone, mirroring the macOS palette's meaning. Informational
     /// notices are secondary rather than a verdict colour, so a status change does not
     /// borrow the findings table's vocabulary.
-    private static func colour(for tone: NoticeTone) -> String {
+    private static func colour(for tone: NoticeTone, palette: Palette) -> String {
         switch tone {
-        case .informational: return Colour.secondary
-        case .caution: return Colour.mixed
-        case .critical: return Colour.contradicted
+        case .informational: return palette.secondary
+        case .caution: return palette.mixed
+        case .critical: return palette.contradicted
         }
     }
 
@@ -346,40 +543,59 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding]) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source] = [], palette: Palette = .light) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
-            let colour = Colour.verdict(finding.verdict)
+            let colour = palette.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
-            if !finding.sourceNumbers.isEmpty {
-                let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
-                    + "[\(numbers)]</span>"
+            let links = finding.sourceNumbers.compactMap { number -> String? in
+                guard let source = sources.first(where: { $0.number == number }) else {
+                    return sources.isEmpty ? "[\(number)]" : nil
+                }
+                return sourceLink(source, markup: "[\(number)]")
             }
+            if !links.isEmpty { row += " " + links.joined(separator: " ") }
             row += "\n" + GTK.escape(finding.claim)
-            if !finding.reasoning.isEmpty { row += "\n" + small(GTK.escape(finding.reasoning)) }
+            if !finding.reasoning.isEmpty {
+                row += "\n" + small(GTK.escape(finding.reasoning), palette: palette)
+            }
             return row
         }
-        return sectionLabel("Claims") + "\n" + rows.joined(separator: "\n\n")
+        return sectionLabel("Claims", palette: palette) + "\n" + rows.joined(separator: "\n\n")
     }
 
-    static func limitations(_ text: String) -> String? {
+    static func limitations(_ text: String, palette: Palette = .light) -> String? {
         guard !text.isEmpty else { return nil }
-        return sectionLabel("Limitations") + "\n" + small(GTK.escape(text))
+        return sectionLabel("Limitations", palette: palette) + "\n"
+            + small(GTK.escape(text), palette: palette)
     }
 
-    static func sources(_ sources: [Source], cited: Set<Int>) -> String? {
+    /// The sources the answer cites, and the others only on request: a deep turn finds
+    /// dozens, and listing them all buried the follow-up questions underneath.
+    static func sources(_ sources: [Source], cited: Set<Int>, includingUncited: Bool = true,
+                        palette: Palette = .light) -> String? {
         guard !sources.isEmpty else { return nil }
-        let rows = sources.map { source -> String in
+        var ordered = sources.filter { cited.contains($0.number) }
+        if includingUncited { ordered += sources.filter { !cited.contains($0.number) } }
+        let rows = ordered.map { source -> String in
             let isCited = cited.contains(source.number)
             let number = "<span font_family=\"monospace\" foreground=\""
-                + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
-            let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+                + (isCited ? palette.accent : palette.secondary) + "\">[\(source.number)]</span>"
+            let name = flattened(source.title)
+            let title = sourceLink(source, markup: GTK.escape(name.isEmpty ? "Source \(source.number)" : name))
+            let metadata = [flattened(source.domain), source.wasRead ? "page read" : "search summary"]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return "\(number) \(title)\n" + small(GTK.escape(metadata), palette: palette)
         }
-        let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
-        return heading + "\n" + rows.joined(separator: "\n")
+        let heading = sectionLabel("Sources · \(cited.count) of \(sources.count) cited", palette: palette)
+        return ([heading] + rows).joined(separator: "\n")
+    }
+
+    /// While the answer is being written: how much there is to cite, in one line that does
+    /// not push the growing text out of view.
+    static func sourceCount(_ count: Int, palette: Palette = .light) -> String {
+        small("\(count) source\(count == 1 ? "" : "s") found", palette: palette)
     }
 
     /// The scheme a follow-up link carries. A private prefix rather than a bare
@@ -394,27 +610,28 @@ enum PangoMarkup {
         askScheme + (question.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
     }
 
-    static func followups(_ followups: [String]) -> String? {
+    static func followups(_ followups: [String], palette: Palette = .light) -> String? {
         guard !followups.isEmpty else { return nil }
         let rows = followups.map { followup in
             "<a href=\"" + askLink(followup) + "\">↳ " + GTK.escape(followup) + "</a>"
         }.joined(separator: "\n")
-        return sectionLabel("Next") + "\n<span foreground=\"\(Colour.accent)\">\(rows)</span>"
+        return sectionLabel("Next", palette: palette)
+            + "\n<span foreground=\"\(palette.accent)\">\(rows)</span>"
     }
 
-    static func failure(_ message: String) -> String {
-        "<span foreground=\"\(Colour.contradicted)\">⚠ " + GTK.escape(message) + "</span>"
+    static func failure(_ message: String, palette: Palette = .light) -> String {
+        "<span foreground=\"\(palette.contradicted)\">⚠ " + GTK.escape(message) + "</span>"
     }
 
     // MARK: Helpers
 
-    private static func sectionLabel(_ text: String) -> String {
-        "<span size=\"x-small\" weight=\"bold\" foreground=\"\(Colour.secondary)\">"
-            + GTK.escape(text.uppercased()) + "</span>"
+    private static func sectionLabel(_ text: String, palette: Palette) -> String {
+        "<span weight=\"bold\" foreground=\"\(palette.secondary)\">"
+            + GTK.escape(text) + "</span>"
     }
 
-    private static func small(_ markup: String) -> String {
-        "<span size=\"small\" foreground=\"\(Colour.secondary)\">\(markup)</span>"
+    private static func small(_ markup: String, palette: Palette) -> String {
+        "<span size=\"small\" foreground=\"\(palette.secondary)\">\(markup)</span>"
     }
 }
 #endif

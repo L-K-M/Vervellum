@@ -139,21 +139,26 @@ final class ResearchRunner: ResearchRunning {
             }
         }
 
-        /// Reads the current settings and secrets. Called at the start of a turn.
+        /// Reads the secrets belonging to an already-captured settings value. Called at
+        /// the start of a turn, on the turn's task rather than the caller's thread: on
+        /// Linux each account can mean a synchronous `secret-tool` process, and a locked
+        /// or slow keyring must not freeze the interface that just accepted the question.
         ///
         /// The model key comes from the *selected* provider's own account, not from a
         /// fixed one: each configured provider has a slot of its own, and reading the
         /// wrong one would send a working key to a second provider that has never seen
-        /// it. Capturing it here — with the rest of the environment, once — is also what
-        /// makes switching providers mid-run impossible.
-        init(preferences: CorePreferences, secrets: SecretStore) {
-            let settings = preferences.providerSettings
+        /// it. It is taken back out of the chain dictionary rather than read a second
+        /// time — the chain always begins with the selection, and a second lookup is a
+        /// second keyring round trip that cannot return a different correct answer.
+        init(settings: ProviderSettings, secrets: SecretStore) {
+            let modelKeys = secrets.modelKeys(for: settings)
+            let searchKeys = secrets.searchKeys(for: settings)
             self.init(settings: settings,
-                      modelKey: secrets.modelKey(for: settings),
-                      searchKey: secrets.searchKey(for: settings),
+                      modelKey: settings.selectedModel.flatMap { modelKeys[$0.id] },
+                      searchKey: settings.selectedSearch.flatMap { searchKeys[$0.id] },
                       readerKey: secrets.value(for: .readerAPIKey),
-                      modelKeys: secrets.modelKeys(for: settings),
-                      searchKeys: secrets.searchKeys(for: settings))
+                      modelKeys: modelKeys,
+                      searchKeys: searchKeys)
         }
     }
 
@@ -285,10 +290,7 @@ final class ResearchRunner: ResearchRunning {
                 || (error as? ResearchError) == ResearchError.cancelled
                 || Task.isCancelled
             if cancelled {
-                update { turn in
-                    turn.stage = .cancelled
-                    turn.duration = Date().timeIntervalSince(turn.askedAt)
-                }
+                update { $0.stop() }
             } else {
                 trace.warn("Run failed: \(ResearchError.safeLabel(for: error))")
                 update { turn in
@@ -1236,12 +1238,21 @@ final class ResearchRunner: ResearchRunning {
             if !attachments.payload.isEmpty { extra["attachments"] = attachments.payload }
             let context = ResearchContext.assemble(
                 question: question, history: history, today: today, extra: extra)
+            // The pictures go with every step, as they go with the staged plan. A step is
+            // a request of its own: what an earlier one was shown, this one has not seen.
+            let withheldContext = attachments.images.isEmpty ? nil : ResearchContext.assemble(
+                question: question, history: history, today: today,
+                extra: Self.namingImagesUnavailable(extra, attachments))
             // `try?`: a step the parser cannot read ends the loop rather than the
             // turn — what has been gathered is real, and the tail can answer over it.
             let step = try? await chain.perform("Agent step \(steps + 1)") { chat in
+                let images = chat.imagesWillBeSent ? attachments.images : []
                 let object = try await chat.completeJSON(
                     system: ResearchPrompts.agentLoop(today: today),
-                    payload: context.payload, label: "Agent step \(steps + 1)")
+                    payload: images.isEmpty ? (withheldContext ?? context).payload
+                                            : context.payload,
+                    withoutImages: images.isEmpty ? nil : withheldContext?.payload,
+                    label: "Agent step \(steps + 1)", images: images)
                 return try AgentStepParser.parse(object)
             }
             try Task.checkCancellation()
@@ -1732,6 +1743,7 @@ final class ResearchRunner: ResearchRunning {
         let sources = selection.sources
         let evidence = selection.entries
         update { turn in
+            turn.standing = [snapshot]
             turn.sources = sources
             turn.pagesRead = sources.filter { $0.wasRead }.count
         }
@@ -1756,14 +1768,12 @@ final class ResearchRunner: ResearchRunning {
             let stopped = Task.isCancelled
                 || error is CancellationError
                 || (error as? ResearchError) == ResearchError.cancelled
-            // Restored on a Stop too: the round is atomic, and a turn cancelled
+            // Rolled back on a Stop too: the round is atomic, and a turn cancelled
             // mid-second-answer must not keep the enlarged source list over the
             // first answer's own list — the half-adopted state the snapshot exists
-            // to prevent. The Stop still propagates.
-            if stopped {
-                update { $0 = snapshot }
-                throw error
-            }
+            // to prevent. `ResearchTurn.stop` does it, here and in the session, so the
+            // Stop only has to propagate.
+            if stopped { throw error }
             trace.warn("Regather answer failed: \(ResearchError.safeLabel(for: error)); "
                        + "the first answer stands")
             update { $0 = snapshot }
@@ -1790,6 +1800,7 @@ final class ResearchRunner: ResearchRunning {
         // Adopted: the second answer stands, the first becomes the draft, and the
         // findings are the second check's — they grade what is on screen.
         update { turn in
+            turn.standing = []
             turn.draftAnswer = currentAnswer
             turn.findings = secondAssessment.findings
             turn.limitations = secondAssessment.limitations

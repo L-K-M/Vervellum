@@ -41,9 +41,13 @@ install -d "$STAGE/DEBIAN" \
            "$STAGE/usr/bin" \
            "$STAGE/usr/share/applications" \
            "$STAGE/usr/share/dbus-1/services" \
-           "$STAGE/usr/share/doc/vervellum"
+           "$STAGE/usr/share/doc/vervellum" \
+           "$STAGE/usr/share/man/man1"
 
 install -m 0755 "$BINARY" "$STAGE/usr/bin/vervellum"
+# The manual page, compressed as dpkg and rpm both expect to find it.
+install -m 0644 "$ROOT/packaging/debian/vervellum.1" "$STAGE/usr/share/man/man1/vervellum.1"
+gzip -9n "$STAGE/usr/share/man/man1/vervellum.1"
 strip --strip-unneeded "$STAGE/usr/bin/vervellum" 2>/dev/null || true
 
 sed "s/@VERSION@/$VERSION/g" "$ROOT/packaging/debian/$APP_ID.desktop" \
@@ -138,8 +142,9 @@ Description: Hotkey-summoned research panel
  to express a link it did not find. It then grades its own claims against that
  evidence and shows every verdict, including the ones the evidence could not settle.
  .
- The panel is summoned by a desktop keyboard shortcut. Vervellum can also answer on
- the command line with "vervellum --ask", which needs no display.
+ The panel is summoned by a desktop keyboard shortcut. Closing its window hides it;
+ "vervellum --quit" stops it. Vervellum can also answer on the command line with
+ "vervellum --ask", which needs no display. See vervellum(1) for the other options.
  .
  Install libsecret-tools to keep API keys in your login keyring; without it they are
  read from VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, or from a mode-0600 file.

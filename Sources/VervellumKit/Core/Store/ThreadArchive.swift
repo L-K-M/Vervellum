@@ -66,6 +66,15 @@ final class ThreadArchive {
     /// again" cycle save again rather than refuse for the rest of the session.
     private(set) var libraryIsTrustworthy: Bool
 
+    /// Whether the file still holds threads that `library` leaves out: the ones trimmed
+    /// at load, because the limit went down while the app was closed.
+    ///
+    /// Until the next save they come back when the limit is raised again, and what they
+    /// name has to be there then. So a sweep, which deletes what `library` does not
+    /// mention, waits for as long as this is true.
+    var hidesStoredThreads: Bool { queue.sync { hasHiddenThreads } }
+    private var hasHiddenThreads = false
+
     /// Why the stored document could not be read, in words fit for the interface; nil
     /// when there was nothing to read, when it read fine, or when the document is merely
     /// *read-only* (a newer version stamp, which `isReadOnly` already covers).
@@ -158,6 +167,12 @@ final class ThreadArchive {
             guard library.prune(to: keptThreads) > 0 else { return }
             onChange?()
             scheduleSave()
+            flush()
+            queue.sync {
+                if saveFailure == nil, libraryIsTrustworthy, eraseFailure == nil {
+                    synchronizeRecoveryCopy()
+                }
+            }
         }
     }
 
@@ -229,6 +244,7 @@ final class ThreadArchive {
         if historyEnabled, !isReadOnly {
             let dropped = library.prune(to: keptThreads)
             if dropped > 0 {
+                hasHiddenThreads = true
                 // Said out loud, because this is the one trim nobody asked for. Every
                 // other one follows a picker the reader just moved; this one follows a
                 // number that changed in a file while the app was closed, and the threads
@@ -254,6 +270,18 @@ final class ThreadArchive {
     /// the load-time trim is memory-only rather than one more thing that also writes.
     func save(_ thread: ResearchThread) {
         guard isHistoryEnabled, !forgottenThreadIDs.contains(thread.id) else { return }
+        let existing = library.threads.first { $0.id == thread.id }
+        if let existing, existing == thread {
+            // Do not reorder history or publish for an unchanged snapshot, but keep
+            // the write path armed: an earlier debounced write may have failed, and
+            // writeNow will still skip the disk work when the file already matches.
+            scheduleSave()
+            return
+        }
+        // Summoning a blank thread and showing a local notice is not a conversation.
+        // Save real changes and removal of an existing thread, but do not create a file
+        // or rotate its backup for an empty thread that has never been archived.
+        if existing == nil, thread.isEmpty { return }
         library.upsert(thread, keeping: keptThreads)
         onChange?()
         scheduleSave()
@@ -264,6 +292,62 @@ final class ThreadArchive {
         library.remove(id: id)
         onChange?()
         scheduleSave()
+    }
+
+    /// Deletes one thread and writes the result before returning.
+    ///
+    /// Publish the deletion only after the primary write succeeds. A failed write
+    /// must leave the prior pending snapshot available to retry.
+    @discardableResult
+    func deleteDurably(id: UUID) -> Bool {
+        guard isHistoryEnabled, !isReadOnly, eraseFailure == nil, libraryIsTrustworthy,
+              library.threads.contains(where: { $0.id == id }) else { return false }
+        var document = library
+        document.remove(id: id)
+        document.version = ThreadLibrary.currentVersion
+        let saved = queue.sync { () -> Bool in
+            pendingSave?.cancel()
+            pendingSave = nil
+            writeNow(document)
+            guard saveFailure == nil else {
+                // Retry the retained document, never the refused deletion.
+                if pendingSnapshot == nil { pendingSnapshot = library }
+                return false
+            }
+            synchronizeRecoveryCopy()
+            return true
+        }
+        guard saved else { return false }
+        forgottenThreadIDs.insert(id)
+        library = document
+        onChange?()
+        return true
+    }
+
+    /// Ordinary rotation keeps the previous document. Explicit removal must
+    /// also retire that document or recovery can bring deleted questions back.
+    private func synchronizeRecoveryCopy() {
+        guard !rotateBackup() else { return }
+        let message = Self.backupFailureMessage(in: fileURL.deletingLastPathComponent(),
+                                                file: fileURL.lastPathComponent)
+        recordFailures(save: nil, backup: backupFailure ?? message)
+    }
+
+    /// A previous version may be the only remaining reference to an attachment.
+    /// If its contents are unknown, defer the sweep.
+    var recoveryAttachmentIDs: Set<UUID>? {
+        queue.sync {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            var ids = Set<UUID>()
+            for url in [backupURL, backupStagingURL] where fileManager.fileExists(atPath: url.path) {
+                guard let data = fileManager.contents(atPath: url.path),
+                      let document = try? decoder.decode(ThreadLibrary.self, from: data),
+                      document.version <= ThreadLibrary.currentVersion else { return nil }
+                ids.formUnion(document.threads.flatMap(\.turns).flatMap(\.attachments).map(\.id))
+            }
+            return ids
+        }
     }
 
     func deleteAll() {
@@ -306,6 +390,7 @@ final class ThreadArchive {
                 // write to it is what keeps the flag race-free.
                 readFailure = nil
                 libraryIsTrustworthy = true
+                hasHiddenThreads = false
                 // The document is gone, so a write or backup failure described
                 // bytes that no longer exist. Drop it here rather than letting a
                 // later retry act on a warning the erase made moot.
@@ -450,6 +535,13 @@ final class ThreadArchive {
         queue.sync { (saveFailure, backupFailure) }
     }
 
+    /// The complete archive failure snapshot, safe to read from any thread.
+    /// Separate from `storageFailures()` so existing consumers keep their narrower
+    /// write/backup contract while front ends can show every storage problem.
+    func storageFailureSnapshot() -> (read: String?, erase: String?, save: String?, backup: String?) {
+        queue.sync { (readFailure, eraseFailure, saveFailure, backupFailure) }
+    }
+
     private static func saveFailureMessage(in directory: URL, file: String) -> String {
         "Could not save \(file) in \(directory.path). The file may be locked or the "
         + "folder read-only; nothing was written. Earlier threads are unchanged."
@@ -546,6 +638,7 @@ final class ThreadArchive {
             }
             do {
                 try data.write(to: fileURL, options: [.atomic])
+                hasHiddenThreads = false
                 primaryIsTrustworthy = true
                 // Consumed only now that the bytes are on disk. A failure leaves the
                 // snapshot pending so `retrySave()` can rewrite the same document.
