@@ -174,6 +174,16 @@ class ProviderFixtures(unittest.TestCase):
         self.assertIn("vervellum: unexpected argument unexpected", result.stderr)
         self.assertEqual(self.fixture.requests, [])
 
+    def test_trailing_argument_after_fixed_arity_option_is_a_usage_error(self):
+        for flag in ["--help", "-h", "--version"]:
+            with self.subTest(flag=flag):
+                result = subprocess.run([str(BINARY), flag, "unexpected"], env=self.environment,
+                                        text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("USAGE", result.stdout)
+                self.assertIn("vervellum: unexpected argument unexpected", result.stderr)
+                self.assertEqual(self.fixture.requests, [])
+
     def test_blank_question_is_a_usage_error_before_any_provider_call(self):
         result = self.run_question(" \n\t ")
         self.assertEqual(result.returncode, 2)

@@ -21,9 +21,18 @@ public enum VervellumLinuxApp {
     /// silently if they diverge: single-instance handling, the dock icon and desktop
     /// activation each key off it.
     static let applicationID = AppIdentity.bundleIdentifier
+    private static let fixedArityOptions: Set<String> = [
+        "--help", "-h", "--version", "--install-shortcut", "--gapplication-service",
+    ]
 
     public static func main() -> Int32 {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if let argument = unexpectedFixedArityArgument(arguments) {
+            FileHandle.standardError.write(Data(
+                "vervellum: unexpected argument \(argument)\n".utf8))
+            printUsage()
+            return 2
+        }
 
         switch arguments.first {
         case "--help", "-h":
@@ -66,6 +75,15 @@ public enum VervellumLinuxApp {
             printUsage()
             return 2
         }
+    }
+
+    /// Fixed-arity options reject trailing words before they can start a service or
+    /// change desktop settings. Ask and research-level flags deliberately accept many
+    /// words as one question, so they are not in this set.
+    static func unexpectedFixedArityArgument(_ arguments: [String]) -> String? {
+        guard let flag = arguments.first, arguments.count > 1,
+              fixedArityOptions.contains(flag) else { return nil }
+        return arguments[1]
     }
 
     /// The level a `--flag` names, or nil when it names something else.
