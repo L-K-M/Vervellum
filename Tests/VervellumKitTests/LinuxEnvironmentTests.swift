@@ -19,8 +19,8 @@ final class LinuxEnvironmentTests: XCTestCase {
             secrets: EphemeralSecretStore())
         XCTAssertEqual(environment.preferences.providerSettings.modelName, "old")
 
-        try Data("{\"modelEndpoint\":\"https://new.example/v1\",\"modelName\":\"new\","
-                 + "\"submitOnReturn\":false}".utf8)
+        try Data(("{\"modelEndpoint\":\"https://new.example/v1\",\"modelName\":\"new\","
+                  + "\"submitOnReturn\":false}").utf8)
             .write(to: settings)
         XCTAssertTrue(environment.reloadSettings())
         XCTAssertEqual(environment.preferences.providerSettings.modelName, "new")
