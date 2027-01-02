@@ -289,6 +289,28 @@ enum PangoMarkup {
         "<span weight=\"bold\">" + GTK.escape(text) + "</span>"
     }
 
+    /// The record of what a question was asked with, kept beside the question itself.
+    ///
+    /// Names and sizes only, never bytes: the attachment row is what makes an answer
+    /// about a screenshot intelligible months later, and reading image data back for
+    /// every row of a thread would be the cost of a thumbnail without the excuse of
+    /// being one. The kind is spelled in words rather than carried by an emoji, so the
+    /// row reads the same to a screen reader and in a font without colour glyphs.
+    static func attachments(_ attachments: [Attachment]) -> String? {
+        guard !attachments.isEmpty else { return nil }
+        return attachments.map { attachment in
+            let noun: String
+            switch attachment.kind {
+            case .image: noun = "image"
+            case .text: noun = "file"
+            case .other: noun = "attachment"
+            }
+            return "<span size=\"small\" foreground=\"\(Colour.secondary)\">Attached \(noun): "
+                + GTK.escape(attachment.name) + " · "
+                + GTK.escape(attachment.sizeDescription) + "</span>"
+        }.joined(separator: "\n")
+    }
+
     static func trail(_ turn: ResearchTurn) -> String {
         guard !turn.stage.isTerminal else {
             var parts: [String] = []

@@ -261,6 +261,21 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
+    /// The transcript keeps the record of what was asked with the question: kind,
+    /// name and size, escaped rather than interpreted as markup.
+    func testAttachmentsAreNamedBesideTheQuestion() {
+        let image = Attachment(kind: .image, name: "screen <one>.png",
+                               mediaType: "image/png", byteCount: 1_572_864)
+        let file = Attachment(kind: .text, name: "notes.txt",
+                              mediaType: "text/plain", byteCount: 1)
+        let markup = PangoMarkup.attachments([image, file])!
+
+        XCTAssertTrue(markup.contains("Attached image: screen &lt;one&gt;.png · 1.5 MB"), markup)
+        XCTAssertTrue(markup.contains("Attached file: notes.txt · 1 byte"), markup)
+        XCTAssertFalse(markup.contains("screen <one>.png"), markup)
+        XCTAssertNil(PangoMarkup.attachments([]))
+    }
+
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {
