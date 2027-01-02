@@ -307,6 +307,22 @@ final class ResearchSessionTests: XCTestCase {
         return (session, capture, failed.id)
     }
 
+    /// Settings with two key-bearing model profiles in the fallback chain, one search
+    /// profile, and the reader account: four underlying secret reads when nothing is
+    /// cancelled. The count matters because cancellation inside the first read must
+    /// not merely stop runner construction after all the rest have already launched.
+    private func multiCredentialSettings() -> ProviderSettings {
+        let first = ModelProfile.new(name: "first", endpoint: "https://one.example", model: "model")
+        let second = ModelProfile.new(name: "second", endpoint: "https://two.example", model: "model")
+        let search = SearchProfile.new(name: "search", kind: .mcp,
+                                       endpoint: "https://search.example")
+        return ProviderSettings(modelProfiles: [first, second],
+                                selectedModelID: first.id,
+                                searchProfiles: [search],
+                                selectedSearchID: search.id,
+                                modelFallback: true)
+    }
+
     // MARK: Tests
 
     /// Linux keyring reads are synchronous child processes. They belong to the
@@ -364,12 +380,31 @@ final class ResearchSessionTests: XCTestCase {
                        "a cancelled task still launched a credential lookup")
     }
 
+    /// An uncancelled construction walks every credential the settings can reach,
+    /// including the fallback entries inside the model loop.
+    func testCredentialEnvironmentCompletesWhenUncancelled() async {
+        let secrets = BlockingSecretStore()
+        let settings = multiCredentialSettings()
+        let construction: Task<ResearchRunner.Environment?, Never> = Task {
+            ResearchSession.uncancelledCredentialEnvironment(settings: settings,
+                                                             secrets: secrets)
+        }
+
+        secrets.waitForFirstLookup()
+        secrets.releaseFirstLookup()
+
+        let environment = await construction.value
+        XCTAssertNotNil(environment)
+        XCTAssertEqual(secrets.readCount, 4,
+                       "uncancelled construction did not read every configured credential")
+    }
+
     /// Cancellation cannot interrupt the synchronous read itself, but it must bound
-    /// what happens next: once the read returns, the cancelled turn does not continue
-    /// into runner construction.
+    /// what happens next: once the read returns, the cancelled turn starts neither
+    /// runner construction nor any of the remaining credential reads.
     func testCredentialEnvironmentStopsAfterCancellationDuringLookup() async {
         let secrets = BlockingSecretStore()
-        let settings = CorePreferences(store: MemorySettingsStore()).providerSettings
+        let settings = multiCredentialSettings()
         let construction: Task<ResearchRunner.Environment?, Never> = Task {
             ResearchSession.uncancelledCredentialEnvironment(settings: settings,
                                                              secrets: secrets)
@@ -381,8 +416,8 @@ final class ResearchSessionTests: XCTestCase {
 
         let environment = await construction.value
         XCTAssertNil(environment)
-        XCTAssertGreaterThanOrEqual(secrets.readCount, 1,
-                                    "the blocking credential lookup never ran")
+        XCTAssertEqual(secrets.readCount, 1,
+                       "cancellation allowed later credential lookups to start")
     }
 
     func testACompletedRunSettlesTheSession() {

@@ -55,6 +55,35 @@ final class ResearchSession {
         case ignored
     }
 
+    /// A secret-store facade for credential construction inside one cancellable turn.
+    ///
+    /// `Environment` intentionally owns the snapshot logic — which model chain, which
+    /// search profiles, and which selected provider — so cancellation cannot be added
+    /// by copying those loops here. What the session can do is make every individual
+    /// secret read pass through this gate. A read already inside synchronous keyring
+    /// or file I/O is allowed to finish; every later call returns absent before the
+    /// underlying store can launch another subprocess or block on the keyring again.
+    private final class CancellationGatedSecretStore: SecretStore {
+        private let wrapped: SecretStore
+
+        init(wrapping wrapped: SecretStore) { self.wrapped = wrapped }
+
+        var backendDescription: String { wrapped.backendDescription }
+
+        func value(for account: SecretAccount) -> String? {
+            guard !Task.isCancelled else { return nil }
+            return wrapped.value(for: account)
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {
+            try wrapped.set(secret, for: account)
+        }
+
+        func delete(_ account: SecretAccount) throws {
+            try wrapped.delete(account)
+        }
+    }
+
     /// The most questions that may wait at once. A queue with no visible end is a way
     /// to spend a provider's quota by accident.
     static let maxQueued = 3
@@ -392,7 +421,8 @@ final class ResearchSession {
         secrets: SecretStore
     ) -> ResearchRunner.Environment? {
         guard !Task.isCancelled else { return nil }
-        let environment = ResearchRunner.Environment(settings: settings, secrets: secrets)
+        let gatedSecrets = CancellationGatedSecretStore(wrapping: secrets)
+        let environment = ResearchRunner.Environment(settings: settings, secrets: gatedSecrets)
         guard !Task.isCancelled else { return nil }
         return environment
     }
