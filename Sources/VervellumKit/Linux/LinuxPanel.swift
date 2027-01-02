@@ -1031,17 +1031,17 @@ final class LinuxPanel {
     }
 
     /// What a follow-up link does: submit when the composer is empty, load beside
-    /// pending attachments, and leave a typed draft untouched. The old branch loaded
-    /// the suggestion over any non-empty draft even though the comment promised not to;
-    /// that silently destroyed the words and left focus on the selectable link label,
-    /// where Ctrl-Z did not reach the composer.
+    /// pending attachments, and leave a typed draft untouched. This is deliberately
+    /// stricter than the macOS panel, which replaces a draft with the suggestion because
+    /// `NSTextView` keeps the old text undoable. GTK's programmatic replacement does not
+    /// give the old draft back, so the two front ends must be compared again if the
+    /// macOS rule changes.
     private func askFollowup(_ encoded: String) {
         guard let question = encoded.removingPercentEncoding else { return }
-        let typed = GTK.text(of: composer).trimmingCharacters(in: .whitespacesAndNewlines)
-        switch Self.followupAction(hasDraft: !typed.isEmpty,
+        switch Self.followupAction(typedDraft: GTK.text(of: composer),
                                    hasAttachments: !pendingAttachments.isEmpty) {
         case .keepDraft:
-            appendNotice("Send or clear your current draft before using a suggested follow-up.")
+            appendNoticeOnce("Send or clear your current draft before using a suggested follow-up.")
         case .loadWithAttachments:
             GTK.setText(composer, question)
             appendNotice("Put in the composer — Return sends it with the attachment"
@@ -1063,16 +1063,28 @@ final class LinuxPanel {
         case ask
     }
 
-    static func followupAction(hasDraft: Bool, hasAttachments: Bool) -> FollowupAction {
+    static func followupAction(typedDraft: String, hasAttachments: Bool) -> FollowupAction {
+        let hasDraft = !typedDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if hasDraft { return .keepDraft }
         return hasAttachments ? .loadWithAttachments : .ask
+    }
+
+    private func appendNoticeOnce(_ markdown: String) {
+        if let last = active.thread.turns.last, last.question.isEmpty, last.answer == markdown {
+            return
+        }
+        appendNotice(markdown)
     }
 
     /// A link click leaves focus on its selectable label. One idle hop after the render
     /// puts the insertion cursor back where the reader can keep typing.
     private func focusComposerAfterFollowup() {
-        let composer = composer
-        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
+        GTK.onMainLoop { [weak self] in
+            guard let self,
+                  gtk_widget_get_sensitive(self.composer) != 0,
+                  gtk_window_is_active(vv_window(self.window)) != 0 else { return }
+            gtk_widget_grab_focus(self.composer)
+        }
     }
 
     private static func emptyStateMarkup(environment: LinuxEnvironment) -> String {

@@ -74,13 +74,15 @@ final class LinuxPanelTests: XCTestCase {
     }
 
     func testSuggestedFollowupNeverReplacesATypedDraft() {
-        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: true, hasAttachments: false),
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "draft", hasAttachments: false),
                        .keepDraft)
-        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: true, hasAttachments: true),
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: " draft\n", hasAttachments: true),
                        .keepDraft)
-        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: false, hasAttachments: true),
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "  \n\t ", hasAttachments: true),
                        .loadWithAttachments)
-        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: false, hasAttachments: false),
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "", hasAttachments: false),
+                       .ask)
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "  \n", hasAttachments: false),
                        .ask)
     }
 }
