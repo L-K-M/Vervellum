@@ -24,6 +24,9 @@ import CGtk
 final class LinuxPanel {
 
     private let environment: LinuxEnvironment
+    /// Kept for the window's accelerators, which are registered on the
+    /// application rather than the window; see `installWindowShortcuts`.
+    private let application: UnsafeMutablePointer<GtkApplication>
     private let window: GTK.Widget
     private let threadBox: GTK.Widget
     private let threadScroller: GTK.Widget
@@ -98,6 +101,7 @@ final class LinuxPanel {
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
         self.environment = environment
+        self.application = application
 
         window = gtk_application_window_new(application)!
         GTK.hideOnClose(window)
@@ -128,6 +132,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        installWindowShortcuts()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -374,6 +379,41 @@ final class LinuxPanel {
     }
 
     // MARK: Actions
+
+    /// The window's keyboard shortcuts: actions on the window, each with an
+    /// accelerator registered on the application.
+    ///
+    /// The way a GNOME app says "this key does that in this window". The
+    /// accelerator is processed before the widget with the keyboard sees the
+    /// key, so Control-H reaches History rather than the text view's
+    /// delete-a-character, while every unbound key still reaches the composer
+    /// untouched. They are window actions rather than a controller on the
+    /// composer because three of the four are not about the composer, and the
+    /// reader's hands should not have to be in it to start a thread or leave.
+    /// `ComposerCommand.KeyLegend.linux` names them in `/help`.
+    private func installWindowShortcuts() {
+        let map = vv_action_map_window(window)
+        func install(_ name: String, _ accelerator: String, _ handler: @escaping () -> Void) {
+            let action = g_simple_action_new(name, nil)!
+            GTK.onActionActivated(UnsafeMutableRawPointer(action), handler)
+            g_action_map_add_action(map, vv_action(action))
+            vv_set_accel(application, "win.\(name)", accelerator)
+        }
+        install("new", "<Control>n") { [weak self] in self?.newThread() }
+        install("history", "<Control>h") { [weak self] in
+            guard let self else { return }
+            self.showsHistory.toggle()
+            self.render()
+        }
+        install("stop", "<Control>period") { [weak self] in
+            guard let self, self.active.isRunning else { return }
+            self.active.cancel()
+        }
+        install("close-window", "<Control>w") { [weak self] in
+            guard let self else { return }
+            gtk_widget_set_visible(self.window, 0)
+        }
+    }
 
     private func newThread() {
         cachedEmptyState = nil

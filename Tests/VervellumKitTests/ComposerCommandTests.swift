@@ -221,6 +221,10 @@ final class ComposerCommandTests: XCTestCase {
         // The levels and the model command are shared and still explained.
         XCTAssertTrue(help.contains("How hard to look"))
         XCTAssertTrue(help.contains("/model"))
+        // The window's accelerators, which the GTK panel registers.
+        for key in ["Ctrl+N", "Ctrl+H", "Ctrl+.", "Ctrl+W"] {
+            XCTAssertTrue(help.contains("`\(key)`"), "Linux help is missing \(key)")
+        }
     }
 
     func testTheMacOSHelpStillNamesEveryShortcut() {

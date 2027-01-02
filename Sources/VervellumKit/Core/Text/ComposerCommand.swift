@@ -528,11 +528,12 @@ enum ComposerCommand: Equatable {
                 alwaysSubmitKey: "Ctrl-Return",
                 closeNoun: "window",
                 hasRecall: false,
-                newThreadKey: nil,
-                historyKey: nil,
-                stopKey: nil,
+                // The window's four accelerators, registered by the GTK panel.
+                newThreadKey: "Ctrl+N",
+                historyKey: "Ctrl+H",
+                stopKey: "Ctrl+.",
                 settingsKey: nil,
-                windowCloseKey: nil,
+                windowCloseKey: "Ctrl+W",
                 scrollKeys: nil,
                 // `/history` and `/copy` work here; `/settings` has no window to open, so
                 // the legend points at the settings file instead.

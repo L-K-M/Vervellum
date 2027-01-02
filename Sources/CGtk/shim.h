@@ -44,6 +44,18 @@ static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICA
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }
 static inline GActionGroup       *vv_action_group(GtkApplication *a) { return G_ACTION_GROUP(a); }
 static inline GAction            *vv_action(GSimpleAction *a) { return G_ACTION(a); }
+static inline GActionMap         *vv_action_map_window(GtkWidget *w) { return G_ACTION_MAP(GTK_WINDOW(w)); }
+
+/*
+ * gtk_application_set_accels_for_action() takes a NULL-terminated array of
+ * accelerator strings, which Swift cannot build inline. One accelerator per
+ * action is all this app has.
+ */
+static inline void vv_set_accel(GtkApplication *application, const char *action,
+                                const char *accel) {
+    const char *accels[] = { accel, NULL };
+    gtk_application_set_accels_for_action(application, action, accels);
+}
 static inline gpointer            vv_object(void *p)          { return (gpointer)p; }
 
 /* ---- Signals (g_signal_connect is a macro; G_CALLBACK is another) ---------- */
