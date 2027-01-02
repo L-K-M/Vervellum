@@ -390,8 +390,16 @@ final class LinuxPanel {
             }
         case .text:
             let expectedComposer = GTK.composerSnapshot(composer)
+            let expectedThread = active.id
             return GTK.readClipboardText(composer) { [weak self] pasted in
                 guard let self else { return }
+                // Identical drafts — two empty composers especially — make the buffer
+                // snapshot insufficient on its own. A paste belongs to the thread whose
+                // draft was showing when the keybinding fired; after a switch there is
+                // no correct place even for its failure notice, so it is dropped.
+                guard Self.delayedPasteApplies(expectedThread: expectedThread,
+                                               currentThread: self.active.id)
+                else { return }
                 guard let pasted else {
                     self.appendNotice("The clipboard's text could not be read. "
                                       + "Try copying it again.")
@@ -422,6 +430,13 @@ final class LinuxPanel {
         case attachment
         case text
         case none
+    }
+
+    /// Thread identity is part of a delayed paste's target because the composer is one
+    /// shared widget: unlike the buffer snapshot, it cannot be coincidentally equal in
+    /// two empty or identical drafts. Kept pure so that boundary stays testable.
+    static func delayedPasteApplies(expectedThread: UUID, currentThread: UUID) -> Bool {
+        expectedThread == currentThread
     }
 
     static func pasteRoute(files: Bool, text: Bool, image: Bool, redactText: Bool) -> PasteRoute {

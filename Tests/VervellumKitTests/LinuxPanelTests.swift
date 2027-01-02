@@ -35,6 +35,14 @@ final class LinuxPanelTests: XCTestCase {
                        "2 credential-shaped values removed from the text.")
     }
 
+    /// Two drafts can have exactly the same text and caret — above all two empty ones —
+    /// so a delayed clipboard answer must also belong to the thread that asked for it.
+    func testDelayedPasteRequiresTheOriginalThread() {
+        let first = UUID()
+        XCTAssertTrue(LinuxPanel.delayedPasteApplies(expectedThread: first, currentThread: first))
+        XCTAssertFalse(LinuxPanel.delayedPasteApplies(expectedThread: first, currentThread: UUID()))
+    }
+
     /// Files beat their text serialization, words beat an accompanying picture so the
     /// redactor can scan them, and turning redaction off leaves a text paste to GTK.
     func testPasteRouteKeepsFilesAndTextAheadOfImages() {
