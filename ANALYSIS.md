@@ -554,10 +554,12 @@ Accept: Read-only files and external edits must not produce false saved-state cl
 Where: Sources/VervellumKit/Core/Platform/SettingsStore.swift; Sources/VervellumKit/Linux/LinuxEnvironment.swift:141. Earlier effort: M.
 
 Step-5-3 update: #299 reloads valid JSON before a question, retry or follow-up,
-invalidates the provider memo, applies archive settings, and preserves the last valid
-snapshot after malformed edits. It also stops clearing the empty-state markup on every
-summon, removing a redundant synchronous keyring probe. Persistence failures are still
-only logged to stderr, and `textScale` still requires a restart; those parts remain.
+invalidates the provider memo, applies the explicit history toggle, and preserves the
+last valid snapshot after malformed edits. A hand-edited `keptThreads` limit deliberately
+stays on the recoverable load-time path until restart, so reload cannot prune history.
+It also stops clearing the empty-state markup on every summon, removing a redundant
+synchronous keyring probe. Persistence failures are still only logged to stderr, and
+`textScale` still requires a restart; those parts remain.
 
 Linux pass 2027-01-02 (`e38090a`): #291 adds a persistent panel warning for
 archive read-only, read, erase, save and backup failures with retry where it
