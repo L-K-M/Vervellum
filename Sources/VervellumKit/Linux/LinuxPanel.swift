@@ -75,6 +75,11 @@ final class LinuxPanel {
     /// Set when the reader opens a saved thread. Unlike a new answer, which follows the
     /// bottom, opening a thread starts at its question rather than at the last line.
     private var scrollToOldest = false
+    /// The thread's exact scroll offset while History is covering it.
+    private var threadScrollBeforeHistory: Double?
+    /// Consumed by the first render after leaving History so the reader returns to the
+    /// same paragraph instead of the top or bottom.
+    private var restoreThreadScroll: Double?
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
 
@@ -136,6 +141,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireHistoryButton()
         wireWindowKeys()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
@@ -192,13 +198,6 @@ final class LinuxPanel {
         gtk_widget_set_hexpand(title, 1)
         GTK.append(bar, title)
 
-        GTK.onSignal(UnsafeMutableRawPointer(historyButton), "clicked") { [weak self] in
-            guard let self else { return }
-            self.showsHistory.toggle()
-            self.scrollToOldest = !self.showsHistory
-            self.render()
-            if !self.showsHistory { self.restoreComposerFocus() }
-        }
         GTK.addStyle(historyButton, "level")
         GTK.append(bar, historyButton)
         GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
@@ -311,7 +310,6 @@ final class LinuxPanel {
         }
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
-            if GTK.isEscape(keyval) { return self.handleEscape() }
             // Control-V, but only when the clipboard is carrying something a text view
             // cannot show. `readClipboard` answers false for text, and the key then goes
             // to GTK, which pastes it exactly as it always did.
@@ -361,9 +359,35 @@ final class LinuxPanel {
         }
     }
 
+    /// The History button exists for the lifetime of the panel. Wiring it once here
+    /// keeps the bar builder structural, so a future bar rebuild cannot reparent it or
+    /// attach a second click handler that toggles twice.
+    private func wireHistoryButton() {
+        GTK.onSignal(UnsafeMutableRawPointer(historyButton), "clicked") { [weak self] in
+            self?.toggleHistory()
+        }
+    }
+
+    private func toggleHistory() {
+        if showsHistory {
+            restoreThreadScroll = threadScrollBeforeHistory
+            threadScrollBeforeHistory = nil
+            showsHistory = false
+            gtk_widget_grab_focus(composer)
+            render()
+        } else {
+            threadScrollBeforeHistory = GTK.scrollValue(threadScroller)
+            restoreThreadScroll = nil
+            showsHistory = true
+            render()
+        }
+    }
+
     /// Escape works from every focusable control, not only the composer. A keyboard
     /// reader who clicked History or tabbed to a level button must still be able to
-    /// undo that navigation with the same key.
+    /// undo that navigation with the same key. This controller is the single
+    /// authoritative Escape handler; the composer's controller deliberately does not
+    /// duplicate it, so one press can never consume two undo steps.
     private func wireWindowKeys() {
         GTK.observeKeys(window) { [weak self] keyval, _, _ in
             guard let self, GTK.isEscape(keyval) else { return false }
@@ -378,10 +402,11 @@ final class LinuxPanel {
     @discardableResult
     private func handleEscape() -> Bool {
         if showsHistory {
+            restoreThreadScroll = threadScrollBeforeHistory
+            threadScrollBeforeHistory = nil
             showsHistory = false
-            scrollToOldest = true
+            gtk_widget_grab_focus(composer)
             render()
-            restoreComposerFocus()
             return true
         }
         if GTK.text(of: composer).isEmpty, pendingAttachments.isEmpty {
@@ -404,12 +429,14 @@ final class LinuxPanel {
         // Detached, not cancelled: a run in flight on the old session keeps going —
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
+        threadScrollBeforeHistory = nil
+        restoreThreadScroll = nil
         scrollToOldest = true
+        gtk_widget_grab_focus(composer)
         activate(makeSession(thread: ResearchThread()))
         GTK.setText(composer, "")
         pendingAttachments = []
         renderAttachments()
-        restoreComposerFocus()
     }
 
     /// The button: Ask while idle, Stop while a run is in flight.
@@ -457,6 +484,8 @@ final class LinuxPanel {
                          + "Edit it and the next run reads the new values.")
         case .openHistory:
             GTK.setText(composer, "")
+            threadScrollBeforeHistory = GTK.scrollValue(threadScroller)
+            restoreThreadScroll = nil
             showsHistory = true
             render()
         case .copyLastAnswer:
@@ -493,6 +522,8 @@ final class LinuxPanel {
             // A question asked from the history view is the reader leaving it — the
             // thread they were reading stays in the archive unchanged.
             showsHistory = false
+            threadScrollBeforeHistory = nil
+            restoreThreadScroll = nil
             let attachments = takePendingAttachments()
             GTK.setText(composer, "")
             switch active.ask(question, mode: level, attachments: attachments) {
@@ -738,6 +769,8 @@ final class LinuxPanel {
         // screen: a command typed from the history list (`/help`, `/copy`, `/model`)
         // would otherwise answer into a view the reader cannot see.
         showsHistory = false
+        threadScrollBeforeHistory = nil
+        restoreThreadScroll = nil
         active.appendLocalTurn(turn)
     }
 
@@ -763,8 +796,12 @@ final class LinuxPanel {
             lastRenderedTurns = turns
             // The same scroll contract as a full render, sampled before the label's
             // height changes: follow the growth only from the bottom.
-            let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+            let follow = scrollToNewest
+                || (restoreThreadScroll == nil && !scrollToOldest
+                    && GTK.isScrolledToBottom(threadScroller))
             scrollToNewest = false
+            scrollToOldest = false
+            restoreThreadScroll = nil
             gtk_label_set_markup(vv_label(label),
                                  PangoMarkup.answer(live.answer, sources: live.sources))
             if follow {
@@ -784,9 +821,11 @@ final class LinuxPanel {
             showsHistory: showsHistory,
             scrollToNewest: scrollToNewest,
             scrollToOldest: scrollToOldest,
+            restoreScroll: restoreThreadScroll,
             isAtBottom: GTK.isScrolledToBottom(threadScroller))
         scrollToNewest = false
         scrollToOldest = false
+        restoreThreadScroll = nil
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
@@ -821,15 +860,14 @@ final class LinuxPanel {
                                on: historyButton)
         renderQueue()
 
-        if !showsHistory {
-            // One idle hop later, after the new children have been laid out and the
-            // adjustment's upper bound reflects them.
-            let scroller = threadScroller
-            switch scrollIntent {
-            case .top: GTK.onMainLoop { GTK.scrollToTop(scroller) }
-            case .bottom: GTK.onMainLoop { GTK.scrollToBottom(scroller) }
-            case .keep: break
-            }
+        // One idle hop later, after the new children have been laid out and the
+        // adjustment's upper bound reflects them.
+        let scroller = threadScroller
+        switch scrollIntent {
+        case .top: GTK.onMainLoop { GTK.scrollToTop(scroller) }
+        case .bottom: GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+        case .position(let value): GTK.onMainLoop { GTK.scrollTo(scroller, value: value) }
+        case .keep: break
         }
     }
 
@@ -842,16 +880,23 @@ final class LinuxPanel {
         case keep
         case top
         case bottom
+        case position(Double)
     }
 
     static func scrollIntent(lastRenderWasHistory: Bool,
                              showsHistory: Bool,
                              scrollToNewest: Bool,
                              scrollToOldest: Bool,
+                             restoreScroll: Double? = nil,
                              isAtBottom: Bool) -> ScrollIntent {
         if scrollToOldest { return .top }
         if scrollToNewest { return .bottom }
-        guard lastRenderWasHistory == showsHistory else { return .keep }
+        if let restoreScroll { return .position(restoreScroll) }
+        if lastRenderWasHistory != showsHistory {
+            if showsHistory { return .top }
+            return .keep
+        }
+        if showsHistory { return .keep }
         return isAtBottom ? .bottom : .keep
     }
 
@@ -952,27 +997,23 @@ final class LinuxPanel {
     /// session over one thread is exactly what the map exists to avoid.
     private func openThread(_ thread: ResearchThread) {
         showsHistory = false
+        threadScrollBeforeHistory = nil
+        restoreThreadScroll = nil
         scrollToOldest = true
+        gtk_widget_grab_focus(composer)
         if let existing = sessions[thread.id] {
             activate(existing)
         } else {
             activate(makeSession(thread: thread))
         }
-        restoreComposerFocus()
-    }
-
-    /// Focus is asserted one idle hop after a render because clicking a row destroys
-    /// that row, and GTK's focus recovery otherwise picks whichever surviving widget
-    /// happens to precede it.
-    private func restoreComposerFocus() {
-        let composer = composer
-        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
     }
 
     /// Removes a thread from the archive, and with it the session working on it:
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
     private func deleteThread(id: UUID) {
+        threadScrollBeforeHistory = nil
+        restoreThreadScroll = nil
         environment.archive.delete(id: id)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)

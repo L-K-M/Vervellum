@@ -420,6 +420,15 @@ enum GTK {
         return value >= end - 8
     }
 
+    /// The scroller's current vertical offset, for a view that is temporarily replaced
+    /// by History and should return the reader to the same paragraph.
+    static func scrollValue(_ scroller: Widget) -> Double? {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else {
+            return nil
+        }
+        return gtk_adjustment_get_value(adjustment)
+    }
+
     /// Scrolls to the end of the content. Call from an idle after a rebuild, once
     /// the adjustment's upper bound reflects the new children.
     static func scrollToBottom(_ scroller: Widget) {
@@ -432,7 +441,13 @@ enum GTK {
     /// its question downward, not from its last streamed line.
     static func scrollToTop(_ scroller: Widget) {
         guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
-        gtk_adjustment_set_value(adjustment, 0)
+        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_lower(adjustment))
+    }
+
+    /// Restores a previously sampled scroll offset after a rebuilt thread.
+    static func scrollTo(_ scroller: Widget, value: Double) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, value)
     }
 
     /// The composer: a wrapping text view.

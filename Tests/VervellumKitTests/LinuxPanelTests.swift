@@ -81,9 +81,26 @@ final class LinuxPanelTests: XCTestCase {
                                                isAtBottom: true), .top)
     }
 
-    func testSwitchingViewsDoesNotInheritHistorysBottomPosition() {
+    func testEnteringHistoryStartsAtTheTop() {
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: false,
+                                               showsHistory: true,
+                                               scrollToNewest: false,
+                                               scrollToOldest: false,
+                                               isAtBottom: true), .top)
+    }
+
+    func testReturningToTheSameThreadRestoresItsPosition() {
         XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: true,
                                                showsHistory: false,
+                                               scrollToNewest: false,
+                                               scrollToOldest: false,
+                                               restoreScroll: 184,
+                                               isAtBottom: true), .position(184))
+    }
+
+    func testHistoryUpdatesDoNotJumpToTheBottom() {
+        XCTAssertEqual(LinuxPanel.scrollIntent(lastRenderWasHistory: true,
+                                               showsHistory: true,
                                                scrollToNewest: false,
                                                scrollToOldest: false,
                                                isAtBottom: true), .keep)
