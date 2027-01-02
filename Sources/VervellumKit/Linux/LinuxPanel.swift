@@ -366,8 +366,9 @@ final class LinuxPanel {
     ///
     /// The route has to be chosen synchronously: claiming the signal is what suppresses
     /// GTK's own paste, while the contents themselves are read asynchronously afterwards.
-    /// Both reads re-probe the clipboard, so a clipboard that changes between the two
-    /// steps falls back to the default paste rather than being swallowed.
+    /// If the clipboard changes underneath that read, the paste is refused rather than
+    /// handed back to GTK. That is deliberately stricter for text: the signal is already
+    /// stopped, and a native retry of it would insert the words without the redactor.
     private func interceptClipboardPaste() -> Bool {
         switch Self.pasteRoute(files: GTK.clipboardHasFiles(composer),
                                text: GTK.clipboardHasText(composer),
@@ -388,6 +389,7 @@ final class LinuxPanel {
                 self.receive(dropped)
             }
         case .text:
+            let expectedComposer = GTK.composerSnapshot(composer)
             return GTK.readClipboardText(composer) { [weak self] pasted in
                 guard let self else { return }
                 guard let pasted else {
@@ -398,7 +400,13 @@ final class LinuxPanel {
                 // Redact before insertion, not before sending: the reader has to be
                 // able to see what will leave the machine and correct a false positive.
                 let result = SecretRedactor.redact(pasted)
-                GTK.insertText(self.composer, result.text)
+                guard GTK.insertTextIfUnchanged(self.composer, result.text,
+                                                expected: expectedComposer)
+                else {
+                    self.appendNotice("The composer changed before the paste arrived, "
+                                      + "so nothing was inserted.")
+                    return
+                }
                 if result.didRedact { self.showRedactionNotice(count: result.redactionCount) }
             }
         case .none:

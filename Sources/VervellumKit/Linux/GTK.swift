@@ -526,6 +526,48 @@ enum GTK {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
     }
 
+    /// The composer state a delayed paste is allowed to land in.
+    ///
+    /// GTK's clipboard answer is asynchronous, so the text and selection at callback
+    /// time may no longer be the ones the paste was aimed at. The whole text is part of
+    /// the snapshot because the buffer exposes no revision counter; a same-length edit
+    /// is still an edit, and a paste may not delete or displace it.
+    struct ComposerSnapshot: Equatable {
+        let text: String
+        let insertionOffset: Int
+        let selectionStart: Int?
+        let selectionEnd: Int?
+    }
+
+    static func composerSnapshot(_ view: Widget) -> ComposerSnapshot {
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        var insertion = GtkTextIter()
+        if let mark = gtk_text_buffer_get_insert(buffer) {
+            gtk_text_buffer_get_iter_at_mark(buffer, &insertion, mark)
+        }
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        let hasSelection = gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0
+        return ComposerSnapshot(
+            text: text(of: view),
+            insertionOffset: Int(gtk_text_iter_get_offset(&insertion)),
+            selectionStart: hasSelection ? Int(gtk_text_iter_get_offset(&start)) : nil,
+            selectionEnd: hasSelection ? Int(gtk_text_iter_get_offset(&end)) : nil)
+    }
+
+    /// Inserts only if the composer is exactly as it was when the paste began.
+    ///
+    /// Restoring an old selection instead would be worse: typing that happened while the
+    /// clipboard answered is the user's newest edit, and moving the caret back across it
+    /// can still delete or displace work. A stale paste is refused; the clipboard is
+    /// intact and the reader can paste again deliberately.
+    static func insertTextIfUnchanged(_ view: Widget, _ value: String,
+                                      expected: ComposerSnapshot) -> Bool {
+        guard composerSnapshot(view) == expected else { return false }
+        insertText(view, value)
+        return true
+    }
+
     /// Inserts text as a paste would: replacing any selection, at the caret, with the
     /// caret left after it and scrolled into view.
     ///
