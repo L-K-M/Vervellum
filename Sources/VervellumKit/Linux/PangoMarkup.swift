@@ -285,10 +285,12 @@ enum PangoMarkup {
                                            contentStart: text.index(after: cursor))
                     let bold = starMatch(in: text, openerLength: 2,
                                          contentStart: text.index(cursor, offsetBy: 2))
+                    // A split close needs both halves. A lone ** after
+                    // three stars is still an unfinished streamed marker.
                     if let italic, let bold {
                         match = italic.end >= bold.end ? italic : bold
                     } else {
-                        match = italic ?? bold
+                        match = nil
                     }
                 }
             default:
@@ -346,9 +348,7 @@ enum PangoMarkup {
             let runStart = cursor
             let runEnd = starRunEnd(in: text, from: runStart)
             let runLength = text.distance(from: runStart, to: runEnd)
-            let canClose = openerLength == 1
-                ? (runLength == 1 || runLength >= 3)
-                : runLength >= openerLength
+            let canClose = runLength == openerLength || runLength == 3
             guard canClose else {
                 cursor = runEnd
                 continue

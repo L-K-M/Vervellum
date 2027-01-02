@@ -91,7 +91,7 @@ final class LinuxSecretStore: SecretStore {
             .trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return stored
         }
-        return fileValues()[account.rawValue]?.nonEmpty
+        return (try? fileValues())?[account.rawValue]?.nonEmpty
     }
 
     func set(_ secret: String, for account: SecretAccount) throws {
@@ -109,12 +109,12 @@ final class LinuxSecretStore: SecretStore {
             lastWriteBackend = .secretService
             // Remove any earlier file copy, so the weaker tier does not keep a stale key
             // that would silently win nothing but still sit on disk.
-            var values = fileValues()
-            if values.removeValue(forKey: account.rawValue) != nil { try? writeFile(values) }
+            var values = try fileValues()
+            if values.removeValue(forKey: account.rawValue) != nil { try writeFile(values) }
             return
         }
 
-        var values = fileValues()
+        var values = try fileValues()
         values[account.rawValue] = trimmed
         try writeFile(values)
         lastWriteBackend = .file
@@ -138,7 +138,7 @@ final class LinuxSecretStore: SecretStore {
             }
         }
 
-        var values = fileValues()
+        var values = try fileValues()
         guard values.removeValue(forKey: account.rawValue) != nil else { return }
         do {
             try writeFile(values)
@@ -150,11 +150,16 @@ final class LinuxSecretStore: SecretStore {
 
     // MARK: File backend
 
-    private func fileValues() -> [String: String] {
-        guard let data = try? Data(contentsOf: fileURL),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-        else { return [:] }
-        return object
+    private func fileValues() throws -> [String: String] {
+        // A missing file is empty. Treating any other failure that way would
+        // acknowledge a deletion we cannot verify, or overwrite other keys.
+        do {
+            return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: fileURL))
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        } catch {
+            throw ResearchError("Could not read the saved keys. Repair the secrets file and try again.")
+        }
     }
 
     private func writeFile(_ values: [String: String]) throws {

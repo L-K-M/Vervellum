@@ -18,6 +18,16 @@ final class LinuxSecretStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func testDamagedFileCannotConfirmDeletionOrBeOverwritten() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = Data("{invalid".utf8)
+        try bytes.write(to: file)
+        let store = LinuxSecretStore(fileURL: file, toolPath: nil, runCommand: { _,_,_ in nil })
+        XCTAssertThrowsError(try store.delete(account))
+        XCTAssertThrowsError(try store.set("synthetic", for: account))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
     func testUnconfirmedKeyringClearPreservesTheFileCopy() throws {
         let store = LinuxSecretStore(fileURL: file, toolPath: "/mock/secret-tool") {
             _, _, _ in nil

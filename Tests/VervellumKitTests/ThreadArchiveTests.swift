@@ -1290,6 +1290,18 @@ final class ThreadArchiveTests: XCTestCase {
 
     /// Whatever deletes things the list does not mention has to know that the file
     /// mentions more, for exactly as long as it does.
+    func testHiddenThreadsStayProtectedOnFailedSave() throws {
+        let writer = ThreadArchive(fileURL: fileURL, keptThreads: 50)
+        for i in 0..<14 { writer.save(thread("item "+String(i))) }
+        writer.flush()
+        let narrowed = ThreadArchive(fileURL: fileURL, fileManager: FailingDirectoryProbe(),
+                                     keptThreads: 10)
+        narrowed.save(thread("Another"))
+        narrowed.flush()
+        XCTAssertNotNil(narrowed.storageFailures().save)
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+    }
+
     func testThreadsHiddenAtLoadAreReportedUntilASave() throws {
         let writer = ThreadArchive(fileURL: fileURL,
                                    keptThreads: ThreadLibrary.keptThreadsRange.upperBound,
@@ -1304,6 +1316,7 @@ final class ThreadArchiveTests: XCTestCase {
         narrowed.keptThreads = ThreadLibrary.keptThreadsRange.upperBound
         XCTAssertTrue(narrowed.hidesStoredThreads)
         narrowed.save(thread("one more"))
+        narrowed.flush()
         XCTAssertFalse(narrowed.hidesStoredThreads)
 
         let erased = ThreadArchive(fileURL: fileURL, keptThreads: 12, debounce: 0)

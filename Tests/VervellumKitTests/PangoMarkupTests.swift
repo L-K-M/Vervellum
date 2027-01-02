@@ -238,6 +238,11 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testIncompleteTripleDelimiterStaysLiteral() {
+        XCTAssertEqual(PangoMarkup.emphasis("***bold**"), "***bold**")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold****"), "***bold****")
+    }
+
     func testSharedStarRunsRenderBoldItalicNesting() {
         XCTAssertEqual(PangoMarkup.emphasis("***both***"), "<b><i>both</i></b>")
         XCTAssertEqual(PangoMarkup.emphasis("**bold *italic***"),

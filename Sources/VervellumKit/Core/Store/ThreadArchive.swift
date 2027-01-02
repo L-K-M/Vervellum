@@ -72,7 +72,8 @@ final class ThreadArchive {
     /// Until the next save they come back when the limit is raised again, and what they
     /// name has to be there then. So a sweep, which deletes what `library` does not
     /// mention, waits for as long as this is true.
-    private(set) var hidesStoredThreads = false
+    var hidesStoredThreads: Bool { queue.sync { hasHiddenThreads } }
+    private var hasHiddenThreads = false
 
     /// Why the stored document could not be read, in words fit for the interface; nil
     /// when there was nothing to read, when it read fine, or when the document is merely
@@ -237,7 +238,7 @@ final class ThreadArchive {
         if historyEnabled, !isReadOnly {
             let dropped = library.prune(to: keptThreads)
             if dropped > 0 {
-                hidesStoredThreads = true
+                hasHiddenThreads = true
                 // Said out loud, because this is the one trim nobody asked for. Every
                 // other one follows a picker the reader just moved; this one follows a
                 // number that changed in a file while the app was closed, and the threads
@@ -327,7 +328,7 @@ final class ThreadArchive {
                 // write to it is what keeps the flag race-free.
                 readFailure = nil
                 libraryIsTrustworthy = true
-                hidesStoredThreads = false
+                hasHiddenThreads = false
                 // The document is gone, so a write or backup failure described
                 // bytes that no longer exist. Drop it here rather than letting a
                 // later retry act on a warning the erase made moot.
@@ -509,8 +510,6 @@ final class ThreadArchive {
         // blockers for separate situations.
         guard isHistoryEnabled, !isReadOnly, eraseFailure == nil,
               libraryIsTrustworthy else { return }
-        // What a load-time trim left out of the list is left out of the file from here on.
-        hidesStoredThreads = false
         var document = library
         document.version = ThreadLibrary.currentVersion
         let snapshot = document
@@ -577,6 +576,7 @@ final class ThreadArchive {
             }
             do {
                 try data.write(to: fileURL, options: [.atomic])
+                hasHiddenThreads = false
                 primaryIsTrustworthy = true
                 // Consumed only now that the bytes are on disk. A failure leaves the
                 // snapshot pending so `retrySave()` can rewrite the same document.

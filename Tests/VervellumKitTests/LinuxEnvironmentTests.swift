@@ -55,6 +55,7 @@ final class LinuxEnvironmentTests: XCTestCase {
 
         try Data("{\"keptThreads\":10}".utf8).write(to: settings)
         XCTAssertTrue(environment.reloadSettings())
+        environment.preferences.researchLevel = .deep
         XCTAssertEqual(environment.preferences.keptThreads, 10)
         XCTAssertEqual(environment.archive.keptThreads, 200,
                        "a hand edit must not take the destructive live-prune path")
