@@ -3923,3 +3923,138 @@ written to a pipe.
 
 Where: Sources/VervellumKit/Linux/LinuxApp.swift (`wrapped`, `printUsage`,
 `runHeadless`). Earlier effort: S.
+
+## Mistral 5 Flash Linux review (2027-01-02)
+
+Reviewed the Linux front end and its shared-core dependencies at `e38090a`, using the
+ux-design Linux guidance. Consolidation started from `f27922a`. Sixteen focused PRs are
+open; none was merged by this run. This section adds an index and distinct findings only:
+no earlier entry was removed, and other agents' overlapping implementations were not
+inspected or compared.
+
+Verification boundary: source inspection, UX checklists, contrast calculations, and
+script syntax checks were performed locally. Linux CI is the build, test, Xvfb, and
+package authority. No local Linux desktop, GNOME Wayland session, IME, Orca, real
+keyring, or user device was available. Completed GoodPrompt findings were addressed or
+answered with a scoped rationale. Many latest CI and review runs were still queued at
+consolidation, so an open PR is not treated as verified or complete.
+
+### Open implementation index
+
+| Existing backlog item | Open PR | Scope and remaining boundary |
+| --- | --- | --- |
+| N04 | #300 | Flush every session and the archive on close, hide, quit, and shutdown. Async dismissal remains N04's separate tradeoff. |
+| A23 | #301 | Preserve a nonempty draft when a follow-up is activated; attachment-only behavior stays explicit. |
+| A18c, V01 | #324 | Show archive read/erase/save/backup failures inline with contextual retry. Live settings reload remains A18c. |
+| A28, L09, F01 | #329 | Confirm deletion and remove only newly unreferenced attachment IDs after primary and backup saves succeed. Other implementations were not compared. |
+| A17 | #336 | Throw on unconfirmed keyring deletion, preserve file copies on uncertainty, and reject environment-key deletion. Async acquisition remains A17. |
+| MF01 below | #302 | Show sent attachment records and actual storage state in Linux turns. |
+| A09 | #321 | Expose the recorded plan, search purposes/queries, and page counts. Per-query outcome persistence and truthful run state remain A09. |
+| A36i | #305 | Put page-read/search-summary state in source rows and handle empty domains. Rendered contrast checks remain A27. |
+| A25 | #307 | Give every grouped citation number its own destination and tooltip. Keyboard operation remains LR03. |
+| MF02 below | #309 | Link valid finding citations through the existing safe URL handler; invalid stored numbers stay plain. |
+| A18c | #304 | Correct `/settings` to say external edits arrive at the next launch, not the next question. Live reload remains A18c. |
+| A28, A30a | #312 | Give each Escape press one focus-dependent owner and make bubble propagation explicit. Wayland and IME checks remain. |
+| L05, G03, G04 | #315 | Name queue/history actions, bound their labels, expose selected levels, and replace decorative emoji. Target-size work remains L05. |
+| A27 | #334 | Remove fixed evidence foreground colors in favor of GTK text/link colors, alpha, weight, labels, and glyphs. Rendered measurements remain A27. |
+| G03, A60c | #335 | Use readable sentence-case section labels instead of uppercase extra-small eyebrows. |
+| LR02 | #317 | Reject undocumented positional CLI arguments with exit code 2 instead of launching GTK. Other parser implementations were not compared. |
+
+### MF01 · Show sent attachment records in Linux turns
+
+Bugs and trust context — important. Implementation open in #302.
+
+Pending attachment chips disappear when Ask clears the composer, and `turnView` did not
+render `turn.attachments` even when a notice said the file was listed above. Render the
+record's kind, escaped name, size, and actual storage state beneath the question.
+Distinguish missing bytes from intentional history-off storage and from an older file
+that still exists after history is disabled.
+
+Accept: synthetic text and image records, four attachments, long and markup-shaped
+names, missing bytes, history off, and a surviving older file. Do not imply an image
+preview or reopen action exists when only the record is shown. Existence sampling and
+its render-cost boundary need profiling under A20.
+
+### MF02 · Make finding citations open their evidence
+
+Usability — nice-to-have. Implementation open in #309.
+
+Finding source numbers were plain colored text while answer citations and source rows
+were links. Pass the turn's sources into the findings renderer, link each valid number
+to its own source and preview, and route activation through the existing http(s)-only
+handler. Leave invalid or absent numbers plain.
+
+Accept: grouped findings, out-of-range stored data, escaped source fields, and no new
+URL syntax in model output. Keyboard enumeration and activation remain LR03 rather than
+being proved by markup tests.
+
+### MF03 · Report Linux browser and clipboard failures
+
+Bugs — important. Not implemented.
+
+`GTK.openLink` ignores `g_app_info_launch_default_for_uri`'s result and returns true
+after scheme validation. `GTK.setClipboardText` can return without a clipboard while
+`/copy` still appends `Copied the answer.` Return actual success where the API permits,
+keep the existing URL allow-list, and show safe inline recovery instead of false
+success. Inject failure seams for tests, then verify real Wayland clipboard ownership
+and browser launching. Coordinate copy formats with A36 rather than duplicating them.
+
+Where: Sources/VervellumKit/Linux/GTK.swift and LinuxPanel.swift. Effort: S–M.
+
+### MF04 · Correct Flatpak architecture labeling and coverage
+
+Packaging — nice-to-have. Not implemented.
+
+`scripts/build-flatpak.sh` always writes `vervellum-linux-amd64.flatpak`, although the
+Debian and RPM paths derive architecture. Derive the bundle name from the package and
+runtime architecture, or explicitly enforce and document x86_64-only support. Add an
+ARM build/install smoke job if ARM is intended; do not infer ARM support from an
+unverified filename.
+
+Where: scripts/build-flatpak.sh, `.github/workflows/linux.yml`, and release docs.
+Effort: S–M.
+
+### MF05 · Correct Linux AppStream placement and feature copy
+
+Documentation and first use — nice-to-have. Not implemented.
+
+The Flatpak metainfo says Vervellum opens at the edge of the screen, but the supported
+GNOME Wayland front end is an ordinary compositor-placed window. Change the claim to a
+research window unless a real supported environment provides placement. Scope remaining
+feature copy to what Linux implements and add genuine Linux light/dark screenshots when
+a rendered session is available. Coordinate the broader documentation gate in A40.
+
+Where: flatpak/ch.lkmc.Vervellum.metainfo.xml and README.md. Effort: S.
+
+### MF06 · Put full research-cost details on demand
+
+Visual layout and cost awareness — nice-to-have. Not implemented.
+
+The level row is horizontal, and the footer permanently shows the selected level's full
+summary and cost. Deep and agent explanations can take several lines at the default
+560-pixel width, squeezing the answer and composer. Keep the selected level and concise
+explanation visible, but move full spending details into a native `Research cost`
+disclosure or popover. Coordinate wrapping with G01 rather than implementing two
+competing selectors.
+
+Accept: 360- and 560-pixel windows, 200% text, long translations, keyboard focus, and
+per-question cost remaining visible before Ask. Treat this as source-derived until those
+GTK layouts are rendered.
+
+Where: Sources/VervellumKit/Linux/LinuxPanel.swift and ResearchLevel.swift. Effort: M.
+
+### Remaining work consolidated elsewhere
+
+Do not duplicate these existing items when picking up the next Linux task:
+
+- LR01 still covers confirmation before New or `/clear` destroys a draft.
+- A17 and A18c still cover asynchronous credential acquisition and deliberate live
+  settings reload; A30 covers the native setup window.
+- A20 and A30a still require measured streaming, whole-library persistence, and history
+  redraw work, including 2,000 synthetic threads and selection/focus preservation.
+- A23a and A24 still cover command completion, recall, IME routing, and a Stop shortcut.
+- A30a still covers history search, no-results state, virtualization, and focus.
+- A36 and A44 still cover copy formats and versioned machine-readable CLI output.
+- G01 and G03 still cover adaptive level controls and a decision on shared palettes.
+- LR03 and LR05 still cover keyboard-operable links and terminal display-width wrapping.
+- A40 still owns the broader documentation and release-gate reconciliation.
