@@ -216,15 +216,15 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertFalse(markup.contains("**"), markup)
         // Each link sits inside the palette's accent span; see `inline`.
         let accent = PangoMarkup.Palette.light.accent
-        XCTAssertTrue(markup.hasPrefix("The <b>Swift 6 toolchain <span foreground=\"\(accent)\"><a href="), markup)
+        XCTAssertTrue(markup.hasPrefix("The <b>Swift 6 toolchain <span foreground=\"\(accent)\" alpha=\"100%\"><a href="), markup)
         XCTAssertTrue(markup.hasSuffix("</a></span></b> is required."), markup)
     }
 
     func testItalicAndCodeAcrossACitation() {
         let italic = PangoMarkup.inline("*see [1] and [2]* now", sources: sources)
         let accent = PangoMarkup.Palette.light.accent
-        XCTAssertTrue(italic.hasPrefix("<i>see <span foreground=\"\(accent)\"><a href="), italic)
-        XCTAssertTrue(italic.contains("</a></span> and <span foreground=\"\(accent)\"><a href="), italic)
+        XCTAssertTrue(italic.hasPrefix("<i>see <span foreground=\"\(accent)\" alpha=\"100%\"><a href="), italic)
+        XCTAssertTrue(italic.contains("</a></span> and <span foreground=\"\(accent)\" alpha=\"100%\"><a href="), italic)
         XCTAssertTrue(italic.hasSuffix("</a></span></i> now"), italic)
     }
 
@@ -232,7 +232,7 @@ final class PangoMarkupTests: XCTestCase {
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
         let accent = PangoMarkup.Palette.light.accent
-        XCTAssertTrue(markup.hasPrefix("a &lt; b <span foreground=\"\(accent)\"><a href="), markup)
+        XCTAssertTrue(markup.hasPrefix("a &lt; b <span foreground=\"\(accent)\" alpha=\"100%\"><a href="), markup)
         XCTAssertTrue(markup.hasSuffix("</a></span> &amp; c &gt; d"), markup)
     }
 
@@ -372,6 +372,16 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertFalse(PangoMarkup.trail(turn).contains("0.0s"), PangoMarkup.trail(turn))
         turn.duration = 0.3
         XCTAssertTrue(PangoMarkup.trail(turn).contains("0.3s"), PangoMarkup.trail(turn))
+    }
+
+    /// A citation inside a quotation keeps the accent at full opacity: the quote
+    /// dims its whole run, and an inherited alpha would take the accent under the
+    /// contrast its colour was chosen for.
+    func testACitationInsideAQuotationKeepsFullOpacity() {
+        let markup = PangoMarkup.answer("> see [1].", sources: sources)
+        let accent = PangoMarkup.Palette.light.accent
+        XCTAssertTrue(markup.contains("<span alpha=\"72%\">see <span foreground=\"\(accent)\" alpha=\"100%\"><a href="),
+                      markup)
     }
 
     /// Code carries its own background so a block reads as a block.

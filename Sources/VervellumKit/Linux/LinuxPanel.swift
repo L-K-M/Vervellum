@@ -128,6 +128,11 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        // A theme or scheme switch redraws every widget in the theme's own
+        // colours, but the markup these labels carry was chosen for the scheme
+        // before it. Render once more, on the next idle, after GTK has restyled,
+        // so the palette follows the switch instead of the next unrelated change.
+        GTK.onSettingsChange { [weak self] in self?.render() }
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -724,9 +729,9 @@ final class LinuxPanel {
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
         let turns = active.thread.turns
-        // Resolved per render, from what the theme is writing with right now, so
-        // a scheme switch is picked up by the next repaint rather than the next
-        // launch. One style-context read; see `GTK.textLuminance`.
+        // Resolved per render, from what the theme is writing with right now. A
+        // scheme switch re-renders with the next render, which `GTK.onSettingsChange`
+        // asks for as soon as the theme changes; see `GTK.textLuminance`.
         let palette = currentPalette
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full

@@ -169,7 +169,12 @@ enum PangoMarkup {
             // In the palette's accent, like every other link in the thread: the
             // theme's own link blue was a third colour in a panel whose links
             // were already orange (follow-ups) and amber (finding chips).
-            return "<span foreground=\"\(palette.accent)\">"
+            //
+            // At full opacity, stated rather than inherited: a quotation is dimmed
+            // by wrapping its whole run at reduced alpha, and a citation inside one
+            // would otherwise inherit that alpha and fall under the 4.5:1 the
+            // accent is chosen for.
+            return "<span foreground=\"\(palette.accent)\" alpha=\"100%\">"
                 + "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
                 + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a></span>"
         }

@@ -82,15 +82,37 @@ enum GTK {
     /// it as the boxed closure. That is a crash, not a warning.
     static func onActionActivated(_ action: UnsafeMutableRawPointer,
                                   _ handler: @escaping () -> Void) {
+        onThreeArgumentSignal(action, "activate", handler)
+    }
+
+    /// Calls `handler` whenever the theme or the light/dark preference changes.
+    ///
+    /// Two `notify` signals on the default `GtkSettings`, both three-argument
+    /// (instance, param spec, user data), both run through the same trampoline
+    /// as an action's "activate" above. A nil settings object means no display
+    /// yet, and no theme to change.
+    static func onSettingsChange(_ handler: @escaping () -> Void) {
+        guard let settings = gtk_settings_get_default() else { return }
+        let instance = UnsafeMutableRawPointer(settings)
+        onThreeArgumentSignal(instance, "notify::gtk-theme-name", handler)
+        onThreeArgumentSignal(instance, "notify::gtk-application-prefer-dark-theme", handler)
+    }
+
+    /// Connects a signal whose handler takes the instance, one pointer-sized
+    /// argument it ignores, and the user data. See `onActionActivated` for why
+    /// the arity is a separate function rather than a `where` clause.
+    private static func onThreeArgumentSignal(_ instance: UnsafeMutableRawPointer, _ name: String,
+                                               _ handler: @escaping () -> Void) {
         let box = Unmanaged.passRetained(Box(handler)).toOpaque()
         let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
                                         UnsafeMutableRawPointer?) -> Void = { _, _, data in
             guard let data else { return }
             Unmanaged<Box>.fromOpaque(data).takeUnretainedValue().call()
         }
-        vv_connect(action, "activate",
+        vv_connect(instance, name,
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
+
 
     /// Connects a `GtkLabel`'s "activate-link", which fires when a markup link is
     /// clicked. Returning true suppresses GTK's own handler.
