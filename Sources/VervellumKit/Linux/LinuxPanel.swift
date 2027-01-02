@@ -672,7 +672,7 @@ final class LinuxPanel {
                 "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove a question.</span>")
-            GTK.append(queueBox, warning)
+            GTK.prepend(queueBox, warning)
             queueLimitLabel = warning
         } else if !showsLimit, let warning = queueLimitLabel {
             GTK.removeChild(of: queueBox, warning)
