@@ -34,6 +34,8 @@ public enum VervellumLinuxApp {
             return 0
         case "--install-shortcut":
             return ShortcutInstaller.install() ? 0 : 1
+        case "--quit":
+            return quitRunningInstance()
         case "--ask":
             return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
         case "--gapplication-service":
@@ -139,6 +141,7 @@ public enum VervellumLinuxApp {
               vervellum                     start the panel (or toggle a running one)
               vervellum --ask "question"    research a question and print the answer
               vervellum --install-shortcut  bind the summon shortcut in your desktop
+              vervellum --quit              stop the app; closing its window only hides it
               vervellum --version
               vervellum --help
 
@@ -236,6 +239,28 @@ public enum VervellumLinuxApp {
 
     // MARK: Panel
 
+    private static let quitAction = "quit"
+
+    /// Stops the instance that is running in the background, if there is one.
+    private static func quitRunningInstance() -> Int32 {
+        let application = gtk_application_new(applicationID, vv_app_default_flags())!
+        let gapp = vv_gapp(application)
+        defer { g_object_unref(application) }
+        // As a launcher, so that a name nobody owns is an error instead of this process
+        // becoming the app it was asked to stop.
+        g_application_set_flags(gapp, G_APPLICATION_IS_LAUNCHER)
+        guard g_application_register(gapp, nil, nil) != 0, g_application_get_is_remote(gapp) != 0 else {
+            print("Vervellum is not running.")
+            return 0
+        }
+
+        g_action_group_activate_action(vv_action_group(application), quitAction, nil)
+        if let connection = g_application_get_dbus_connection(gapp) {
+            g_dbus_connection_flush_sync(connection, nil, nil)
+        }
+        return 0
+    }
+
     private static func runPanel(asService: Bool) -> Int32 {
         let application = gtk_application_new(applicationID, vv_app_default_flags())!
         let gapp = vv_gapp(application)
@@ -270,8 +295,11 @@ public enum VervellumLinuxApp {
         }
         g_action_map_add_action(vv_action_map(application), vv_action(toggle))
 
-        let quit = g_simple_action_new("quit", nil)!
+        let quit = g_simple_action_new(quitAction, nil)!
         GTK.onActionActivated(UnsafeMutableRawPointer(quit)) {
+            // Saves are debounced, so the newest part of a running answer may still be
+            // waiting for its write.
+            LinuxEnvironment.shared.archive.flush()
             g_application_quit(gapp)
         }
         g_action_map_add_action(vv_action_map(application), vv_action(quit))
