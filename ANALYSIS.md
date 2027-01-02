@@ -1,5 +1,25 @@
 # Vervellum research backlog
 
+Linux-only pass 2027-01-02 (swe-2-1): reviewed `origin/main` at `e38090a` with the
+ux-design GNOME/GTK/Wayland guidance, using source, tests, packaging and the macOS
+front end as the intended-parity reference. Unlike the rendered passes below, this
+host had no Linux GUI or working container, so the review is static and Linux CI is
+the real validation. Ten focused PRs are open: #369 (show attachment records in
+Linux turns), #371 (`--quit`, a desktop Quit action, Hide wording and scoped Linux
+documentation), #374 (Linux paste redaction), #375 (accessible names for icon-only
+remove/delete buttons), #376 (sweep attachments after durable thread deletion), #377
+(honest queued-question truncation), #378 (refresh visible History when detached
+runs save), #379 (run the full Linux verification gate in the tag release workflow),
+#380 (move credential reads off the asking thread and deduplicate them) and #381
+(native deletion confirmation plus Delete all history). Several overlap open PRs
+from the passes below; compare before merging. At handoff almost every check and
+GoodPrompt run was still queued, and #369's reviewer run failed before producing
+findings, so none of these should be treated as verified merely because it is open.
+Real GNOME/KDE Wayland, Orca/AT-SPI, IME, a live keyring, Flatpak installation and
+rendered layout were not available. The durable remainder is consolidated in the
+SWE 2.1 section at the end; existing items are cross-referenced rather than
+duplicated.
+
 Linux-only pass 2027-01-02 (glm-5-4): reviewed `origin/main` at `e38090a` with the
 ux-design GNOME/GTK guidance. Built the GTK front end in an Ubuntu 24.04 arm64 container
 (GTK 4.14.5, Swift 6.1.3, the CI image family), drove the real window under Xvfb with a
@@ -5120,3 +5140,94 @@ Suggested fix: re-apply the stylesheet when `preferences.reload()` changes
 
 Accept: editing `textScale` to 1.2 rescales the thread on the next render; a bad
 value is clamped as before. Effort: S.
+
+## SWE 2.1 Linux pass (2027-01-02)
+
+This pass reviewed the Linux GTK application, CLI, packaging and the shared Core at
+`e38090a`. It was a static review: the host had no Linux GUI and no working Docker
+daemon, so observations below are source-verified unless marked as needing a rendered
+or live-system check. The full `tmp.md` working document is intentionally not
+committed; this section keeps its durable implementation boundaries and cross-references.
+
+### Open implementation index
+
+| Existing backlog item or finding | Open PR | Scope and remaining boundary |
+| --- | --- | --- |
+| MF01 | #369 | Render each sent attachment's kind, name and size beneath its Linux question. This is the simpler record-only implementation; it does not sample storage state or add previews. Compare with #302 before merging either. Shared transcript export still omits attachment names. |
+| A76, part of A40 and L06 | #371 | Add `vervellum --quit`, expose the matching desktop action, rename the in-window Close button Hide, validate the action contract in CI, and scope README feature claims. A visible in-app/native Quit menu command and first-run shortcut recovery remain open. |
+| A63 | #374 | Read text paste explicitly, redact through shared `SecretRedactor`, insert the result and show the redaction count. The load-bearing GTK boundary is the `paste-clipboard` keybinding signal: when redaction is on, it must be claimed for every clipboard flavour, because GTK's default handler would otherwise insert the text flavour before the asynchronous redacted read finishes. Compare with #338 before merging either. |
+| L05 and A28 accessibility slices | #375 | Name icon-only history-delete and queue-remove controls through shared compact-button helpers. This does not settle target size, symbolic icons, composer labelling or level checked-state semantics. |
+| L09/F01 | #376 | Flush the archive deletion synchronously, then sweep only newly unreferenced attachment bytes when the trust/read-only/erase-failure gates allow it. This implements immediate erasure, but DSF01's backup-recovery policy is still not settled: the rotated `.bak` can still name the deleted thread after its bytes are gone. Do not treat this as the final retention design. |
+| SW01 below | #377 | Truncate queued questions honestly: the ellipsis counts inside the visible character budget and the full question is the row tooltip. Other clipping sites remain part of SW01. |
+| A30a freshness slice | #378 | Subscribe the panel to archive changes, hop through `GTK.onMainLoop`, and rebuild visible History only when row-visible metadata changes. This is not search, virtualization, focus preservation or a relative-date ticker. Compare with #318/#331 before merging. |
+| A40 release-gate slice | #379 | Copy the pull-request Linux verification steps into the tag workflow: release build, tests, fixtures, dependency discovery, Xvfb GTK checks, desktop validation, package/install checks and Flatpak smoke coverage. The workflow is tag-triggered, so PR CI cannot prove the edited path end to end. |
+| A17 responsiveness slice | #380 | Construct the research environment inside the research task rather than on the asking/GTK thread, and read each selected credential account once instead of once as a scalar and again through its fallback chain. Locked-keyring UX, deletion reporting, backend reporting and fully asynchronous secret-service acquisition remain A17. |
+| A13/A28/L09 privacy slice | #381 | Use native `GtkAlertDialog` confirmation with Cancel as both Escape and Return default before deleting one thread; add a visible Delete all control that erases the thread library first and attachments only after that succeeds, then reports partial failure in History. It discards live sessions so detached runs stop. It uses existing `AttachmentStore.removeAll` semantics, so N23 remains; per-thread backup policy remains DSF01. |
+
+### Cross-references rather than duplicates
+
+The rest of the pass's findings were already present in the backlog and should be
+consolidated there rather than copied into new entries:
+
+- Linux history search, keyboard navigation, eager row construction and scan cost:
+  A30a, R06, X103, X106 and DFL02. Any implementation must avoid a synchronous
+  full-library scan on every GTK keypress.
+- Settings fragility, malformed-file visibility, native setup, keyring onboarding and
+  `textScale` reload: A18c, A30, X110, X123 and X126. These are architectural UI work,
+  not documentation-only fixes.
+- Stop keyboard control and IME confirmation: A24. Do not consume Return or add a Stop
+  chord before the GTK input-method route is verified.
+- Slash completion and command discovery: A23a, L06 and X113.
+- Automation-shaped CLI output and stdin: A44, OP05 and X115. JSON needs a versioned
+  success/failure/partial-output contract, not an ad-hoc transcript wrapper.
+- Visual density, theme-contrast risk, symbolic icon treatment, level wrapping, table
+  shape and per-block layout: A27, A60h, G01, G03, G04, X116 and X117. In particular,
+  hard-coded secondary/verdict colours must be measured in rendered light, dark and
+  high-contrast Adwaita rather than adjusted by taste.
+- Full-thread rebuild cost, focus/selection loss and markup reparse cost: A20, C07 and
+  X105. Measure long synthetic threads before redesigning.
+- Resident-process memory and retained sessions/queued attachment bytes: A83 and A83a.
+  This needs a lifetime audit, not a quick eviction patch.
+- Synchronous attachment-byte writes at turn creation: C04. The ordering contract is
+  real: bytes must exist before a persisted turn can name them, so do not casually make
+  the write asynchronous.
+- Linux stderr/logging documentation, release documentation drift and secret-tool
+  onboarding: A40 and A30.
+- Duplicate-question reuse, thread export, completion notification, native GNOME search
+  and cost transparency: L08, A46, A36e, A30a and MF06. These remain delight/product
+  ideas rather than defects.
+
+Positive design to preserve: reverse-DNS desktop/D-Bus/WM-class identity is consistent;
+desktop action identifiers are deliberately matched to GAction names; validation is in
+CI; shortcut installation distinguishes a failed `gsettings` read from an empty list;
+and first-run installation does not overwrite a customised binding. Do not “fix” the
+ordinary Wayland window into a fake always-on-top overlay.
+
+### SW01 · Audit Linux text clipping for honesty
+
+Usability — nice-to-have. Queue rows are covered by open #377; the broader audit is not
+implemented.
+
+Queued questions used `prefix(90)` with no ellipsis or expansion path, making a
+copied question look shorter without saying so. The same rule applies wherever Linux
+clips or truncates user/evidence text: the ellipsis must be inside the visible budget,
+the full text must be reachable through a tooltip, detail view or copy action, and
+evidence must never be silently discarded.
+
+Suggested fix: audit `prefix`, fixed-width labels, Pango ellipsization and manual
+truncation in `LinuxPanel`/`PangoMarkup`. Prefer toolkit ellipsization for layout, and
+use explicit plain-string truncation only where markup boundaries make it necessary.
+Keep `PangoMarkup.truncated` as the pure tested rule for the manual case.
+
+Accept: synthetic long questions, attachment names, source titles and queue rows never
+look complete when they are not; full content remains available without opening a
+browser; markup-shaped text cannot break Pango escaping. Effort: S.
+
+### Verification gaps specific to this pass
+
+No claim in the open implementation index has been visually exercised on a real Linux
+desktop. In particular, verify `GtkAlertDialog` presentation and keyboard defaults,
+the redacted-paste boundary with Ctrl+V/Shift+Insert/context-menu paste, History row
+focus after refreshes, attachment row wrapping at long names, the Delete all outcome
+copy, and release workflow behavior on an actual tag. Almost all CI/review jobs were
+still queued at handoff because of infrastructure congestion; queued is not passed.
