@@ -707,16 +707,19 @@ final class LinuxPanel {
     static func queueRemovalButton(question: String,
                                    action: @escaping () -> Void) -> GTK.Widget {
         let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Remove queued question: \(String(question.prefix(90)))", on: button)
-        gtk_widget_set_tooltip_text(button, "Remove queued question")
+        let snippet = String(question.prefix(90))
+        GTK.setAccessibleLabel("Remove queued question: \(snippet)", on: button)
+        gtk_widget_set_tooltip_text(button, "Remove queued question: \(snippet)")
         return button
     }
 
     static func threadDeletionButton(named name: String,
                                      action: @escaping () -> Void) -> GTK.Widget {
         let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Delete thread: \(name)", on: button)
-        gtk_widget_set_tooltip_text(button, "Delete thread")
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = trimmed.isEmpty ? "untitled thread" : String(trimmed.prefix(90))
+        GTK.setAccessibleLabel("Delete thread: \(target)", on: button)
+        gtk_widget_set_tooltip_text(button, "Delete thread: \(target)")
         return button
     }
 

@@ -37,6 +37,28 @@ final class LinuxPanelLifecycleTests: XCTestCase {
             queue, "Remove queued question: Compare these sources"), 1)
         XCTAssertEqual(vv_test_accessible_label_matches(
             thread, "Delete thread: Earlier research"), 1)
+        XCTAssertEqual(String(cString: try XCTUnwrap(gtk_widget_get_tooltip_text(queue))),
+                       "Remove queued question: Compare these sources")
+        XCTAssertEqual(String(cString: try XCTUnwrap(gtk_widget_get_tooltip_text(thread))),
+                       "Delete thread: Earlier research")
+    }
+
+    func testThreadDeletionButtonBoundsEmptyAndLongNames() throws {
+        guard try requireDisplay() else { return }
+
+        let untitled = LinuxPanel.threadDeletionButton(named: "  ") {}
+        let long = LinuxPanel.threadDeletionButton(named: String(repeating: "x", count: 120)) {}
+        _ = g_object_ref_sink(untitled)
+        _ = g_object_ref_sink(long)
+        defer {
+            g_object_unref(untitled)
+            g_object_unref(long)
+        }
+
+        XCTAssertEqual(vv_test_accessible_label_matches(
+            untitled, "Delete thread: untitled thread"), 1)
+        XCTAssertEqual(vv_test_accessible_label_matches(
+            long, "Delete thread: " + String(repeating: "x", count: 90)), 1)
     }
 
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
