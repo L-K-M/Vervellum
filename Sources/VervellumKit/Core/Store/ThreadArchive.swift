@@ -472,6 +472,13 @@ final class ThreadArchive {
         queue.sync { (saveFailure, backupFailure) }
     }
 
+    /// The complete archive failure snapshot, safe to read from any thread.
+    /// Separate from `storageFailures()` so existing consumers keep their narrower
+    /// write/backup contract while front ends can show every storage problem.
+    func storageFailureSnapshot() -> (read: String?, erase: String?, save: String?, backup: String?) {
+        queue.sync { (readFailure, eraseFailure, saveFailure, backupFailure) }
+    }
+
     private static func saveFailureMessage(in directory: URL, file: String) -> String {
         "Could not save \(file) in \(directory.path). The file may be locked or the "
         + "folder read-only; nothing was written. Earlier threads are unchanged."

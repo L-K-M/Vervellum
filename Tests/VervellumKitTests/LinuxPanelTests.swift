@@ -72,5 +72,61 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testStorageWarningsStayAbsentWhenTheArchiveIsHealthy() {
+        XCTAssertNil(LinuxPanel.storageWarningMarkup(isReadOnly: false, readFailure: nil,
+                                                     eraseFailure: nil, saveFailure: nil,
+                                                     backupFailure: nil))
+        XCTAssertFalse(LinuxPanel.storageWarningCanRetry(eraseFailure: nil, saveFailure: nil,
+                                                         backupFailure: nil))
+    }
+
+    func testStorageWarningsNameEveryFailedOperation() {
+        let markup = LinuxPanel.storageWarningMarkup(
+            isReadOnly: false, readFailure: "Could not read threads.json.",
+            eraseFailure: "Could not delete threads.json.",
+            saveFailure: "Could not save threads.json.",
+            backupFailure: "Could not keep a backup.")
+        XCTAssertTrue(markup?.contains("Could not read") == true)
+        XCTAssertTrue(markup?.contains("Could not delete") == true)
+        XCTAssertTrue(markup?.contains("Could not save") == true)
+        XCTAssertTrue(markup?.contains("Could not keep a backup") == true)
+        XCTAssertTrue(LinuxPanel.storageWarningCanRetry(eraseFailure: "erase",
+                                                        saveFailure: "save", backupFailure: nil))
+    }
+
+    func testReadOnlyHistoryExplainsWhyThereIsNoRetry() {
+        let markup = LinuxPanel.storageWarningMarkup(isReadOnly: true, readFailure: nil,
+                                                     eraseFailure: nil, saveFailure: nil,
+                                                     backupFailure: nil)
+        XCTAssertTrue(markup?.contains("read-only") == true)
+        XCTAssertTrue(markup?.contains("newer Vervellum version") == true)
+        XCTAssertFalse(LinuxPanel.storageWarningCanRetry(eraseFailure: nil, saveFailure: nil,
+                                                         backupFailure: nil))
+    }
+
+    func testStorageFailureTextIsEscapedForMarkup() {
+        let markup = LinuxPanel.storageWarningMarkup(isReadOnly: false,
+            readFailure: "Could not read <threads> & backup.", eraseFailure: nil,
+            saveFailure: nil, backupFailure: nil)
+        XCTAssertTrue(markup?.contains("&lt;threads&gt; &amp; backup") == true)
+        XCTAssertFalse(markup?.contains("<threads>") == true)
+    }
+
+    func testTheQueueSafeStorageSnapshotIncludesReadFailures() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VervellumStorageTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("threads.json")
+        try Data("{broken".utf8).write(to: file)
+        let archive = ThreadArchive(fileURL: file)
+        let failures = archive.storageFailureSnapshot()
+        XCTAssertNotNil(failures.read)
+        XCTAssertEqual(failures.read, archive.readFailure)
+        XCTAssertNil(failures.erase)
+        XCTAssertNil(failures.save)
+        XCTAssertNil(failures.backup)
+    }
 }
 #endif
