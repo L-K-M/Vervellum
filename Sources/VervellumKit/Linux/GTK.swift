@@ -425,6 +425,13 @@ enum GTK {
         moveToEnd(adjustment)
     }
 
+    /// How far down `container` a child of it starts, as last laid out.
+    static func top(of child: Widget, in container: Widget) -> Double {
+        var bounds = graphene_rect_t()
+        guard gtk_widget_compute_bounds(child, container, &bounds) != 0 else { return 0 }
+        return Double(bounds.origin.y)
+    }
+
     static func isAtEnd(_ adjustment: UnsafeMutablePointer<GtkAdjustment>) -> Bool {
         let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
         return gtk_adjustment_get_value(adjustment) >= end - 8
