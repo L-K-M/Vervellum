@@ -288,6 +288,58 @@ final class ThreadArchive {
         scheduleSave()
     }
 
+    /// Deletes one thread and writes the result before returning.
+    ///
+    /// Publish the deletion only after the primary write succeeds. A failed write
+    /// must leave the prior pending snapshot available to retry.
+    @discardableResult
+    func deleteDurably(id: UUID) -> Bool {
+        guard isHistoryEnabled, !isReadOnly, eraseFailure == nil, libraryIsTrustworthy,
+              library.threads.contains(where: { $0.id == id }) else { return false }
+        var document = library
+        document.remove(id: id)
+        document.version = ThreadLibrary.currentVersion
+        let saved = queue.sync { () -> Bool in
+            pendingSave?.cancel()
+            pendingSave = nil
+            writeNow(document)
+            guard saveFailure == nil else { return false }
+            synchronizeRecoveryCopy()
+            return true
+        }
+        guard saved else { return false }
+        forgottenThreadIDs.insert(id)
+        library = document
+        onChange?()
+        return true
+    }
+
+    /// Ordinary rotation keeps the previous document. Explicit removal must
+    /// also retire that document or recovery can bring deleted questions back.
+    private func synchronizeRecoveryCopy() {
+        guard !rotateBackup() else { return }
+        let message = Self.backupFailureMessage(in: fileURL.deletingLastPathComponent(),
+                                                file: fileURL.lastPathComponent)
+        recordFailures(save: nil, backup: backupFailure ?? message)
+    }
+
+    /// A previous version may be the only remaining reference to an attachment.
+    /// If its contents are unknown, defer the sweep.
+    var recoveryAttachmentIDs: Set<UUID>? {
+        queue.sync {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            var ids = Set<UUID>()
+            for url in [backupURL, backupStagingURL] where fileManager.fileExists(atPath: url.path) {
+                guard let data = fileManager.contents(atPath: url.path),
+                      let document = try? decoder.decode(ThreadLibrary.self, from: data),
+                      document.version <= ThreadLibrary.currentVersion else { return nil }
+                ids.formUnion(document.threads.flatMap(\.turns).flatMap(\.attachments).map(\.id))
+            }
+            return ids
+        }
+    }
+
     func deleteAll() {
         forgottenThreadIDs.formUnion(library.threads.map(\.id))
         library.threads.removeAll()

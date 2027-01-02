@@ -294,6 +294,18 @@ enum GTK {
         init(_ call: @escaping (Dropped?) -> Void) { self.call = call }
     }
 
+    private final class AlertBox {
+        let dialog: UnsafeMutableRawPointer
+        let call: (Bool) -> Void
+
+        init(dialog: UnsafeMutableRawPointer, _ call: @escaping (Bool) -> Void) {
+            self.dialog = dialog
+            self.call = call
+        }
+
+        deinit { g_object_unref(dialog) }
+    }
+
     private final class KeyBox {
         let call: (UInt32, UInt32, Bool) -> Bool
         init(_ call: @escaping (UInt32, UInt32, Bool) -> Bool) { self.call = call }
@@ -365,6 +377,33 @@ enum GTK {
         g_timeout_add_full(0, guint(interval * 1000),
                            unsafeBitCast(trampoline, to: GSourceFunc.self), box,
                            unsafeBitCast(release, to: GDestroyNotify.self))
+    }
+
+    /// Asks before a destructive action, answering true only for its destructive button.
+    ///
+    /// Cancel is both the Escape answer and the Return default: the destructive half of
+    /// an irreversible action should never be the button a keyboard confirms by habit.
+    /// The callback runs on the main loop because the operation is begun there; GLib's
+    /// async contract calls it exactly once, which is also what balances the retained
+    /// closure below.
+    static func confirmDestructiveAction(parent: Widget,
+                                         message: String,
+                                         detail: String,
+                                         confirmLabel: String,
+                                         handler: @escaping (Bool) -> Void) {
+        guard let dialog = vv_alert_dialog_new(message, detail, "Cancel", confirmLabel)
+        else { return }
+        let box = Unmanaged.passRetained(AlertBox(dialog: dialog, handler)).toOpaque()
+        let callback: GAsyncReadyCallback = { _, result, data in
+            guard let data else { return }
+            // Retained once and released here. The alert object itself is owned by the
+            // box for the same span: `choose` is asynchronous, and lending it the only
+            // reference would let the dialog vanish before its answer arrived.
+            let alert = Unmanaged<AlertBox>.fromOpaque(data).takeRetainedValue()
+            guard let result else { return alert.call(false) }
+            alert.call(vv_alert_dialog_choice(alert.dialog, result) == 1)
+        }
+        vv_alert_dialog_choose(dialog, vv_window(parent), callback, box)
     }
 
     // MARK: Layout

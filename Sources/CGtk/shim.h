@@ -97,6 +97,39 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
+/*
+ * GtkAlertDialog's constructor is variadic, which Swift cannot call. This fixed-arity
+ * form also fixes the safe button order: cancel first and default, destructive second.
+ * GTK copies the label array into the boxed property; the strings themselves only need
+ * to survive this call.
+ */
+static inline gpointer vv_alert_dialog_new(const char *message,
+                                           const char *detail,
+                                           const char *cancel_label,
+                                           const char *destructive_label) {
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", message ? message : "");
+    if (detail) gtk_alert_dialog_set_detail(dialog, detail);
+    const char *buttons[3] = { cancel_label, destructive_label, NULL };
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, 0);
+    gtk_alert_dialog_set_default_button(dialog, 0);
+    return (gpointer)dialog;
+}
+
+/* gpointer at the boundary: the public GtkAlertDialog struct is opaque, and whether
+ * Swift imports it as an opaque or mutable pointer is exactly the sort of detail this
+ * header exists to keep out of the interface code. */
+static inline void vv_alert_dialog_choose(gpointer dialog,
+                                          GtkWindow *parent,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    gtk_alert_dialog_choose((GtkAlertDialog *)dialog, parent, NULL, callback, user_data);
+}
+
+static inline int vv_alert_dialog_choice(gpointer dialog, GAsyncResult *result) {
+    return gtk_alert_dialog_choose_finish((GtkAlertDialog *)dialog, result, NULL);
+}
+
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),

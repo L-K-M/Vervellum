@@ -20,6 +20,8 @@ final class LinuxEnvironment {
     let archive: ThreadArchive
     /// The bytes behind the attachments the threads refer to, beside the thread file.
     let attachments: AttachmentStore
+    /// The archive's own path, kept so deletion warnings can name the folder truthfully.
+    private let archiveFile: URL
 
     init(settingsFile: URL = LinuxPaths.settingsFile,
          threadsFile: URL = LinuxPaths.threadsFile,
@@ -40,17 +42,12 @@ final class LinuxEnvironment {
         self.secrets = secrets
         archive = threadArchive
         attachments = attachmentStore
+        archiveFile = threadsFile
 
         // Once, at launch, and only here. A thread stops being referenced when the
         // archive prunes it or a crash interrupted a write, and neither says so out
         // loud; sweeping by reachability at the one moment the whole library is in hand
         // costs a directory listing and cannot delete anything a thread still names.
-        //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
-        // deliberately wrong in — see `AttachmentStore.sweep`.
         //
         // Never on a library that could not be read. A corrupt or half-written thread
         // file leaves an empty library behind, and sweeping against that would delete
@@ -59,11 +56,11 @@ final class LinuxEnvironment {
         if corePreferences.historyEnabled, threadArchive.libraryIsTrustworthy {
             // Not while the file still holds threads the list leaves out: raising the
             // limit brings them back, and their pictures have to be there then.
-            if !threadArchive.hidesStoredThreads {
+            if !threadArchive.hidesStoredThreads, let recovery = threadArchive.recoveryAttachmentIDs {
                 attachmentStore.sweep(keeping: Set(threadArchive.library.threads
                     .flatMap { $0.turns }
                     .flatMap { $0.attachments }
-                    .map { $0.id }))
+                    .map { $0.id }).union(recovery))
             }
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
@@ -152,6 +149,35 @@ final class LinuxEnvironment {
         }
         // The Linux limit comes from a hand-edited file. Only apply it on
         // launch, including after an unrelated level or provider change.
+    }
+
+    /// Deletes every thread and, once the thread erase has succeeded, every stored
+    /// attachment byte. Returns the warning a panel should show when either half failed.
+    ///
+    /// The order is the privacy order, even though it looks backwards: the thread file
+    /// is the evidence that a picture still belongs to a conversation. If that file
+    /// cannot be removed, deleting the attachments first would leave the user with
+    /// threads that still exist and point at missing pictures. Once the erase has
+    /// succeeded nothing references the bytes, so keeping them would be the part of
+    /// "delete all" nobody thinks to check.
+    func deleteAllThreads() -> String? {
+        guard archive.isHistoryEnabled, archive.libraryIsTrustworthy, !archive.isReadOnly,
+              !archive.hidesStoredThreads, archive.eraseFailure == nil else {
+            return "History is unavailable or contains hidden threads. Check the settings and restart before deleting."
+        }
+        archive.deleteAll()
+        if let failure = archive.eraseFailure { return failure }
+        do {
+            try attachments.removeAll()
+            return nil
+        } catch {
+            let directory = AttachmentStore.directory(besideThreadFile: archiveFile).path
+            let message = "The threads were deleted, but their attachment folder could "
+                + "not be removed completely (\(ResearchError.safeLabel(for: error))). "
+                + "Some files may remain in \(directory)."
+            StandardErrorLog().write(.warning, message)
+            return message
+        }
     }
 
     /// Whether a thread file — or the backup that stands in for one — is still on disk.

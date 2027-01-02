@@ -143,5 +143,34 @@ final class LinuxEnvironmentTests: XCTestCase {
         XCTAssertEqual(restored.archive.library.threads.last?.turns.first?.attachments, [picture])
         XCTAssertNotNil(store.data(for: picture))
     }
+
+    /// Delete-all is a privacy promise about both halves of local history: the JSON
+    /// that names the pictures and the pictures beside it.
+    func testDeletingAllThreadsRemovesThreadAndAttachmentBytes() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VervellumDeleteAll-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let threadsFile = directory.appendingPathComponent("threads.json")
+        let environment = LinuxEnvironment(
+            settingsFile: directory.appendingPathComponent("settings.json"),
+            threadsFile: threadsFile,
+            secrets: EphemeralSecretStore())
+        let attachment = Attachment(kind: .image, name: "shot.png",
+                                    mediaType: "image/png", byteCount: 1)
+        try environment.attachments.write(Data([1]), for: attachment)
+        var turn = ResearchTurn(question: "Delete everything")
+        turn.attachments = [attachment]
+        var thread = ResearchThread()
+        thread.turns = [turn]
+        environment.archive.save(thread)
+        environment.archive.flush()
+
+        XCTAssertNil(environment.deleteAllThreads())
+
+        XCTAssertTrue(environment.archive.library.threads.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: threadsFile.path))
+        XCTAssertFalse(environment.attachments.exists(attachment))
+    }
 }
 #endif

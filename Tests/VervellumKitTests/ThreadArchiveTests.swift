@@ -531,6 +531,65 @@ final class ThreadArchiveTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
+    func testRecoveryCannotResurrectADeletedThread() throws {
+        let store = ThreadArchive(fileURL: fileURL)
+        let doomed = thread("remove")
+        let survivor = thread("keep")
+        store.save(doomed)
+        store.save(survivor)
+        store.flush()
+        XCTAssertTrue(store.deleteDurably(id: doomed.id))
+        try Data("broken".utf8).write(to: fileURL)
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL).library.threads.map(\.id), [survivor.id])
+    }
+
+    func testFailedDeletePreservesThePendingSnapshot() {
+        let manager = FailingDirectoryProbe()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 60)
+        let pending = thread("pending")
+        store.save(pending)
+        XCTAssertFalse(store.deleteDurably(id: pending.id))
+        manager.shouldFail = false
+        store.retrySave()
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL).library.threads.map(\.id), [pending.id])
+    }
+
+    func testDurableDeleteWritesTheRemovalBeforeReturning() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        let removed = thread("removed"), kept = thread("kept")
+        store.save(removed)
+        store.save(kept)
+        store.flush()
+
+        XCTAssertTrue(store.deleteDurably(id: removed.id))
+        XCTAssertEqual(store.library.threads.map(\.id), [kept.id])
+        XCTAssertEqual(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads.map(\.id),
+                       [kept.id])
+    }
+
+    func testDurableDeleteRollsBackWhenTheWriteFails() {
+        let seed = ThreadArchive(fileURL: fileURL, debounce: 0)
+        let removed = thread("removed"), kept = thread("kept")
+        seed.save(removed)
+        seed.save(kept)
+        seed.flush()
+
+        let manager = FlakyFileManager()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 0)
+        XCTAssertFalse(store.deleteDurably(id: removed.id))
+        XCTAssertEqual(Set(store.library.threads.map(\.id)), [removed.id, kept.id])
+        XCTAssertNotNil(store.storageFailures().save)
+        XCTAssertEqual(Set(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads.map(\.id)),
+                       [removed.id, kept.id])
+
+        manager.createDirectoryFailures = 0
+        store.save(removed)
+        store.flush()
+        XCTAssertNil(store.storageFailures().save)
+        XCTAssertTrue(ThreadArchive(fileURL: fileURL, debounce: 0).library.threads
+            .contains { $0.id == removed.id })
+    }
+
     func testReenablingHistoryDoesNotRestoreErasedActiveThreads() {
         let store = ThreadArchive(fileURL: fileURL, debounce: 0)
         let active = thread("active")

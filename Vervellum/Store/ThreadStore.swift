@@ -375,7 +375,8 @@ final class ThreadStore: ObservableObject {
         // reading it would find a deleted thread's attachments still referenced and keep
         // them until the next launch. The error direction is safe, which is exactly why
         // it would never be noticed.
-        attachmentStore.sweep(keeping: liveAttachmentIDs)
+        guard let recovery = archive.recoveryAttachmentIDs else { return }
+        attachmentStore.sweep(keeping: liveAttachmentIDs.union(recovery))
     }
 
     /// The attachments the library's turns still name.
