@@ -500,7 +500,7 @@ enum GTK {
             if response == 1 { box.action() }
         }
         vv_confirmation_choose(dialog, vv_window(parent), callback,
-                               Unmanaged.passUnretained(box).toOpaque())
+                               box.toOpaque())
     }
 
     /// Attaches a key controller in the default bubble phase.
