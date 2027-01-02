@@ -228,8 +228,9 @@ vouch for, and it is handled on those terms:
 - **Sent inline, never uploaded.** An image travels as a `data:` URL in the request body.
   The alternative — putting the user's screenshot somewhere public to get a link for it
   — is the opposite of what the rest of this document promises.
-- **Sent once.** An attachment goes with the turn it was attached to and no other. Later
-  turns in the thread carry its name only.
+- **One turn.** An attachment goes with the turn it was attached to and no other. Later
+  turns in the thread carry its name only. The Agent loop may include images
+  in each step of that turn, up to 16 steps.
 - **Bounded.** Images are capped at 4 MB and refused above it rather than silently
   scaled; an attached file contributes a bounded amount of text, truncated with a
   visible marker so the model is never handed a fragment presented as a whole file.
@@ -253,8 +254,9 @@ vouch for, and it is handled on those terms:
 
 ### Captured and pasted text
 
-Text pasted into the composer is scanned before it reaches the composer, on macOS
-and Linux. On macOS the same scan covers the selection that the optional "research the
+By default macOS and Linux scan ordinary text pastes before insertion.
+On GTK this applies to the paste-clipboard signal. Primary-selection middle-click
+and text drops can bypass the signal. On macOS the same scan covers the selection that the optional "research the
 selection" shortcut reads through the Accessibility API. One setting controls both
 capture paths, and it is on by default even when the shortcut is off. The text is
 scanned for credential-shaped values — vendor-prefixed keys, `Authorization` headers,

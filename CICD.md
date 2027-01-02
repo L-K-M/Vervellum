@@ -78,10 +78,10 @@ in the shared core compiles fine on a Mac and fails here immediately.
 
 ## Releases (`release.yml`)
 
-Pushing a `v*` tag runs the same Linux executable, provider, GTK lifecycle,
-desktop-entry, dependency and package-installation checks as pull-request CI before
-building and installing the Debian package, then repacks it as a Flatpak and an
-`.rpm` and tests both. The macOS job downloads the three Linux artifacts before
+Pushing a `v*` tag builds the Linux executable and runs the shared tests, provider
+fixtures, launch and quit checks, GTK lifecycle tests, and desktop action checks.
+It then builds the Debian package, verifies its contents and dependencies, installs
+it, and tests the Flatpak and RPM made from that package. The macOS job downloads the three Linux artifacts before
 publishing all five files together.
 
 Run `ruby Tests/Integration/release_versions.rb` on macOS to check both version
