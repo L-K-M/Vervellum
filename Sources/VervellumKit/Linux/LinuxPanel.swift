@@ -71,8 +71,28 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
-    // Empty-state redraws must not repeatedly launch keyring processes.
-    private var cachedEmptyState: String?
+    /// What the thread area says while there is no thread, and what a failure
+    /// shown before the panel is configured says under it. Gathered once and
+    /// kept until something it reads changes: the readiness check asks the
+    /// secret store, which is a `secret-tool` process and, on a locked keyring,
+    /// a prompt, and an empty-state redraw must not launch it again and again.
+    private var cachedEmptyState: EmptyState?
+
+    /// The facts behind the empty thread area, gathered so the secret store is
+    /// asked once rather than per redraw.
+    struct EmptyState {
+        /// Why a question cannot be answered yet, in the shared readiness check's
+        /// words. Empty once the panel is configured.
+        var problems: [String]
+        var settingsPath: String
+        var keysBackend: String
+        /// Whether a summon shortcut is known to be bound.
+        var shortcutInstalled: Bool
+        /// Whether this install can bind one itself.
+        var canInstallShortcut: Bool
+        var introduction: String
+        var keys: String
+    }
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
     /// itself, so starting a second chain — a queued question beginning its run
@@ -766,9 +786,9 @@ final class LinuxPanel {
             renderHistory()
         } else {
             if active.thread.turns.isEmpty {
-                let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
-                cachedEmptyState = markup
-                GTK.append(threadBox, GTK.markupLabel(markup))
+                let state = cachedEmptyState ?? Self.emptyState(environment: environment)
+                cachedEmptyState = state
+                GTK.append(threadBox, emptyStateView(state))
             }
 
             for turn in active.thread.turns {
@@ -932,6 +952,14 @@ final class LinuxPanel {
         }
         if let failure = turn.failure {
             GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure)))
+            // A question asked before the panel was configured replaces the one
+            // screen that said where to fix it. The guidance goes under the
+            // failure, or "Try again" is a button with nothing to try again with.
+            let state = cachedEmptyState ?? Self.emptyState(environment: environment)
+            cachedEmptyState = state
+            if !state.problems.isEmpty {
+                GTK.append(box, configurationView(state))
+            }
         }
         // One click re-asks, as on macOS. Retyping the question was the only recourse
         // before, and the composer had been cleared on submit.
@@ -1054,37 +1082,106 @@ final class LinuxPanel {
         }
     }
 
-    private static func emptyStateMarkup(environment: LinuxEnvironment) -> String {
+    private static func emptyState(environment: LinuxEnvironment) -> EmptyState {
         let settings = environment.preferences.providerSettings
         let level = environment.preferences.researchLevel
-        let problems = ProviderReadiness.problems(settings: settings,
-                                                  level: level,
-                                                  secrets: environment.secrets)
-        guard problems.isEmpty else {
-            return "<span weight=\"bold\">Not configured yet</span>\n\n"
-                + GTK.escape(problems.joined(separator: " ")) + "\n\n"
-                + GTK.escape("Edit \(LinuxPaths.display(LinuxPaths.settingsFile)) to resolve the items above. "
-                             + "When a configured provider needs a key, store it with secret-tool "
-                             + "or export VERVELLUM_MODEL_KEY / VERVELLUM_SEARCH_KEY. Keys are read from "
-                             + environment.secrets.backendDescription + ".")
-        }
         // The hint follows the preference; a hint that says the opposite of what Return
         // does reads as the app being broken. Shift- and Alt-Return add a line either
         // way, so the off-variant points at Ctrl-Return as the asking key instead.
         let keys = environment.preferences.submitOnReturn
             ? "Return asks · Shift-Return adds a line"
-            : "Return adds a line · Ctrl-Return asks"
+            : "Return adds a line · Ctrl-Return always asks"
         let introduction = level.searches
             ? "Vervellum plans web searches, runs them, then writes an answer that cites "
                 + "only what it found — and grades its own claims against that evidence."
             : "No search sends the question only to the selected model. It does not "
                 + "search, cite sources, or run the evidence assessment."
-        return "<span weight=\"bold\">Ask a question.</span>\n\n"
-            + GTK.escape(introduction)
-            + "\n\n<span size=\"small\">"
-            + GTK.escape(keys + " · Ctrl-Return always asks · Esc clears, then closes · "
-                         + "/ for commands")
-            + "</span>"
+        return EmptyState(
+            problems: ProviderReadiness.problems(settings: settings, level: level,
+                                                 secrets: environment.secrets),
+            settingsPath: LinuxPaths.display(LinuxPaths.settingsFile),
+            keysBackend: environment.secrets.backendDescription,
+            shortcutInstalled: ShortcutInstaller.isInstalled(environment.preferences),
+            canInstallShortcut: !LinuxPaths.isFlatpak,
+            introduction: introduction,
+            keys: keys + " · Ctrl-Return always asks · Esc clears, then closes · / for commands")
+    }
+
+    /// The empty thread area: how to start when the panel is ready, how to make
+    /// it ready when it is not, and how to summon it where no key is bound.
+    private func emptyStateView(_ state: EmptyState) -> GTK.Widget {
+        let box = GTK.verticalBox(spacing:12)
+        if state.problems.isEmpty {
+            GTK.append(box, GTK.markupLabel(
+                "<span weight=\"bold\">Ask a question.</span>\n\n"
+                + GTK.escape(state.introduction)
+                + "\n\n<span size=\"small\">" + GTK.escape(state.keys) + "</span>"))
+        } else {
+            GTK.append(box, configurationView(state))
+        }
+        // On a GNOME desktop the first launch binds a key and this never shows.
+        // On every other desktop, and in a Flatpak, nothing is bound and the
+        // only word of it was a line on stderr that a desktop launch has no
+        // terminal to show.
+        if !state.shortcutInstalled {
+            GTK.append(box, shortcutView(state))
+        }
+        return box
+    }
+
+    /// Where to fix the configuration: one line per problem, the file on a line
+    /// of its own with a way to copy it, and where keys are read from.
+    private func configurationView(_ state: EmptyState) -> GTK.Widget {
+        let box = GTK.verticalBox(spacing:6)
+        GTK.append(box, GTK.markupLabel("<span weight=\"bold\">Not configured yet</span>"))
+        GTK.append(box, GTK.markupLabel(
+            state.problems.map { "• " + GTK.escape($0) }.joined(separator: "\n")))
+        GTK.append(box, copyableLine("Edit ", state.settingsPath, " to resolve the items above.",
+                                     copyLabel: "Copy path"))
+
+        // Keys: where they are read from, and the way out for a machine without
+        // a keyring. One sentence each; the old paragraph said both twice.
+        GTK.append(box, GTK.markupLabel(GTK.escape("Keys are read from \(state.keysBackend). "
+            + "Or export VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY.")))
+        return box
+    }
+
+    /// The key that is not bound, and the command to bind: a label and a button
+    /// that puts the command on the clipboard, since it is longer than a reader
+    /// wants to retype.
+    private func shortcutView(_ state: EmptyState) -> GTK.Widget {
+        let box = GTK.verticalBox(spacing:6)
+        // The words escaped and the command not: the command is the panel's own
+        // markup, and escaping the whole sentence showed the tags as text.
+        let lead = state.canInstallShortcut
+            ? GTK.escape("No keyboard shortcut yet. On GNOME, run ")
+                + "<tt>vervellum --install-shortcut</tt>"
+                + GTK.escape("; anywhere else, add one in your desktop's keyboard settings that runs:")
+            : GTK.escape("No keyboard shortcut yet. In your desktop's keyboard settings, add one that runs:")
+        GTK.append(box, GTK.markupLabel(lead))
+        GTK.append(box, copyableLine("", ShortcutInstaller.command, "", copyLabel: "Copy command"))
+        return box
+    }
+
+    /// A line with a `copy`-able run in monospace and a button that copies it.
+    /// `done` is what the button says afterwards; the next redraw restores it.
+    private func copyableLine(_ before: String, _ copying: String, _ after: String,
+                              copyLabel: String) -> GTK.Widget {
+        let row = GTK.horizontalBox(spacing:8)
+        let label = GTK.markupLabel(GTK.escape(before) + "<tt>" + GTK.escape(copying) + "</tt>"
+                                    + GTK.escape(after))
+        gtk_widget_set_hexpand(label, 1)
+        gtk_label_set_xalign(vv_label(label), 0)
+        GTK.append(row, label)
+        let text = copying
+        let button = gtk_button_new_with_label(copyLabel)!
+        GTK.onSignal(UnsafeMutableRawPointer(button), "clicked") { [weak self] in
+            guard let self else { return }
+            GTK.setClipboardText(self.composer, text)
+            GTK.setButtonTitle(button, "Copied")
+        }
+        GTK.append(row, button)
+        return row
     }
 
     /// The panel's stylesheet, with the thread scaled by the shared `textScale`

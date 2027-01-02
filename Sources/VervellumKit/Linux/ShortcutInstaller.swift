@@ -26,6 +26,12 @@ enum ShortcutInstaller {
     static let defaultAccelerator = "<Control><Alt><Super>space"
     private static let installedKey = "shortcutInstalled"
 
+    /// Whether this install has bound the shortcut, or believes it has: the flag
+    /// `installOnFirstRun` records on success and nothing else writes.
+    static func isInstalled(_ preferences: CorePreferences) -> Bool {
+        preferences.rawBool(installedKey) ?? false
+    }
+
     private static let listSchema = "org.gnome.settings-daemon.plugins.media-keys"
     private static let itemSchema = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
     private static let basePath = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
