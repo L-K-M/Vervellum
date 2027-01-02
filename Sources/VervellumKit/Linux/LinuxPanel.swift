@@ -631,9 +631,7 @@ final class LinuxPanel {
                 legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
         case .openSettings:
             clearComposerAndAttachments()
-            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next question reloads provider and behavior settings. "
-                         + "Restart Vervellum to apply a new text size.")
+            appendNotice(Self.settingsNotice(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile)))
         case .openHistory:
             clearComposerAndAttachments()
             showsHistory = true
@@ -721,6 +719,12 @@ final class LinuxPanel {
         environment.preferences.providerSettings = settings
         cachedEmptyState = nil
         appendNotice(ComposerCommand.modelListing(settings))
+    }
+
+    static func settingsNotice(settingsFile: String) -> String {
+        "Settings live in `\(settingsFile)`. "
+            + "Edit it and the next question reloads provider and behavior settings. "
+            + "Restart Vervellum to apply a new text size or saved thread limit."
     }
 
     /// Applies a hand-edited Linux settings file without requiring a relaunch. Appearance

@@ -147,6 +147,15 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testSettingsNoticeDistinguishesReloadFromRestart() {
+        let message = LinuxPanel.settingsNotice(settingsFile: "~/custom/settings.json")
+        XCTAssertTrue(message.contains("~/custom/settings.json"))
+        XCTAssertTrue(message.contains("next question"))
+        XCTAssertTrue(message.contains("Restart"))
+        XCTAssertTrue(message.contains("text size"))
+        XCTAssertTrue(message.contains("thread limit"))
+    }
+
     func testSuggestionsOfferWhatTheHelpTeaches() {
         XCTAssertEqual(LinuxPanel.suggestions(for: "/mo").map(\.name), ["model"])
         XCTAssertFalse(LinuxPanel.suggestions(for: "/").map(\.name).contains("settings"))
