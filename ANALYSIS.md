@@ -770,8 +770,9 @@ The Pango parser tries `**` before `*`, so `***bold italic***` can pair the wron
 
 Step-5-2 implementation is open in #297. Linux CI confirmed the test-only
 baseline produced `<b>*bold italic</b>*`; the fix considers `***` before `**`
-and keeps incomplete runs literal. Final CI and rendered GTK inspection remain
-pending, so this item stays until the PR lands.
+and keeps incomplete runs literal. The Linux build, shared tests, provider
+fixtures and GTK lifecycle job passed; Flatpak/RPM jobs and rendered GTK
+inspection remain pending, so this item stays until the PR lands.
 
 Suggested fix: Count delimiter runs or prefer the longest delimiter at a shared position. Verify other nested Linux emphasis, not merely emphasis across citations.
 
@@ -1811,8 +1812,10 @@ spawn on empty renders is resolved by #132's cached probe; B108's backend record
 is carried by A17.
 
 Step-5-2's #295 implements the CLI/desktop quit slice with plain GApplication so
-quitting needs no display, plus isolated D-Bus/Xvfb integration checks. Final CI
-is pending; the visible native Quit command and README platform scoping remain.
+quitting needs no display, plus isolated D-Bus/Xvfb integration checks. The
+Linux build, shared tests, launch/quit integration and GTK lifecycle job passed;
+Flatpak/RPM jobs remain queued. The visible native Quit command and README
+platform scoping remain.
 
 Suggested fix: CLI flag plus desktop action wired to the existing GAction; README
 platform scoping.
