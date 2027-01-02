@@ -72,6 +72,11 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseKeyBox)
     }
 
+    private final class ShortcutBox {
+        let call: () -> Bool
+        init(_ call: @escaping () -> Bool) { self.call = call }
+    }
+
     /// Runs `handler` for a key anywhere in `window`, before the focused widget sees it.
     /// Returning false passes the key on.
     ///
@@ -297,11 +302,6 @@ enum GTK {
         Unmanaged<KeyBox>.fromOpaque(data).release()
     }
 
-    private final class ShortcutBox {
-        let call: () -> Bool
-        init(_ call: @escaping () -> Bool) { self.call = call }
-    }
-
     private final class LinkBox {
         let call: (String) -> Bool
         init(_ call: @escaping (String) -> Bool) { self.call = call }
@@ -424,6 +424,13 @@ enum GTK {
         gtk_label_set_markup(vv_label(label), markup)
     }
 
+    /// Scrolls by whole pages, less a little so a line stays in view to read on from.
+    static func scroll(_ scroller: Widget, byPages pages: Double) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment)
+                                 + pages * gtk_adjustment_get_page_increment(adjustment))
+    }
+
     /// A scroller that grows with its content up to `maxHeight`, then scrolls.
     ///
     /// `propagate-natural-height` plus `max-content-height` is the whole supported
@@ -447,13 +454,6 @@ enum GTK {
         let value = gtk_adjustment_get_value(adjustment)
         let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
         return value >= end - 8
-    }
-
-    /// Scrolls by whole pages, less a little so a line stays in view to read on from.
-    static func scroll(_ scroller: Widget, byPages pages: Double) {
-        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
-        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment)
-                                 + pages * gtk_adjustment_get_page_increment(adjustment))
     }
 
     /// Scrolls to the end of the content. Call from an idle after a rebuild, once
