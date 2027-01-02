@@ -1052,7 +1052,7 @@ final class LinuxPanel {
             let image = pending.attachment.kind == .image
             GTK.append(row, GTK.icon(image ? "image-x-generic-symbolic" : "text-x-generic-symbolic"))
             let glyph = image ? "Image" : (pending.attachment.kind == .text ? "Text" : "File")
-            let label = GTK.markupLabel(
+            let label = GTK.interfaceLabel(
                 "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
             gtk_widget_set_hexpand(label, 1)
@@ -1080,7 +1080,7 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         let showsLimit = queued.count >= ResearchSession.maxQueued
         if showsLimit, queueLimitLabel == nil {
-            let warning = GTK.markupLabel(
+            let warning = GTK.interfaceLabel(
                 "<span size=\"small\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove a question.</span>")
@@ -1174,14 +1174,15 @@ final class LinuxPanel {
     }
 
     static func attachmentRemovalLabel(for name: String) -> String {
-        "Remove \(flattened(name)) attachment"
+        let target = flattened(name)
+        return target.isEmpty ? "Remove attachment" : "Remove \(target) attachment"
     }
 
     static func queuedQuestionRemovalLabel(for question: String) -> String {
         let text = flattened(question)
         return text.isEmpty
             ? "Remove queued question"
-            : "Remove queued question: \(String(text.prefix(80)))"
+            : "Remove queued question: \(PangoMarkup.truncated(text, to: 90))"
     }
 
     static func historyDeletionLabel(for title: String) -> String {

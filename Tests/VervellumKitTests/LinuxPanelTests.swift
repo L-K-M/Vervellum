@@ -108,6 +108,13 @@ final class LinuxPanelTests: XCTestCase {
                        "Remove report.pdf attachment")
     }
 
+    func testQueueRemovalNameSignalsWhenItsTextWasClipped() {
+        let long = String(repeating: "a", count: 100)
+        XCTAssertEqual(LinuxPanel.queuedQuestionRemovalLabel(for: long),
+                       "Remove queued question: " + long.prefix(89) + "…")
+        XCTAssertEqual(LinuxPanel.attachmentRemovalLabel(for: "  "), "Remove attachment")
+    }
+
     func testRetryControlTracksRunningState() {
         XCTAssertEqual(LinuxPanel.retryControlState(isRunning: false),
                        LinuxPanel.RetryControlState(sensitive: true,
