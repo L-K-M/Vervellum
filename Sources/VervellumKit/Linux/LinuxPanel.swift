@@ -1147,9 +1147,7 @@ final class LinuxPanel {
                 GTK.append(box, GTK.markupLabel(attachments))
             }
             // Honor the same preference as macOS; the status bar still shows activity.
-            if environment.preferences.showProcessTrail
-                && (!turn.stage.isTerminal || !turn.searches.isEmpty
-                    || !turn.reading.isEmpty || turn.stage == .failed) {
+            if Self.showsTrail(for: turn, preference: environment.preferences.showProcessTrail) {
                 GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn)))
             }
         }
@@ -1159,25 +1157,6 @@ final class LinuxPanel {
         }
         if let failure = turn.failure {
             GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure)))
-        }
-        // One click re-asks, as on macOS. Retyping the question was the only recourse
-        // before, and the composer had been cleared on submit.
-        // `isRetryable` is the same property `ResearchSession.retry` guards on, so
-        // a turn it would refuse never shows the button that asks for it.
-        if turn.failure != nil || turn.stage == .cancelled, turn.isRetryable {
-            let retry = GTK.button("Try again") { [weak self] in
-                // Refused while a run is in flight — `retry` would no-op, but the
-                // scroll flag would already be set, and the next render would jump
-                // for a question that was never re-asked.
-                guard let self, !self.active.isRunning else { return }
-                self.reloadSettings()
-                // Set before the call: retrying appends and publishes synchronously,
-                // so the render that runs inside it must already know to follow.
-                self.scrollToNewest = true
-                self.active.retry(turn.id)
-            }
-            gtk_widget_set_halign(retry, GTK_ALIGN_START)
-            GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {
             let answer = answerView(turn.answer, sources: turn.sources)
@@ -1209,6 +1188,29 @@ final class LinuxPanel {
                     GTK.append(box, answerView(draft, sources: turn.sources).widget)
                 }
             }
+        }
+        // One click re-asks, as on macOS. Retyping the question was the only recourse
+        // before, and the composer had been cleared on submit.
+        // `isRetryable` is the same property `ResearchSession.retry` guards on, so
+        // a turn it would refuse never shows the button that asks for it.
+        //
+        // After the answer, not before it: a stopped turn keeps the paragraph it
+        // had written, and a button between the question and that paragraph read
+        // as if the text below it were the button's.
+        if turn.failure != nil || turn.stage == .cancelled, turn.isRetryable {
+            let retry = GTK.button("Try again") { [weak self] in
+                // Refused while a run is in flight — `retry` would no-op, but the
+                // scroll flag would already be set, and the next render would jump
+                // for a question that was never re-asked.
+                guard let self, !self.active.isRunning else { return }
+                // Set before the call: retrying appends and publishes synchronously,
+                // so the render that runs inside it must already know to follow.
+                self.scrollToNewest = true
+                self.reloadSettings()
+                self.active.retry(turn.id)
+            }
+            gtk_widget_set_halign(retry, GTK_ALIGN_START)
+            GTK.append(box, retry)
         }
         if let findings = PangoMarkup.findings(turn.findings) {
             GTK.append(box, GTK.markupLabel(findings))
@@ -1277,6 +1279,21 @@ final class LinuxPanel {
         }
         GTK.openLink(uri)
         return true
+    }
+
+    /// Whether a turn draws its trail under the process-trail preference.
+    ///
+    /// A finished turn shows one only when there is something to say, with two
+    /// exceptions that are the whole point of the line: a failed turn, for the
+    /// failure, and a stopped one, for the word "Stopped". A stopped turn has
+    /// often run no search and written no reading, and without its trail its
+    /// truncated paragraph sat under the question looking exactly like a complete
+    /// answer that happened to end mid-sentence: nothing said its claims were
+    /// never checked.
+    static func showsTrail(for turn: ResearchTurn, preference: Bool) -> Bool {
+        guard preference else { return false }
+        return !turn.stage.isTerminal || !turn.searches.isEmpty || !turn.reading.isEmpty
+            || turn.stage == .failed || turn.stage == .cancelled
     }
 
     /// The turn `/copy` means: the last real question's transcript. A panel notice
