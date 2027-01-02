@@ -87,6 +87,42 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "even a same-length edit makes the delayed paste stale")
     }
 
+    func testHistoryKeepsKeyboardFocusWhenABackgroundTurnReordersRows() throws {
+        guard try requireDisplay() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let archive = ThreadArchive(fileURL: directory.appendingPathComponent("threads.json"))
+        var first = ResearchThread()
+        first.turns = [ResearchTurn(question: "Tides")]
+        var second = ResearchThread()
+        second.turns = [ResearchTurn(question: "Clouds")]
+        archive.save(first)
+        archive.save(second)
+        defer { archive.flush() }
+        let history = LinuxHistoryView(archive: archive, onOpen: { _ in XCTFail() },
+                                       onDelete: { _ in XCTFail() }, onDeleteAll: {}, onBack: {})
+        let window = try XCTUnwrap(gtk_window_new())
+        gtk_window_set_child(vv_window(window), history.widget)
+        defer { gtk_window_destroy(vv_window(window)) }
+        history.show()
+        XCTAssertEqual(vv_test_accessible_label_matches(history.search, "Search questions, answers and sources"), 1)
+        let row = try XCTUnwrap(gtk_widget_get_first_child(history.rows))
+        let delete = try XCTUnwrap(gtk_widget_get_last_child(row))
+        XCTAssertEqual(vv_test_accessible_label_matches(delete, "Delete thread: Clouds"), 1)
+        gtk_widget_grab_focus(delete)
+        XCTAssertEqual(gtk_window_get_focus(vv_window(window)), delete)
+
+        // While the window is inactive has_focus is false even for the
+        // control GTK intends to focus when the reader comes back.
+        first.turns.append(ResearchTurn(question: "New turn"))
+        archive.save(first)
+        history.refresh()
+        let updated = try XCTUnwrap(gtk_widget_get_last_child(history.rows))
+        let restored = try XCTUnwrap(gtk_widget_get_last_child(updated))
+        XCTAssertEqual(vv_test_accessible_label_matches(restored, "Delete thread: Clouds"), 1)
+        XCTAssertEqual(gtk_window_get_focus(vv_window(window)), restored)
+    }
+
     func testHistoryUsesTheCurrentFilteredThreadAndAsksBeforeDeletion() throws {
         guard try requireDisplay() else { return }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

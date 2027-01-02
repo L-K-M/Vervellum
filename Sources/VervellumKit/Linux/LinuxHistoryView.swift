@@ -95,10 +95,11 @@ final class LinuxHistoryView {
 
         // A removed control should hand focus to its neighbour. Never move
         // focus away from the field when a search or a live run updates rows.
+        // is_focus also sees GTK's saved focus in an inactive window.
         let focused = snapshots.enumerated().compactMap { index, item -> (Int, UUID, Bool)? in
             guard let pair = controls[item.id] else { return nil }
-            if gtk_widget_has_focus(pair.open) != 0 { return (index, item.id, false) }
-            if gtk_widget_has_focus(pair.delete) != 0 { return (index, item.id, true) }
+            if gtk_widget_is_focus(pair.open) != 0 { return (index, item.id, false) }
+            if gtk_widget_is_focus(pair.delete) != 0 { return (index, item.id, true) }
             return nil
         }.first
         GTK.removeAllChildren(of: rows)
