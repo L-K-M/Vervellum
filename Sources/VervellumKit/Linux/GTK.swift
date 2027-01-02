@@ -502,6 +502,12 @@ enum GTK {
         return String(cString: raw)
     }
 
+    /// Calls back after every change to a text view's text, typed or set.
+    static func onTextChanged(_ view: Widget, _ handler: @escaping () -> Void) {
+        guard let buffer = gtk_text_view_get_buffer(vv_text_view(view)) else { return }
+        onSignal(UnsafeMutableRawPointer(buffer), "changed", handler)
+    }
+
     static func setText(_ view: Widget, _ value: String) {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
     }
@@ -542,6 +548,15 @@ enum GTK {
     }
 
     static func isEscape(_ keyval: UInt32) -> Bool { keyval == vv_key_escape() }
+    static func isTab(_ keyval: UInt32) -> Bool { keyval == UInt32(GDK_KEY_Tab) }
+    /// True for up, false for down, nil for any other key.
+    static func verticalArrow(_ keyval: UInt32) -> Bool? {
+        switch Int32(bitPattern: keyval) {
+        case GDK_KEY_Up, GDK_KEY_KP_Up: return true
+        case GDK_KEY_Down, GDK_KEY_KP_Down: return false
+        default: return nil
+        }
+    }
     /// Intercepts plain Control-V only. `shortcutMatches` comes from GDK's event matcher,
     /// which understands keyboard groups; the explicit modifier checks preserve
     /// Control-Shift-V as a distinct gesture even when Caps Lock changes the keyval.
