@@ -579,4 +579,28 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertEqual(session.persistableThread.turns, [real])
         XCTAssertEqual(session.persistableThread.updatedAt, original)
     }
+
+    func testARealTurnStillAdvancesUpdatedAt() {
+        let hops = HopQueue()
+        let original = Date(timeIntervalSince1970: 1_700_000_000)
+        var thread = ResearchThread()
+        thread.updatedAt = original
+        let session = ResearchSession(
+            thread: thread,
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: EphemeralSecretStore(),
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, _, _ in StubRunner() },
+            deliver: hops.deliver,
+            after: immediateAfter)
+
+        session.ask("Real question")
+
+        XCTAssertGreaterThan(session.thread.updatedAt, original)
+        hops.expect(2)
+        hops.drain()
+    }
 }

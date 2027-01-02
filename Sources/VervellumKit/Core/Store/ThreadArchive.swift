@@ -255,11 +255,17 @@ final class ThreadArchive {
     func save(_ thread: ResearchThread) {
         guard isHistoryEnabled, !forgottenThreadIDs.contains(thread.id) else { return }
         let existing = library.threads.first { $0.id == thread.id }
-        guard existing != thread else { return }
+        if let existing, existing == thread {
+            // Do not reorder history or publish for an unchanged snapshot, but keep
+            // the write path armed: an earlier debounced write may have failed, and
+            // writeNow will still skip the disk work when the file already matches.
+            scheduleSave()
+            return
+        }
         // Summoning a blank thread and showing a local notice is not a conversation.
         // Save real changes and removal of an existing thread, but do not create a file
         // or rotate its backup for an empty thread that has never been archived.
-        guard existing != nil || !thread.isEmpty else { return }
+        if existing == nil, thread.isEmpty { return }
         library.upsert(thread, keeping: keptThreads)
         onChange?()
         scheduleSave()
