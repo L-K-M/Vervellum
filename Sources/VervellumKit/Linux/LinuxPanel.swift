@@ -39,6 +39,10 @@ final class LinuxPanel {
     /// from the reader's point of view except its remove button, which is activated
     /// from outside itself.
     private let queueBox: GTK.Widget
+    /// The paste-redaction count, above the composer while the words it belongs to
+    /// are still there. Hidden when there is nothing to say: an always-visible empty
+    /// label still takes vertical space in GTK.
+    private let redactionLabel: GTK.Widget
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
     /// The buttons themselves, in ladder order, built once and then retitled in place.
@@ -110,6 +114,7 @@ final class LinuxPanel {
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
+        redactionLabel = GTK.markupLabel("")
         levelBox = GTK.horizontalBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
         // Created without a handler: `wireComposer` attaches the real one once `self`
@@ -206,6 +211,9 @@ final class LinuxPanel {
         GTK.append(footer, statusLabel)
         GTK.append(footer, queueBox)
         GTK.append(footer, attachmentBox)
+        gtk_widget_set_visible(redactionLabel, 0)
+        gtk_label_set_xalign(vv_label(redactionLabel), 0)
+        GTK.append(footer, redactionLabel)
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
@@ -298,7 +306,15 @@ final class LinuxPanel {
             // should not have said otherwise on the way in.
             return self.receive(dropped)
         }
-        GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
+        // The text view's keybinding signal is the paste boundary, not Ctrl-V itself:
+        // it also covers Shift-Insert, a context-menu paste and a programmatic emission,
+        // and stopping it before the default handler is what prevents an unredacted
+        // copy from racing the asynchronous read below.
+        GTK.onPasteClipboard(composer) { [weak self] in
+            guard let self else { return false }
+            return self.interceptClipboardPaste()
+        }
+        GTK.observeKeys(composer) { [weak self] keyval, modifiers in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
                 // The order a user expects to be able to undo things: leave the
@@ -320,37 +336,10 @@ final class LinuxPanel {
                     // emptied the field and left a screenshot attached would send it
                     // with the next question.
                     self.pendingAttachments = []
+                    self.clearRedactionNotice()
                     self.renderAttachments()
                 }
                 return true
-            }
-            // Control-V, but only when the clipboard is carrying something a text view
-            // cannot show. `readClipboard` answers false for text, and the key then goes
-            // to GTK, which pastes it exactly as it always did.
-            //
-            // Text wins outright, which is a decision and not an oversight. Browsers and
-            // office suites put a text or HTML flavour on the clipboard *beside* a copied
-            // picture, so preferring the image would turn "copy this paragraph" into "attach
-            // a screenshot of it" — a paste that silently does something else is worse than
-            // one that cannot reach a flavour. Dragging the image instead is unaffected: a
-            // drop offers files and textures alone.
-            if GTK.shouldInterceptPaste(shortcutMatches: pasteShortcutMatches,
-                                        controlPressed: GTK.hasControl(modifiers),
-                                        shiftPressed: GTK.hasShift(modifiers)) {
-                return GTK.readClipboard(self.composer) { [weak self] dropped in
-                    guard let self else { return }
-                    guard let dropped else {
-                        // The key was taken — the clipboard said it was holding a file
-                        // or a picture — and then the read produced nothing: it changed
-                        // under us, or what it held could not be encoded. Said out loud,
-                        // because a Ctrl-V that does nothing at all is the worst of the
-                        // three outcomes.
-                        self.appendNotice("The clipboard's contents could not be read. "
-                                          + "Try copying it again.")
-                        return
-                    }
-                    self.receive(dropped)
-                }
             }
             guard GTK.isReturn(keyval) else { return false }
             // Shift- and Alt-Return always break a line, whichever way the
@@ -373,6 +362,67 @@ final class LinuxPanel {
         }
     }
 
+    /// Claims one paste-clipboard emission when the clipboard's offer makes it ours.
+    ///
+    /// The route has to be chosen synchronously: claiming the signal is what suppresses
+    /// GTK's own paste, while the contents themselves are read asynchronously afterwards.
+    /// Both reads re-probe the clipboard, so a clipboard that changes between the two
+    /// steps falls back to the default paste rather than being swallowed.
+    private func interceptClipboardPaste() -> Bool {
+        switch Self.pasteRoute(files: GTK.clipboardHasFiles(composer),
+                               text: GTK.clipboardHasText(composer),
+                               image: GTK.clipboardHasTexture(composer),
+                               redactText: environment.preferences.redactSecrets) {
+        case .attachment:
+            return GTK.readClipboard(composer) { [weak self] dropped in
+                guard let self else { return }
+                guard let dropped else {
+                    // The paste was taken — the clipboard said it was holding a file
+                    // or a picture — and then the read produced nothing: it changed
+                    // under us, or what it held could not be encoded. Said out loud,
+                    // because a paste that does nothing at all is the worst outcome.
+                    self.appendNotice("The clipboard's contents could not be read. "
+                                      + "Try copying it again.")
+                    return
+                }
+                self.receive(dropped)
+            }
+        case .text:
+            return GTK.readClipboardText(composer) { [weak self] pasted in
+                guard let self else { return }
+                guard let pasted else {
+                    self.appendNotice("The clipboard's text could not be read. "
+                                      + "Try copying it again.")
+                    return
+                }
+                // Redact before insertion, not before sending: the reader has to be
+                // able to see what will leave the machine and correct a false positive.
+                let result = SecretRedactor.redact(pasted)
+                GTK.insertText(self.composer, result.text)
+                if result.didRedact { self.showRedactionNotice(count: result.redactionCount) }
+            }
+        case .none:
+            return false
+        }
+    }
+
+    /// Which half of the clipboard a paste intercepts. Kept pure because the precedence
+    /// is a privacy boundary as well as a usability rule: text can be redacted only if
+    /// the text route wins over an accompanying image, and a copied file must never be
+    /// mistaken for its `file://` serialization.
+    enum PasteRoute {
+        case attachment
+        case text
+        case none
+    }
+
+    static func pasteRoute(files: Bool, text: Bool, image: Bool, redactText: Bool) -> PasteRoute {
+        if files { return .attachment }
+        if text { return redactText ? .text : .none }
+        if image { return .attachment }
+        return .none
+    }
+
     // MARK: Actions
 
     private func newThread() {
@@ -383,6 +433,7 @@ final class LinuxPanel {
         activate(makeSession(thread: ResearchThread()))
         GTK.setText(composer, "")
         pendingAttachments = []
+        clearRedactionNotice()
         renderAttachments()
     }
 
@@ -416,6 +467,10 @@ final class LinuxPanel {
             return
         }
 
+        // The words are leaving the composer now, so the caution that belonged to
+        // typing them has done its job — whatever happens next, it must not follow
+        // the next draft.
+        clearRedactionNotice()
         switch ComposerCommand.parse(text) {
         case .none:
             return
@@ -694,6 +749,23 @@ final class LinuxPanel {
         let button = GTK.button("✕", action)
         GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
         return button
+    }
+
+    /// The exact sentence beside the composer after a paste removed credentials.
+    /// Separate so pluralisation is testable without standing up a GTK clipboard.
+    static func redactionNotice(count: Int) -> String {
+        "\(count) credential-shaped value\(count == 1 ? "" : "s") removed from the text."
+    }
+
+    private func showRedactionNotice(count: Int) {
+        GTK.setMarkup(redactionLabel,
+                      "<span size=\"small\" foreground=\"#9a6a10\">"
+                      + Self.redactionNotice(count: count) + "</span>")
+        gtk_widget_set_visible(redactionLabel, 1)
+    }
+
+    private func clearRedactionNotice() {
+        gtk_widget_set_visible(redactionLabel, 0)
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —

@@ -28,16 +28,30 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
-    func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
-        XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
-                                               controlPressed: true,
-                                               shiftPressed: false))
-        XCTAssertFalse(GTK.shouldInterceptPaste(shortcutMatches: false,
-                                                controlPressed: true,
-                                                shiftPressed: false))
-        XCTAssertFalse(GTK.shouldInterceptPaste(shortcutMatches: true,
-                                                controlPressed: true,
-                                                shiftPressed: true))
+    func testRedactionNoticeCountsWhatWasRemoved() {
+        XCTAssertEqual(LinuxPanel.redactionNotice(count: 1),
+                       "1 credential-shaped value removed from the text.")
+        XCTAssertEqual(LinuxPanel.redactionNotice(count: 2),
+                       "2 credential-shaped values removed from the text.")
+    }
+
+    /// Files beat their text serialization, words beat an accompanying picture so the
+    /// redactor can scan them, and turning redaction off leaves a text paste to GTK.
+    func testPasteRouteKeepsFilesAndTextAheadOfImages() {
+        XCTAssertEqual(LinuxPanel.pasteRoute(files: true, text: true, image: false,
+                                             redactText: true), .attachment,
+                       "a copied file must not paste as file:/// text")
+        XCTAssertEqual(LinuxPanel.pasteRoute(files: false, text: true, image: true,
+                                             redactText: true), .text,
+                       "words copied with a page's picture are still words")
+        XCTAssertEqual(LinuxPanel.pasteRoute(files: false, text: true, image: true,
+                                             redactText: false), .none,
+                       "the redaction preference's off state leaves text paste native")
+        XCTAssertEqual(LinuxPanel.pasteRoute(files: false, text: false, image: true,
+                                             redactText: false), .attachment,
+                       "attachments are independent of text redaction")
+        XCTAssertEqual(LinuxPanel.pasteRoute(files: false, text: false, image: false,
+                                             redactText: true), .none)
     }
 
     /// The in-place repaint admits exactly one shape of change — the same answer plus

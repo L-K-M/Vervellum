@@ -296,6 +296,20 @@ static inline void vv_clipboard_read_texture(GdkClipboard *clipboard,
 }
 
 /*
+ * Text has its own asynchronous API rather than the GValue path above. The string
+ * returned by the finish function is transfer-full: the caller frees it with g_free.
+ */
+static inline void vv_clipboard_read_text(GdkClipboard *clipboard,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    gdk_clipboard_read_text_async(clipboard, NULL, callback, user_data);
+}
+
+static inline char *vv_clipboard_read_text_finish(GObject *source, GAsyncResult *result) {
+    return gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), result, NULL);
+}
+
+/*
  * NULL on failure, which includes "the clipboard changed while we were asking".
  * The GValue is transfer-none -- "the returned data is owned by the instance", says
  * gdk_clipboard_read_value_finish -- so it is read and left alone. Unsetting or freeing
@@ -305,19 +319,12 @@ static inline const GValue *vv_clipboard_read_finish(GObject *source, GAsyncResu
     return gdk_clipboard_read_value_finish(GDK_CLIPBOARD(source), result, NULL);
 }
 
-/*
- * Match the shortcut through GDK rather than comparing the effective keyval. A
- * PARTIAL match means the active keyboard group differs, so Ctrl-V continues to work
- * under Cyrillic and Greek layouts as well as Latin ones. The current event is
- * transfer-none and exists only while the controller dispatches this signal; reduce it
- * to a boolean here and never retain or unref it.
+/* Stopping a keybinding signal from a connected handler keeps its default handler
+ * from running afterwards. Spelled here because GTK's signal API takes gpointer and
+ * this call must never be made from the wrong trampoline arity.
  */
-static inline int vv_key_controller_matches_paste(gpointer controller) {
-    GdkEvent *event = gtk_event_controller_get_current_event(
-        GTK_EVENT_CONTROLLER(controller));
-    if (event == NULL) return 0;
-    return gdk_key_event_matches(event, GDK_KEY_v, GDK_CONTROL_MASK)
-        != GDK_KEY_MATCH_NONE;
+static inline void vv_stop_emission(gpointer instance, const char *name) {
+    g_signal_stop_emission_by_name(instance, name);
 }
 
 #endif /* VERVELLUM_CGTK_SHIM_H */

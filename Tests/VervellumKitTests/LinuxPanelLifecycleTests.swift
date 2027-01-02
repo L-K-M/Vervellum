@@ -19,6 +19,32 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testInsertedPasteReplacesTheSelectionAtTheCaret() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+
+        gtk_text_buffer_set_text(buffer, "abcdef", -1)
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 4)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+
+        GTK.insertText(view, "X")
+        XCTAssertEqual(GTK.text(of: view), "aXef",
+                       "a paste replaces the selection rather than bracketing it")
+
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 3)
+        gtk_text_buffer_place_cursor(buffer, &end)
+        GTK.insertText(view, "Y")
+        XCTAssertEqual(GTK.text(of: view), "aXeYf",
+                       "with no selection a paste lands at the caret")
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 
