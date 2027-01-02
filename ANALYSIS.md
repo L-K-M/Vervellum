@@ -1,5 +1,19 @@
 # Vervellum research backlog
 
+Linux-only pass 2027-01-02 (deepseek-4-1-flash-3): reviewed `origin/main` at `e38090a`
+with the `ux-design` GNOME/GTK/Wayland guidance. The Linux release build and the
+1,061-test suite ran in the Swift 6.1 Ubuntu 24.04 container, followed by rendered
+Xvfb checks with synthetic threads in Adwaita light and dark, at default and minimum
+width and 140% thread scale. Seven focused PRs are open: #328 (keyboard focus and
+window Escape), #337 (searchable, safe Linux History), #339 (readiness cache across
+summons), #345 (measured light and dark semantic contrast), #349 (native GTK header and
+shell polish), #353 (truthful Linux copy, shortcut feedback and CLI streams) and #354
+(Pango bold-italic delimiter runs). Several overlap PRs and backlog entries from the
+other Linux passes above; compare before merging. Real GNOME/KDE Wayland, Orca, a live
+keyring, streaming provider and Flatpak install were not available. Remaining work from
+this pass is DFL01 to DFL03 at the end; existing related items are cross-referenced
+rather than duplicated.
+
 Linux-only pass 2027-01-02 (opus-5-6): reviewed `origin/main` at `e38090a`, and unlike
 the other Linux passes of that day ran the GTK build: Ubuntu 24.04 arm64 container, GTK
 4.14.5, Xvfb with openbox, synthetic threads and a loopback streaming provider. Ten PRs
@@ -4403,3 +4417,75 @@ Accept: a user's own binding wins; GNOME ignores the key; `desktop-file-validate
 
 Unverified: whether Plasma 6 picks it up without a new login. Effort: 2 hours plus a test
 machine.
+
+## DeepSeek 4.1 Flash 3 Linux pass (2027-01-02)
+
+### Implemented in this pass
+
+| Pass finding | PR | What this covers and what remains |
+| --- | --- | --- |
+| L01, L02, L09 | #328 | Tab and Shift-Tab leave the composer; Escape is handled at window level after focus moves to buttons; the composer and queued-question removal controls have accessible names; focus returns after navigation. Real Wayland, IME and Orca checks remain. |
+| L03, L04, L05, L08, L13 | #337 | History has a persistent `GtkSearchEntry` backed by `ThreadLibrary.search`, keeps rows stable through streamed snapshots and refreshes on completion, opens saved threads at the first question, names row actions, uses inline delete confirmation, refuses mutation with a visible reason for read-only or unreadable archives, and keeps row labels non-selectable. The old History row-destruction path also emitted a reproducible `gtk_widget_is_ancestor` critical; this persistent view no longer does. Whole-library search latency remains DFL02. |
+| L12 | #339 | Readiness stays cached when the same empty panel is shown again or New is selected, invalidating only when level or selected provider changes. The initial check remains synchronous under A17. |
+| L15, A27 Linux slice | #345 | Appearance is resolved from the widget CSS foreground, with a pre-4.10 fallback; separate light and dark semantic palettes clear 4.5:1 on the rendered `rgb(246, 245, 244)` and `rgb(53, 53, 53)` surfaces; appearance notifications rebuild rendered content. Other GTK themes and Wayland portal changes remain unverified. |
+| L10, L11, L17, L18 | #349 | Native `GtkHeaderBar` with named History/New symbolic actions and window controls, suggested Ask and destructive Stop styles, composer focus treatment, footer separator, native pressed state for research levels, and no decorative emoji in attachment or queue rows. GNOME Wayland decoration and a live Stop transition were not rendered. Overlaps G01, G04 and L05. |
+| L06, L07, L19, L20 | #353 | Linux copy says settings require a restart, `/model` can use the Linux settings path instead of a nonexistent Settings window, the desktop shortcut action confirms success in the panel, Flatpak AppStream says research window rather than edge placement, and unknown CLI options keep usage on stderr. The remaining documentation and shortcut-device validation stays under A40 and MF05. |
+| A29a | #354 | Triple-star runs render as bold italic, incomplete runs remain literal while streaming, and later emphasis in the same block survives a skipped longer run. Pango typography was unit-tested rather than recaptured in GTK. |
+
+### DFL01 · Move first-run shortcut setup off the GTK startup path
+
+Performance and startup responsiveness - nice-to-have
+
+`ShortcutInstaller.installOnFirstRun` runs before `g_application_run`, and each
+`gsettings` call can wait up to two seconds. A slow or wedged desktop tool can delay the
+first window by several bounds before the reader sees anything. The desktop
+`install-shortcut` action has the same main-thread behavior.
+
+Suggested fix: present the window first, then install on a worker with one shared
+in-flight guard and a main-loop completion. Keep the installed preference write on
+success and show one calm result in the panel. Keep `--install-shortcut` headless.
+
+Accept: a hung `gsettings` never blocks first paint or frame handling; a second action
+cannot start a duplicate install; success, non-GNOME and Flatpak failures each have one
+truthful result.
+
+Where: Sources/VervellumKit/Linux/LinuxApp.swift, ShortcutInstaller.swift. Effort: S–M.
+
+### DFL02 · Keep large Linux History searches off the GTK thread
+
+Performance problems, stuttering and jank - nice-to-have
+
+#337 filters through `ThreadLibrary.search` on the GTK main loop. That is comfortable
+for a small library, but R06 measured 1.1 to 1.9 seconds per full scan for 2,000 threads
+with multi-kilobyte answers. Running that work synchronously would freeze the search
+field at the supported maximum.
+
+Suggested fix: search an immutable library snapshot on a bounded serial worker, cancel
+or skip superseded queries, and publish only results matching both query and archive
+revision. Keep the query and row focus stable, and clear pending deletion if the results
+change. Share any cancellation or indexing change with R06 and A20.
+
+Accept: measured time to first useful result and main-loop lag on release builds with
+200 and 2,000 synthetic threads; no stale result can replace a newer query; deletion,
+streamed update and History exit while a search is in flight remain coherent.
+
+Where: Sources/VervellumKit/Linux/LinuxPanel.swift, ThreadLibrary. Effort: M.
+
+### DFL03 · Do not call an unconfigured model an active provider
+
+Usability and copy clarity - nice-to-have
+
+Observed: with `{}` in `settings.json`, `/model` lists "Unnamed provider (active)" even
+though the empty state reports that the endpoint and model name are missing. The active
+mark implies a usable provider where there is only an empty legacy slot.
+
+Suggested fix: distinguish a configured profile from the placeholder profile. Show the
+setup guidance when every profile has no endpoint or model, and only mark a provider
+active when it is actually usable. Keep unnamed-but-partially-configured profiles
+visible so the reader can finish them.
+
+Accept: empty config, partial legacy config, one complete profile and multiple profiles;
+the listing never calls an unconfigured profile active or runnable.
+
+Where: Sources/VervellumKit/Linux/LinuxPanel.swift, Sources/VervellumKit/Core/Text/ComposerCommand.swift,
+ProviderSettings. Effort: XS–S.
