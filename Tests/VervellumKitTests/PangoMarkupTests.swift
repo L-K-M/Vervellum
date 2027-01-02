@@ -276,6 +276,27 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
     }
+
+    // MARK: Evidence
+
+    func testAVerdictLinksEachOfItsSources() throws {
+        let finding = Finding(claim: "A claim", verdict: .contradicted, reasoning: "", sourceNumbers: [1, 2, 9])
+        let markup = try XCTUnwrap(PangoMarkup.findings([finding], sources: sources))
+        XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\""))
+        XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\""))
+        XCTAssertFalse(markup.contains("[9]"), "a number with no source has nothing to open")
+    }
+
+    func testUncitedSourcesAreListedOnlyOnRequest() throws {
+        let short = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: false))
+        XCTAssertTrue(short.contains("two.example.com"))
+        XCTAssertFalse(short.contains("one.example.com"))
+        XCTAssertTrue(short.contains("1 OF 2 CITED"), "the heading still says how many there were")
+
+        let full = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: true))
+        XCTAssertTrue(full.contains("one.example.com"))
+        XCTAssertTrue(full.contains("search summary"))
+    }
 }
 #endif
 

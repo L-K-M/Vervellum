@@ -91,6 +91,8 @@ final class LinuxPanel {
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
     private var expandedDrafts: Set<UUID> = []
+    /// Turns whose uncited sources are listed too, kept here for the same reason.
+    private var expandedSources: Set<UUID> = []
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
@@ -983,28 +985,51 @@ final class LinuxPanel {
                 }
             }
         }
-        if let findings = PangoMarkup.findings(turn.findings) {
-            GTK.append(box, GTK.markupLabel(findings))
+        if let findings = PangoMarkup.findings(turn.findings, sources: turn.sources) {
+            let label = GTK.markupLabel(findings)
+            GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
+            GTK.append(box, label)
         }
         if let limitations = PangoMarkup.limitations(turn.limitations) {
             GTK.append(box, GTK.markupLabel(limitations))
         }
-        if !turn.sources.isEmpty {
-            let validation = CitationValidator.validate(answer: turn.answer,
-                                                        sourceCount: turn.sources.count)
-            let cited = Set(turn.citedSources(using: validation).map(\.number))
-            if let markup = PangoMarkup.sources(turn.sources, cited: cited) {
-                let label = GTK.markupLabel(markup)
-                GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
-                GTK.append(box, label)
-            }
-        }
+        if !turn.sources.isEmpty { appendSources(of: turn, to: box) }
         if let followups = PangoMarkup.followups(turn.followups) {
             let label = GTK.markupLabel(followups)
             GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
             GTK.append(box, label)
         }
         return box
+    }
+
+    private func appendSources(of turn: ResearchTurn, to box: GTK.Widget) {
+        guard turn.stage.isTerminal else {
+            GTK.append(box, GTK.markupLabel(PangoMarkup.sourceCount(turn.sources.count)))
+            return
+        }
+
+        let validation = CitationValidator.validate(answer: turn.answer, sourceCount: turn.sources.count)
+        // A verdict can cite a source the prose does not, and links to it from above.
+        let cited = Set(turn.citedSources(using: validation).map(\.number))
+            .union(turn.findings.flatMap(\.sourceNumbers))
+            .intersection(turn.sources.map(\.number))
+        let showsAll = expandedSources.contains(turn.id)
+        if let markup = PangoMarkup.sources(turn.sources, cited: cited, includingUncited: showsAll) {
+            let label = GTK.markupLabel(markup)
+            GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
+            GTK.append(box, label)
+        }
+
+        let uncited = turn.sources.count - cited.count
+        guard uncited > 0 else { return }
+        let toggle = GTK.button(showsAll ? "Hide uncited sources" : "Show \(uncited) uncited") { [weak self] in
+            guard let self else { return }
+            if self.expandedSources.remove(turn.id) == nil { self.expandedSources.insert(turn.id) }
+            self.render()
+        }
+        gtk_widget_set_halign(toggle, GTK_ALIGN_START)
+        GTK.addStyle(toggle, "level")
+        GTK.append(box, toggle)
     }
 
     /// A link in the thread: a follow-up asks, anything else opens in the browser.

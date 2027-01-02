@@ -104,10 +104,7 @@ enum PangoMarkup {
             // list under the answer. What it must not become is a summary of two pages
             // in one line — least of all one line saying "page read" for a pair where
             // only one was.
-            guard let first = cited.first else { return "" }
-            let label = cited.map { String($0.number) }.joined(separator: ",")
-            return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
-                + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a>"
+            return citation(cited) ?? ""
         }
 
         var result = ""
@@ -117,6 +114,14 @@ enum PangoMarkup {
             if let citation = pending.next() { result += citation }
         }
         return result
+    }
+
+    /// A `[3,7]` that links and describes its first source, or nil for no sources at all.
+    private static func citation(_ cited: [Source]) -> String? {
+        guard let first = cited.first else { return nil }
+        let label = cited.map { String($0.number) }.joined(separator: ",")
+        return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
+            + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a>"
     }
 
     /// What hovering a citation says about the source it names.
@@ -346,17 +351,18 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding]) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source]) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
             let colour = Colour.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
-            if !finding.sourceNumbers.isEmpty {
-                let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
-                    + "[\(numbers)]</span>"
-            }
+            // One link per number, unlike the prose: a verdict rests on each of its sources,
+            // and this is where a reader goes to check them.
+            let links = finding.sourceNumbers
+                .compactMap { number in sources.first { $0.number == number } }
+                .compactMap { citation([$0]) }
+            if !links.isEmpty { row += " " + links.joined(separator: " ") }
             row += "\n" + GTK.escape(finding.claim)
             if !finding.reasoning.isEmpty { row += "\n" + small(GTK.escape(finding.reasoning)) }
             return row
@@ -369,17 +375,26 @@ enum PangoMarkup {
         return sectionLabel("Limitations") + "\n" + small(GTK.escape(text))
     }
 
-    static func sources(_ sources: [Source], cited: Set<Int>) -> String? {
+    /// The sources the answer cites, and the others only on request: a deep turn finds
+    /// dozens, and listing them all buried the follow-up questions underneath.
+    static func sources(_ sources: [Source], cited: Set<Int>, includingUncited: Bool) -> String? {
         guard !sources.isEmpty else { return nil }
-        let rows = sources.map { source -> String in
+        let rows = sources.filter { includingUncited || cited.contains($0.number) }.map { source -> String in
             let isCited = cited.contains(source.number)
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
             let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            return "\(number) \(title)\n"
+                + small(GTK.escape(source.domain) + " · " + (source.wasRead ? "page read" : "search summary"))
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
-        return heading + "\n" + rows.joined(separator: "\n")
+        return ([heading] + rows).joined(separator: "\n")
+    }
+
+    /// While the answer is being written: how much there is to cite, in one line that does
+    /// not push the growing text out of view.
+    static func sourceCount(_ count: Int) -> String {
+        small("\(count) source\(count == 1 ? "" : "s") found")
     }
 
     /// The scheme a follow-up link carries. A private prefix rather than a bare
