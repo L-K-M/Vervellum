@@ -72,5 +72,38 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testHistorySummaryNamesFullAndFilteredResults() {
+        XCTAssertEqual(LinuxPanel.historySummary(total: 0, matching: 0, query: ""),
+                       "No saved threads yet. Ask something.")
+        XCTAssertEqual(LinuxPanel.historySummary(total: 2, matching: 2, query: "   "),
+                       "2 saved threads")
+        XCTAssertEqual(LinuxPanel.historySummary(total: 1, matching: 1, query: ""),
+                       "1 saved thread")
+        XCTAssertEqual(LinuxPanel.historySummary(total: 2, matching: 1, query: "timeout"),
+                       "1 of 2 threads")
+        XCTAssertEqual(LinuxPanel.historySummary(total: 2, matching: 0, query: "timeout"),
+                       "No threads match “timeout”.")
+    }
+
+    func testHistoryMutationExplainsWhyItCannotPersist() {
+        XCTAssertNil(LinuxPanel.historyMutationProblem(isReadOnly: false,
+                                                       readFailure: nil,
+                                                       trustworthy: true))
+        XCTAssertEqual(
+            LinuxPanel.historyMutationProblem(isReadOnly: true, readFailure: nil,
+                                              trustworthy: false),
+            "History is read-only: threads.json was written by a newer version "
+                + "of Vervellum. Delete is unavailable.")
+        XCTAssertEqual(
+            LinuxPanel.historyMutationProblem(isReadOnly: false,
+                                              readFailure: "Could not read threads.json.",
+                                              trustworthy: false),
+            "Could not read threads.json. Delete is unavailable.")
+        XCTAssertEqual(
+            LinuxPanel.historyMutationProblem(isReadOnly: false, readFailure: nil,
+                                              trustworthy: false),
+            "History could not be read. Delete is unavailable until the file can be read.")
+    }
 }
 #endif

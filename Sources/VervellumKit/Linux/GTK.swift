@@ -380,19 +380,47 @@ enum GTK {
     /// Markup rather than a text view: it gives bold, italic, monospace, colour and
     /// clickable links for the cost of one string, with no tag table to manage — which
     /// is most of what rendering a research answer needs.
-    static func markupLabel(_ markup: String) -> Widget {
+    static func markupLabel(_ markup: String, selectable: Bool = true) -> Widget {
         let label = gtk_label_new(nil)!
         gtk_label_set_markup(vv_label(label), markup)
         gtk_label_set_wrap(vv_label(label), 1)
         gtk_label_set_wrap_mode(vv_label(label), PANGO_WRAP_WORD_CHAR)
         gtk_label_set_xalign(vv_label(label), 0)
-        gtk_label_set_selectable(vv_label(label), 1)
+        gtk_label_set_selectable(vv_label(label), selectable ? 1 : 0)
         gtk_widget_set_halign(label, GTK_ALIGN_FILL)
         return label
     }
 
     static func setMarkup(_ label: Widget, _ markup: String) {
         gtk_label_set_markup(vv_label(label), markup)
+    }
+
+    /// A search field for the persistent History view. The caller owns focus and
+    /// filtering; GTK owns the clear affordance and platform styling.
+    static func searchEntry(placeholder: String) -> Widget {
+        let entry = vv_search_entry_new(placeholder)!
+        gtk_widget_set_hexpand(entry, 1)
+        setAccessibleLabel(placeholder, on: entry)
+        return entry
+    }
+
+    static func searchText(_ entry: Widget) -> String {
+        guard let raw = vv_editable_text(entry) else { return "" }
+        return String(cString: raw)
+    }
+
+    static func setSearchText(_ entry: Widget, _ text: String) {
+        vv_editable_set_text(entry, text)
+    }
+
+    static func onSearchChanged(_ entry: Widget, _ handler: @escaping (String) -> Void) {
+        onSignal(UnsafeMutableRawPointer(entry), "search-changed") {
+            handler(searchText(entry))
+        }
+    }
+
+    static func onSearchActivate(_ entry: Widget, _ handler: @escaping () -> Void) {
+        onSignal(UnsafeMutableRawPointer(entry), "activate", handler)
     }
 
     /// A scroller that grows with its content up to `maxHeight`, then scrolls.
@@ -426,6 +454,11 @@ enum GTK {
         guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
         gtk_adjustment_set_value(adjustment,
                                  gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment))
+    }
+
+    static func scrollToTop(_ scroller: Widget) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_lower(adjustment))
     }
 
     /// The composer: a wrapping text view.
@@ -470,6 +503,16 @@ enum GTK {
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
+    }
+
+    static func setTooltip(_ text: String, on widget: Widget) {
+        gtk_widget_set_tooltip_text(widget, text)
+    }
+
+    /// Gives keyboard focus to a widget without spreading the raw GTK call through
+    /// the panel. Used when opening History or a thread destroys the focused row.
+    static func focus(_ widget: Widget) {
+        gtk_widget_grab_focus(widget)
     }
 
     /// Attaches a key controller in the default bubble phase.

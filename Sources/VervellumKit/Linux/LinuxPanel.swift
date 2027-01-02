@@ -27,6 +27,11 @@ final class LinuxPanel {
     private let window: GTK.Widget
     private let threadBox: GTK.Widget
     private let threadScroller: GTK.Widget
+    private let historyScroller: GTK.Widget
+    private let historyBox: GTK.Widget
+    private let historySearch: GTK.Widget
+    private let historySummary: GTK.Widget
+    private let historyResults: GTK.Widget
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
     private let statusLabel: GTK.Widget
@@ -54,9 +59,8 @@ final class LinuxPanel {
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
     /// one rather than cancelling its run: the session keeps working in the map —
     /// and keeps persisting its thread — while the new one is on screen. The macOS
-    /// `ResearchEngine` holds the same map; there is no `/history` here yet, so a
-    /// detached session can only be revisited through a restart, but its run still
-    /// completes and is stored.
+    /// `ResearchEngine` holds the same map, and History reopens the same session so a
+    /// detached run cannot acquire a second writer.
     private var sessions: [UUID: ResearchSession] = [:]
     /// The thread on screen. A `lazy var` because building the first session needs
     /// `environment`, which `init` itself is what sets — the property is forced at the
@@ -71,6 +75,9 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
+    /// Set when a saved thread is opened from History, so the render starts at its
+    /// question rather than treating the hidden thread scroller as pinned to the end.
+    private var scrollToOldest = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
 
@@ -94,6 +101,10 @@ final class LinuxPanel {
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
+    private var historyQuery = ""
+    private var historyMessage: String?
+    private var pendingDeletion: UUID?
+    private var focusPendingConfirmation = false
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -106,6 +117,10 @@ final class LinuxPanel {
 
         let root = GTK.verticalBox(spacing: 0)
         threadBox = GTK.verticalBox(spacing: 18)
+        historyBox = GTK.verticalBox(spacing: 10)
+        historySearch = GTK.searchEntry(placeholder: "Search saved threads")
+        historySummary = GTK.markupLabel("", selectable: false)
+        historyResults = GTK.verticalBox(spacing: 8)
         composer = GTK.textView()
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
@@ -118,16 +133,25 @@ final class LinuxPanel {
         sendButton = gtk_button_new_with_label("Ask")!
 
         threadScroller = GTK.scrolled(threadBox)
+        historyScroller = GTK.scrolled(historyBox)
 
         gtk_window_set_child(vv_window(window), root)
         GTK.append(root, header())
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
+        GTK.margins(historyBox, 16)
+        GTK.append(historyBox, historySearch)
+        GTK.addStyle(historySummary, "status")
+        GTK.append(historyBox, historySummary)
+        GTK.append(historyBox, historyResults)
+        GTK.append(root, historyScroller)
+        gtk_widget_set_visible(historyScroller, 0)
         GTK.append(root, footer())
 
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireHistorySearch()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -161,7 +185,7 @@ final class LinuxPanel {
         cachedEmptyState = nil
         if active.thread.turns.isEmpty { render() }
         gtk_window_present(vv_window(window))
-        gtk_widget_grab_focus(composer)
+        GTK.focus(showsHistory ? historySearch : composer)
     }
 
     /// Answers "Set Up Keyboard Shortcut" where Vervellum cannot do it: in a Flatpak, and
@@ -185,8 +209,11 @@ final class LinuxPanel {
 
         let history = GTK.button("History") { [weak self] in
             guard let self else { return }
-            self.showsHistory.toggle()
-            self.render()
+            if self.showsHistory {
+                self.leaveHistory()
+            } else {
+                self.enterHistory()
+            }
         }
         GTK.addStyle(history, "level")
         GTK.append(bar, history)
@@ -306,8 +333,7 @@ final class LinuxPanel {
                 // then close. Closing on the first press would throw away both a
                 // half-typed question and the list they were reading.
                 if self.showsHistory {
-                    self.showsHistory = false
-                    self.render()
+                    self.leaveHistory()
                     return true
                 }
                 // Escape clears a draft first and only then closes, so a half-typed
@@ -373,10 +399,70 @@ final class LinuxPanel {
         }
     }
 
+    /// Wires the persistent search field once. Filtering replaces only result rows;
+    /// the entry itself survives so typing never loses cursor position or focus.
+    private func wireHistorySearch() {
+        GTK.onSearchChanged(historySearch) { [weak self] query in
+            guard let self else { return }
+            self.historyQuery = query
+            self.historyMessage = nil
+            self.pendingDeletion = nil
+            self.renderHistoryResults()
+            let scroller = self.historyScroller
+            GTK.onMainLoop { GTK.scrollToTop(scroller) }
+        }
+        GTK.onSearchActivate(historySearch) { [weak self] in
+            self?.openFirstHistoryMatch()
+        }
+        // GtkSearchEntry handles Escape itself in some themes. A controller on the entry
+        // therefore clears the query first, then exits History on the next press; it
+        // runs before the default stop-search handling and returns true when consumed.
+        GTK.observeKeys(historySearch) { [weak self] keyval, _, _ in
+            guard let self, GTK.isEscape(keyval) else { return false }
+            if !self.historyQuery.isEmpty {
+                self.clearHistoryQuery()
+            } else {
+                self.leaveHistory()
+            }
+            return true
+        }
+    }
+
     // MARK: Actions
+
+    private func enterHistory() {
+        historyMessage = nil
+        pendingDeletion = nil
+        showsHistory = true
+        render()
+        let search = historySearch
+        GTK.onMainLoop { [weak self] in
+            guard let self, self.showsHistory else { return }
+            GTK.focus(search)
+        }
+    }
+
+    private func leaveHistory() {
+        showsHistory = false
+        historyMessage = nil
+        pendingDeletion = nil
+        render()
+        GTK.focus(composer)
+    }
+
+    private func clearHistoryQuery() {
+        GTK.setSearchText(historySearch, "")
+    }
+
+    private func openFirstHistoryMatch() {
+        guard let first = environment.archive.library.search(historyQuery).first else { return }
+        openThread(first)
+    }
 
     private func newThread() {
         cachedEmptyState = nil
+        historyMessage = nil
+        pendingDeletion = nil
         // Detached, not cancelled: a run in flight on the old session keeps going —
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
@@ -431,8 +517,7 @@ final class LinuxPanel {
                          + "Edit it and the next run reads the new values.")
         case .openHistory:
             GTK.setText(composer, "")
-            showsHistory = true
-            render()
+            enterHistory()
         case .copyLastAnswer:
             GTK.setText(composer, "")
             // The same text macOS puts on the pasteboard: the last turn's plain-text
@@ -524,7 +609,10 @@ final class LinuxPanel {
             // Saved whether or not the session is on screen: the archive upserts by
             // thread id, so a detached run writes its own thread and no other.
             self.environment.archive.save(session.persistableThread)
-            guard session === self.active else { return }
+            // History is a stable list while it is open. Streaming snapshots save to
+            // the archive but must not tear down rows, focus or scroll position at the
+            // session's snapshot rate. Completion refreshes the rows once below.
+            guard session === self.active, !self.showsHistory else { return }
             self.render()
         }
         session.onRunningChange = { [weak self] session in
@@ -536,11 +624,15 @@ final class LinuxPanel {
                 self.environment.archive.save(session.persistableThread)
                 self.environment.archive.flush()
             }
-            guard session === self.active else { return }
             // Between snapshots the window would not repaint at all — a thirty-second
             // fetch looks frozen. The ticker repaints the status line each second,
             // which is the clock macOS's trail runs on (`TimelineView`).
-            if session.isRunning { self.startStatusTicker() }
+            if session === self.active, session.isRunning { self.startStatusTicker() }
+            if self.showsHistory {
+                if !session.isRunning { self.renderHistoryResults() }
+                return
+            }
+            guard session === self.active else { return }
             self.render()
         }
         // A stopped or failed run hands its queue back, so a Stop is not the one
@@ -723,12 +815,29 @@ final class LinuxPanel {
     /// already paces published snapshots to ~10 Hz — the same rule `lastRender` used
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
+        if showsHistory {
+            // History has its own persistent controls and results box. Keeping the
+            // thread widgets alive underneath means filtering or returning costs neither
+            // a transcript rebuild nor a search-field rebuild.
+            gtk_widget_set_visible(threadScroller, 0)
+            gtk_widget_set_visible(historyScroller, 1)
+            renderHistoryResults()
+            gtk_label_set_markup(vv_label(statusLabel),
+                                 "<span size=\"small\">Escape goes back to the thread</span>")
+            gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
+            renderQueue()
+            return
+        }
+
+        gtk_widget_set_visible(historyScroller, 0)
+        gtk_widget_set_visible(threadScroller, 1)
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
         // rebuild for it re-parses the markup of every turn the reader is not looking
         // at, on a thread long enough to feel it. One label is repainted instead.
-        if turns.count == lastRenderedTurns.count,
+        if !scrollToOldest,
+           turns.count == lastRenderedTurns.count,
            let old = lastRenderedTurns.last,
            let live = turns.last,
            turns.dropLast().elementsEqual(lastRenderedTurns.dropLast()),
@@ -752,42 +861,35 @@ final class LinuxPanel {
         // had scrolled up to re-read is left where they were; one who was at the end
         // follows the answer as it grows. The rebuild keeps the scroller's value, so
         // without this a new question and its answer landed below the fold.
-        let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+        let startAtTop = scrollToOldest
+        let follow = !startAtTop && (scrollToNewest || GTK.isScrolledToBottom(threadScroller))
         scrollToNewest = false
+        scrollToOldest = false
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
-        // The history list replaces the thread rather than covering it: there is one
-        // content area, and a list the reader cannot scroll is not a list. While it is
-        // up the live thread keeps saving — `onChange` re-renders whatever view is on,
-        // and the rows are rebuilt from the archive on every entry, so a detached
-        // run's updates are there the next time the list opens.
-        if showsHistory {
-            renderHistory()
-        } else {
-            if active.thread.turns.isEmpty {
-                let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
-                cachedEmptyState = markup
-                GTK.append(threadBox, GTK.markupLabel(markup))
-            }
+        if active.thread.turns.isEmpty {
+            let markup = cachedEmptyState ?? Self.emptyStateMarkup(environment: environment)
+            cachedEmptyState = markup
+            GTK.append(threadBox, GTK.markupLabel(markup))
+        }
 
-            for turn in active.thread.turns {
-                GTK.append(threadBox, turnView(turn))
-            }
+        for turn in active.thread.turns {
+            GTK.append(threadBox, turnView(turn))
         }
         lastRenderedTurns = active.thread.turns
 
-        gtk_label_set_markup(vv_label(statusLabel),
-                             showsHistory
-                                ? "<span size=\"small\">Escape goes back to the thread</span>"
-                                : (runningStatusMarkup() ?? ""))
+        gtk_label_set_markup(vv_label(statusLabel), runningStatusMarkup() ?? "")
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
 
-        if follow, !showsHistory {
+        let scroller = threadScroller
+        if startAtTop {
+            // A saved thread starts with its first question in view, not its sources.
+            GTK.onMainLoop { GTK.scrollToTop(scroller) }
+        } else if follow {
             // One idle hop later, after the new children have been laid out and the
             // adjustment's upper bound reflects them.
-            let scroller = threadScroller
             GTK.onMainLoop { GTK.scrollToBottom(scroller) }
         }
     }
@@ -853,35 +955,175 @@ final class LinuxPanel {
         return before == after
     }
 
-    /// The saved threads, newest first, one row each: title, turn count, age, open,
-    /// delete. Built from the archive on entry (see `render`), so a thread a detached
-    /// run finished a minute ago appears with its final turn count.
-    private func renderHistory() {
-        let threads = environment.archive.library.threads
-        guard !threads.isEmpty else {
-            GTK.append(threadBox, GTK.markupLabel(
-                "<span size=\"small\">No saved threads yet. Ask something.</span>"))
+    /// The count line above the filtered history rows.
+    static func historySummary(total: Int, matching: Int, query: String) -> String {
+        guard total > 0 else { return "No saved threads yet. Ask something." }
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else {
+            return "\(total) saved thread\(total == 1 ? "" : "s")"
+        }
+        guard matching > 0 else { return "No threads match “\(needle)”." }
+        return "\(matching) of \(total) thread\(total == 1 ? "" : "s")"
+    }
+
+    /// Why deleting from History cannot persist, or nil when it can.
+    static func historyMutationProblem(isReadOnly: Bool, readFailure: String?,
+                                       trustworthy: Bool) -> String? {
+        if isReadOnly {
+            return "History is read-only: threads.json was written by a newer version "
+                + "of Vervellum. Delete is unavailable."
+        }
+        if let readFailure {
+            return readFailure + " Delete is unavailable."
+        }
+        if !trustworthy {
+            return "History could not be read. Delete is unavailable until the file can be read."
+        }
+        return nil
+    }
+
+    /// The saved threads, newest first, filtered by the persistent search field.
+    /// Only this results box is rebuilt while History is open; the search entry and its
+    /// focus stay in place.
+    private func renderHistoryResults() {
+        let all = environment.archive.library.threads
+        let query = historyQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let threads = environment.archive.library.search(query)
+
+        GTK.removeAllChildren(of: historyResults)
+
+        if !environment.preferences.historyEnabled {
+            let summary = "History is off. Set historyEnabled to true in "
+                + "\(LinuxPaths.display(LinuxPaths.settingsFile)), then restart Vervellum."
+            GTK.setMarkup(historySummary, GTK.escape(summary))
             return
         }
+
+        let problem = Self.historyMutationProblem(isReadOnly: environment.archive.isReadOnly,
+                                                  readFailure: environment.archive.readFailure,
+                                                  trustworthy: environment.archive.libraryIsTrustworthy)
+        let noticeMessage = historyMessage ?? problem
+        if all.isEmpty, let noticeMessage {
+            // A newer or unreadable archive is not the same thing as a user with no
+            // saved threads. Its explanation replaces the generic empty line.
+            GTK.setMarkup(historySummary, GTK.escape(noticeMessage))
+            return
+        }
+
+        GTK.setMarkup(historySummary,
+                      GTK.escape(Self.historySummary(total: all.count,
+                                                     matching: threads.count,
+                                                     query: query)))
+
+        if let message = noticeMessage {
+            let notice = GTK.markupLabel(GTK.escape(message), selectable: false)
+            GTK.addStyle(notice, "status")
+            GTK.append(historyResults, notice)
+        }
+
+        guard !threads.isEmpty else {
+            if !query.isEmpty {
+                let clear = GTK.button("Clear search") { [weak self] in
+                    self?.clearHistoryQuery()
+                }
+                GTK.setAccessibleLabel("Clear history search", on: clear)
+                gtk_widget_set_halign(clear, GTK_ALIGN_START)
+                GTK.append(historyResults, clear)
+            }
+            return
+        }
+
+        var confirmationFocus: GTK.Widget?
         for thread in threads {
+            if pendingDeletion == thread.id {
+                let box = GTK.verticalBox(spacing: 6)
+                let prompt = GTK.markupLabel(
+                    "<b>Delete “\(GTK.escape(thread.title))”?</b>\n"
+                    + "<span size=\"small\">This removes the saved thread and cannot be undone.</span>",
+                    selectable: false)
+                GTK.append(box, prompt)
+
+                let actions = GTK.horizontalBox(spacing: 8)
+                let keep = GTK.button("Keep thread") { [weak self] in
+                    guard let self else { return }
+                    self.pendingDeletion = nil
+                    self.historyMessage = nil
+                    self.renderHistoryResults()
+                    GTK.focus(self.historySearch)
+                }
+                GTK.setAccessibleLabel("Keep thread: \(thread.title)", on: keep)
+
+                let confirm = GTK.button("Delete thread") { [weak self] in
+                    self?.confirmDelete(id: thread.id)
+                }
+                GTK.setAccessibleLabel("Delete thread: \(thread.title)", on: confirm)
+                GTK.addStyle(confirm, "destructive-action")
+
+                GTK.append(actions, keep)
+                GTK.append(actions, confirm)
+                GTK.append(box, actions)
+                GTK.append(historyResults, box)
+                confirmationFocus = keep
+                continue
+            }
+
             let row = GTK.horizontalBox(spacing: 8)
             let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
             let label = GTK.markupLabel(
                 "\(GTK.escape(thread.title))\n"
                 + "<span size=\"small\" alpha=\"60%\">\(turns) · "
-                + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>")
+                + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>",
+                selectable: false)
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
-            GTK.append(row, GTK.button(content: label) { [weak self] in
-                guard let self else { return }
-                self.openThread(thread)
-            })
+
+            let open = GTK.button(content: label) { [weak self] in
+                self?.openThread(thread)
+            }
+            GTK.setAccessibleLabel("Open thread: \(thread.title)", on: open)
+            GTK.append(row, open)
+
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
-            })
-            GTK.append(threadBox, row)
+            let remove = GTK.button("✕") { [weak self] in
+                self?.requestDelete(id: id)
+            }
+            GTK.setAccessibleLabel("Delete thread: \(thread.title)", on: remove)
+            GTK.setTooltip("Delete thread", on: remove)
+            GTK.append(row, remove)
+            GTK.append(historyResults, row)
         }
+
+        if focusPendingConfirmation, let confirmationFocus {
+            focusPendingConfirmation = false
+            // The confirmation widgets are already attached to the live results box;
+            // focusing synchronously avoids retaining a row pointer across an idle hop
+            // in which a completion refresh could rebuild and destroy it.
+            GTK.focus(confirmationFocus)
+        } else if pendingDeletion == nil {
+            focusPendingConfirmation = false
+        }
+    }
+
+    private func requestDelete(id: UUID) {
+        if let problem = Self.historyMutationProblem(
+            isReadOnly: environment.archive.isReadOnly,
+            readFailure: environment.archive.readFailure,
+            trustworthy: environment.archive.libraryIsTrustworthy) {
+            historyMessage = problem
+            pendingDeletion = nil
+            renderHistoryResults()
+            return
+        }
+        historyMessage = nil
+        pendingDeletion = id
+        focusPendingConfirmation = true
+        renderHistoryResults()
+    }
+
+    private func confirmDelete(id: UUID) {
+        pendingDeletion = nil
+        historyMessage = nil
+        deleteThread(id: id)
     }
 
     /// Opens a saved thread. A session already in the map is resumed rather than
@@ -889,6 +1131,9 @@ final class LinuxPanel {
     /// session over one thread is exactly what the map exists to avoid.
     private func openThread(_ thread: ResearchThread) {
         showsHistory = false
+        historyMessage = nil
+        pendingDeletion = nil
+        scrollToOldest = true
         if let existing = sessions[thread.id] {
             activate(existing)
         } else {
@@ -909,6 +1154,10 @@ final class LinuxPanel {
             activate(makeSession(thread: ResearchThread()))
         } else {
             render()
+        }
+        if showsHistory {
+            let search = historySearch
+            GTK.onMainLoop { GTK.focus(search) }
         }
     }
 

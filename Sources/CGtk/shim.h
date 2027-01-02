@@ -102,6 +102,29 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
 }
 
 /*
+ * A persistent history search field. The placeholder API arrived in GTK 4.10; the
+ * accessibility label is set separately in Swift, so older GTK builds lose only the
+ * visual hint and keep a named, usable search control.
+ */
+static inline GtkWidget *vv_search_entry_new(const char *placeholder) {
+    GtkWidget *entry = gtk_search_entry_new();
+#if GTK_CHECK_VERSION(4, 10, 0)
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(entry), placeholder);
+#else
+    (void)placeholder;
+#endif
+    return entry;
+}
+
+static inline const char *vv_editable_text(GtkWidget *widget) {
+    return gtk_editable_get_text(GTK_EDITABLE(widget));
+}
+
+static inline void vv_editable_set_text(GtkWidget *widget, const char *text) {
+    gtk_editable_set_text(GTK_EDITABLE(widget), text);
+}
+
+/*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
  * otherwise GTK returns a diagnostic string owned by the caller.

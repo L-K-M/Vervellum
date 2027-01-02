@@ -19,6 +19,22 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testHistorySearchIsNamedAndRowLabelsAreNotSelectable() throws {
+        guard try requireDisplay() else { return }
+
+        let search = GTK.searchEntry(placeholder: "Search saved threads")
+        let label = GTK.markupLabel("Saved thread\nmetadata", selectable: false)
+        _ = g_object_ref_sink(search)
+        _ = g_object_ref_sink(label)
+        defer {
+            g_object_unref(search)
+            g_object_unref(label)
+        }
+
+        XCTAssertEqual(vv_test_accessible_label_matches(search, "Search saved threads"), 1)
+        XCTAssertEqual(gtk_label_get_selectable(vv_label(label)), 0)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 
