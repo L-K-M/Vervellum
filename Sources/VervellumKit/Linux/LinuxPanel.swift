@@ -952,7 +952,7 @@ final class LinuxPanel {
         let delete = GTK.addDialogButton(dialog, title: "Delete thread",
                                          response: GTK.responseAccept)
         GTK.addStyle(delete, "destructive-action")
-        GTK.setDefaultDialogResponse(dialog, GTK.responseCancel)
+        GTK.setDefaultDialogResponse(dialog, response: GTK.responseCancel)
         GTK.onDialogResponse(dialog) { [weak self] response in
             gtk_window_destroy(vv_window(dialog))
             guard response == GTK.responseAccept else { return }
