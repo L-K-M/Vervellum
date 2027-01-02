@@ -65,8 +65,8 @@ final class LinuxAppTests: XCTestCase {
     /// and the usage never mentions cannot be discovered.
     func testTheUsageShowsEveryOptionTheGrammarAccepts() {
         let usage = VervellumLinuxApp.usageText()
-        // Not `-h`, which is the alias of a listed option, nor `--gapplication-service`,
-        // which the session bus passes and a reader never types.
+        // The session bus supplies --gapplication-service itself.
+        XCTAssertTrue(usage.contains("--help, -h"))
         let listed = LinuxCommand.standaloneOptions.keys.filter {
             $0.hasPrefix("--") && $0 != "--gapplication-service"
         }
