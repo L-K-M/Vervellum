@@ -93,7 +93,16 @@ final class LinuxPanel {
     private var expandedDrafts: Set<UUID> = []
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
-    private var showsHistory = false
+    private var showsHistory = false {
+        didSet {
+            // A deletion outcome belongs to the list it was shown in. Leaving for a
+            // thread and coming back must not resurrect a stale "deleted" sentence
+            // over a different set of rows.
+            if !showsHistory { historyNotice = nil }
+        }
+    }
+    /// The outcome of deleting all history, shown beside the empty or rebuilt list.
+    private var historyNotice: String?
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -858,11 +867,27 @@ final class LinuxPanel {
     /// run finished a minute ago appears with its final turn count.
     private func renderHistory() {
         let threads = environment.archive.library.threads
+        if let historyNotice {
+            GTK.append(threadBox, GTK.markupLabel(
+                "<span size=\"small\">\(GTK.escape(historyNotice))</span>"))
+        }
         guard !threads.isEmpty else {
             GTK.append(threadBox, GTK.markupLabel(
                 "<span size=\"small\">No saved threads yet. Ask something.</span>"))
             return
         }
+
+        let controls = GTK.horizontalBox(spacing: 8)
+        let count = "\(threads.count) thread\(threads.count == 1 ? "" : "s") stored"
+        let summary = GTK.markupLabel("<span size=\"small\" alpha=\"60%\">\(count)</span>")
+        gtk_widget_set_hexpand(summary, 1)
+        gtk_label_set_xalign(vv_label(summary), 0)
+        GTK.append(controls, summary)
+        GTK.append(controls, GTK.button("Delete all…") { [weak self] in
+            self?.confirmDeleteAllHistory(count: threads.count)
+        })
+        GTK.append(threadBox, controls)
+
         for thread in threads {
             let row = GTK.horizontalBox(spacing: 8)
             let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
@@ -876,12 +901,63 @@ final class LinuxPanel {
                 guard let self else { return }
                 self.openThread(thread)
             })
-            let id = thread.id
             GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
+                self?.confirmDeleteThread(thread)
             })
             GTK.append(threadBox, row)
         }
+    }
+
+    /// One click is the whole conversation — questions, answers, verdicts and the
+    /// stored copies of its attachments — so the row asks first, the same way macOS
+    /// does. The title is in the detail because the row itself is about to disappear.
+    private func confirmDeleteThread(_ thread: ResearchThread) {
+        let title = thread.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stopping = sessions[thread.id]?.isRunning == true ? " Running research will stop." : ""
+        let detail = title.isEmpty
+            ? "This thread and its attachments are gone for good.\(stopping)"
+            : "“\(title)” and its attachments are gone for good.\(stopping)"
+        GTK.confirmDestructiveAction(
+            parent: window,
+            message: "Delete this thread?",
+            detail: detail,
+            confirmLabel: "Delete") { [weak self] confirmed in
+                guard confirmed else { return }
+                self?.deleteThread(id: thread.id)
+            }
+    }
+
+    /// The one privacy control that has to be visible rather than discovered in a
+    /// settings file. The dialog names the whole scope because the threads are not
+    /// the only bytes: their attached pictures and files are deleted with them.
+    private func confirmDeleteAllHistory(count: Int) {
+        let threads = "\(count) thread\(count == 1 ? "" : "s")"
+        let stopping = sessions.values.contains { $0.isRunning }
+            ? " Running research will stop." : ""
+        GTK.confirmDestructiveAction(
+            parent: window,
+            message: "Delete every stored thread?",
+            detail: "This removes \(threads), their answers and the stored copies "
+                + "of attached pictures and files from disk.\(stopping) "
+                + "It cannot be undone.",
+            confirmLabel: "Delete All") { [weak self] confirmed in
+                guard confirmed else { return }
+                self?.deleteAllHistory()
+            }
+    }
+
+    /// Carries out the confirmed erase and settles every live session. Tombstones in
+    /// the archive keep late callbacks from resurrecting their threads; discarding is
+    /// what stops detached runs spending quota on conversations the reader just removed.
+    private func deleteAllHistory() {
+        let failure = environment.deleteAllThreads()
+        for session in sessions.values { session.discard() }
+        sessions.removeAll()
+        // Stay in the list: it is the place the outcome belongs, and after a complete
+        // erase its empty state is the proof the reader is looking for.
+        showsHistory = true
+        historyNotice = failure ?? "All saved threads were deleted."
+        activate(makeSession(thread: ResearchThread()))
     }
 
     /// Opens a saved thread. A session already in the map is resumed rather than
