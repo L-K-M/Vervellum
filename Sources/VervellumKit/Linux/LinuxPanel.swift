@@ -116,6 +116,9 @@ final class LinuxPanel {
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
         sendButton = gtk_button_new_with_label("Ask")!
+        // The window's primary action, drawn as GNOME draws one while it is Ask.
+        // Dropped while it reads Stop, which is not the action the window is for.
+        GTK.addStyle(sendButton, "suggested-action")
 
         threadScroller = GTK.scrolled(threadBox)
 
@@ -782,6 +785,11 @@ final class LinuxPanel {
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
+        if active.isRunning {
+            GTK.removeStyle(sendButton, "suggested-action")
+        } else {
+            GTK.addStyle(sendButton, "suggested-action")
+        }
         renderQueue()
 
         if follow, !showsHistory {
@@ -1101,6 +1109,10 @@ final class LinuxPanel {
             .thread { font-size: \(String(format: "%.2fem", textScale)); }
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
+                        /* The theme's own focus colour, which its entries use: a grey at
+               0.55 sat too close to the resting border to be seen as a change. */
+            .composer:focus-within { border-color: @theme_selected_bg_color; }
+            .composer > textview { min-height: 3.2em; }
             .status { opacity: 0.7; }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
