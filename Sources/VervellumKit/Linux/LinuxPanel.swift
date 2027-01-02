@@ -735,7 +735,7 @@ final class LinuxPanel {
     /// steals focus from it.
     private func renderStorageWarnings() {
         GTK.removeAllChildren(of: storageBox)
-        let failures = environment.archive.storageFailures()
+        let failures = environment.archive.storageFailureSnapshot()
         let markup = Self.storageWarningMarkup(
             isReadOnly: environment.archive.isReadOnly,
             readFailure: failures.read,
@@ -754,7 +754,7 @@ final class LinuxPanel {
                                        backupFailure: failures.backup) {
             let retry = GTK.button("Try again") { [weak self] in
                 guard let self else { return }
-                if self.environment.archive.storageFailures().erase != nil {
+                if self.environment.archive.storageFailureSnapshot().erase != nil {
                     self.environment.archive.retryErase()
                 } else {
                     self.environment.archive.retrySave()

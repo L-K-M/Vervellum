@@ -121,7 +121,7 @@ final class LinuxPanelTests: XCTestCase {
         let file = directory.appendingPathComponent("threads.json")
         try Data("{broken".utf8).write(to: file)
         let archive = ThreadArchive(fileURL: file)
-        let failures = archive.storageFailures()
+        let failures = archive.storageFailureSnapshot()
         XCTAssertNotNil(failures.read)
         XCTAssertEqual(failures.read, archive.readFailure)
         XCTAssertNil(failures.erase)

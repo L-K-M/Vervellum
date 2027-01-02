@@ -439,14 +439,21 @@ final class ThreadArchive {
         onFailureChanged?()
     }
 
-    /// The read, erase, write and backup failure strings, safe to read from any thread.
+    /// The write/backup failure strings, safe to read from any thread.
     ///
     /// The stored properties are confined to `queue`, because `writeNow` runs
     /// there during debounced streaming saves. A reader on the main thread —
     /// SwiftUI evaluating `ThreadStore.storageFailure`, or a retry button — goes
     /// through here rather than racing the write. Never call this from code
     /// already on `queue`: `queue.sync` would deadlock.
-    func storageFailures() -> (read: String?, erase: String?, save: String?, backup: String?) {
+    func storageFailures() -> (save: String?, backup: String?) {
+        queue.sync { (saveFailure, backupFailure) }
+    }
+
+    /// The complete archive failure snapshot, safe to read from any thread.
+    /// Separate from `storageFailures()` so existing consumers keep their narrower
+    /// write/backup contract while front ends can show every storage problem.
+    func storageFailureSnapshot() -> (read: String?, erase: String?, save: String?, backup: String?) {
         queue.sync { (readFailure, eraseFailure, saveFailure, backupFailure) }
     }
 
