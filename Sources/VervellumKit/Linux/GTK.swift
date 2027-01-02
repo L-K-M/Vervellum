@@ -522,10 +522,18 @@ enum GTK {
         gtk_box_append(vv_box(parent), child)
     }
 
+    static func prepend(_ parent: Widget, _ child: Widget) {
+        gtk_box_prepend(vv_box(parent), child)
+    }
+
     static func removeAllChildren(of parent: Widget) {
         while let child = gtk_widget_get_first_child(parent) {
             gtk_box_remove(vv_box(parent), child)
         }
+    }
+
+    static func removeChild(of parent: Widget, _ child: Widget) {
+        gtk_box_remove(vv_box(parent), child)
     }
 
     static func margins(_ widget: Widget, _ all: Int32) { vv_set_margins(widget, all) }

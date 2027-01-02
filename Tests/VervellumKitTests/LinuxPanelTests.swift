@@ -207,5 +207,23 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "  \n", hasAttachments: false),
                        .ask)
     }
+
+    func testRemovingAQueuedQuestionMovesFocusToItsReplacement() {
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 0, remainingCount: 2), 0)
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 1, remainingCount: 2), 1)
+        XCTAssertEqual(LinuxPanel.queueFocusIndex(removedIndex: 2, remainingCount: 2), 1)
+    }
+
+    func testRemovingTheOnlyQueuedQuestionReturnsFocusToTheComposer() {
+        XCTAssertNil(LinuxPanel.queueFocusIndex(removedIndex: 0, remainingCount: 0))
+    }
+
+    func testQueueReconciliationPrunesOnlyRemovedIDs() {
+        let kept = UUID()
+        let removed = UUID()
+        XCTAssertEqual(LinuxPanel.staleQueueIDs(cached: [kept, removed], queued: [kept]), [removed])
+        XCTAssertTrue(LinuxPanel.staleQueueIDs(cached: [kept], queued: [kept]).isEmpty)
+        XCTAssertEqual(LinuxPanel.staleQueueIDs(cached: [kept], queued: []), [kept])
+    }
 }
 #endif
