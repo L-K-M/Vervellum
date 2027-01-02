@@ -49,6 +49,8 @@ final class LinuxPanel {
     private let suggestionBox = GTK.verticalBox()
     private lazy var suggestionScroller = GTK.scrolled(suggestionBox, maxHeight: 152)
     private var historyButton: GTK.Widget?
+    /// Reuse the controls while typing or moving among the same matches.
+    private var suggestionRows: [(entry: ComposerCommand.Entry, button: GTK.Widget)] = []
     /// The suggestion the arrow keys chose, or nil while none has been.
     private var chosenSuggestion: Int?
     /// Whether Escape closed the list. Typing opens it again.
@@ -68,9 +70,7 @@ final class LinuxPanel {
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
     /// What the selected level does and what it may spend, under the buttons.
     ///
-    /// Always on screen rather than in a tooltip: the GTK panel has no completion list
-    /// and no Settings window, so a tooltip would put the only explanation of the only
-    /// research control behind a hover a keyboard never performs.
+    /// Keep the cost visible for keyboard users without requiring a hover.
     private let levelSummary: GTK.Widget
 
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
@@ -991,34 +991,49 @@ final class LinuxPanel {
     /// Writes the command out and leaves the cursor where its question or name goes.
     private func accept(_ entry: ComposerCommand.Entry) {
         GTK.setTextAndPlaceCursorAtEnd(composer, "/\(entry.name) ")
+        // Core trims whitespace, so the inserted space can still match the
+        // completed command. Close the list after the change signal fires.
+        suggestionsDismissed = true
+        renderSuggestions()
         gtk_widget_grab_focus(composer)
+    }
+
+    private func suggestionRow(for entry: ComposerCommand.Entry) -> GTK.Widget {
+        let label = GTK.interfaceLabel("<b>/\(GTK.escape(entry.name))</b>  "
+            + "<span size=\"small\" alpha=\"70%\">\(GTK.escape(entry.summary))</span>")
+        gtk_label_set_wrap(vv_label(label), 0)
+        gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
+        let row = GTK.button(content: label) { [weak self] in self?.accept(entry) }
+        // Arrow keys select a row while the composer keeps focus.
+        gtk_widget_set_focusable(row, 0)
+        gtk_widget_set_tooltip_text(row, entry.summary)
+        GTK.addStyle(row, "flat")
+        GTK.addStyle(row, "suggestion")
+        return row
     }
 
     private func renderSuggestions() {
         let entries = visibleSuggestions
-        GTK.removeAllChildren(of: suggestionBox)
+        if suggestionRows.map(\.entry) != entries {
+            GTK.removeAllChildren(of: suggestionBox)
+            suggestionRows = entries.map { entry in
+                let button = suggestionRow(for: entry)
+                GTK.append(suggestionBox, button)
+                return (entry, button)
+            }
+        }
         gtk_widget_set_visible(suggestionScroller, entries.isEmpty ? 0 : 1)
         let offered = offeredSuggestion(among: entries)
-        for (index, entry) in entries.enumerated() {
-            let label = GTK.markupLabel("<b>/\(GTK.escape(entry.name))</b>  "
-                + "<span size=\"small\" alpha=\"70%\">\(GTK.escape(entry.summary))</span>")
-            gtk_label_set_selectable(vv_label(label), 0)
-            // One line each, so the list keeps its height while it narrows.
-            gtk_label_set_wrap(vv_label(label), 0)
-            gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
-            let row = GTK.button(content: label) { [weak self] in self?.accept(entry) }
-            // Reached with the arrow keys from the composer, which keeps the focus.
-            gtk_widget_set_focusable(row, 0)
-            gtk_widget_set_tooltip_text(row, entry.summary)
-            GTK.addStyle(row, "flat")
-            GTK.addStyle(row, "suggestion")
-            if index == offered { GTK.addStyle(row, "suggestion-offered") }
-            GTK.setAccessibleLabel("/\(entry.name), \(entry.summary)" + (index == offered ? ", selected" : ""), on: row)
-            GTK.append(suggestionBox, row)
+        for (index, row) in suggestionRows.enumerated() {
+            if index == offered { GTK.addStyle(row.button, "suggestion-offered") }
+            else { gtk_widget_remove_css_class(row.button, "suggestion-offered") }
+            let name = "/\(row.entry.name), \(row.entry.summary)"
+            GTK.setAccessibleLabel(name + (index == offered ? ", selected" : ""), on: row.button)
         }
         if let offered {
             GTK.onMainLoop { [weak self] in
-                guard let self else { return }
+                guard let self, self.visibleSuggestions == entries,
+                      self.offeredSuggestion(among: entries) == offered else { return }
                 GTK.scrollToRow(offered, count: entries.count, spacing: 0, in: self.suggestionScroller)
             }
         }
