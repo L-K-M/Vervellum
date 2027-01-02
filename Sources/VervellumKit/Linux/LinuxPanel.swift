@@ -191,7 +191,7 @@ final class LinuxPanel {
         GTK.addStyle(history, "level")
         GTK.append(bar, history)
         GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
-        GTK.append(bar, GTK.button("Close") { [weak self] in
+        GTK.append(bar, GTK.button("Hide") { [weak self] in
             guard let self else { return }
             gtk_widget_set_visible(self.window, 0)
         })

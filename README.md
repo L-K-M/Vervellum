@@ -50,12 +50,14 @@ runs the searches and answers based on current sources.
 
 ## Features
 
-- **Summon from anywhere.** A global shortcut that needs no permission and works
-  over another app's full-screen window without switching Spaces.
+- **Summon from anywhere.** A global shortcut that needs no permission. On macOS it
+  works over another app's full-screen window without switching Spaces. On Linux the
+  desktop owns the keybinding and, on Wayland, the compositor owns window placement.
 - **Threaded.** Follow-up questions carry the thread's context, including which
-  earlier claims were left unsettled. Threads are searchable, and it's up to you
-  whether they're kept at all, and how many are kept — older ones past the limit are
-  deleted. Lowering the limit **in the app** takes effect at once rather than at the
+  earlier claims were left unsettled. Threads are searchable on macOS and reopenable
+  from History on Linux. It's up to you whether they're kept at all, and how many are
+  kept — older ones past the limit are deleted.
+  Lowering the limit **in the macOS app** takes effect at once rather than at the
   next question: on screen immediately, and on disk with the save that follows. Raising
   it again does not undo that — nothing restores a thread the list has dropped; it is
   re-read from a file that still has it. Lowering it **behind the app's back** — a hand
@@ -68,18 +70,18 @@ runs the searches and answers based on current sources.
   `threads.json.bak.tmp`, which stays until a failed rotation can be finished.)
   Active turns are checkpointed;
   interrupted work reopens as incomplete, with its partial answer retained.
-- **Keyboard-first.** `Return` asks, `Esc` clears then closes, `↑`/`↓` walk back
-  through earlier questions, `/` opens commands. Everything in the header is also a
-  command.
+- **Keyboard-first.** `Return` asks by default, `Esc` clears then closes the macOS
+  panel or hides the Linux window, and `/` opens commands. On macOS, `↑`/`↓` walk back
+  through earlier questions; the Linux composer does not have recall keys yet.
 - **Ask while it's still working.** The composer never locks. A follow-up typed during
   a run waits its turn and starts on its own, listed above the composer and removable
   until it does. Stop cancels what is waiting too, and puts the text back in the
   composer rather than discarding it.
-- **Settings you can watch work.** The panel's edge, width, height and text size apply
-  to an open panel as you change them. Opening Settings dismisses the panel — it would
-  otherwise cover the window it was opened from — so **Settings ▸ General ▸ Preview**
+- **Settings you can watch work.** On macOS, the panel's edge, width, height and text
+  size apply to an open panel as you change them. Opening Settings dismisses the panel —
+  it would otherwise cover the window it was opened from — so **Settings ▸ General ▸ Preview**
   puts it back beside Settings while you adjust it.
-- **Research the selection.** An optional second shortcut opens the panel with
+- **Research the selection.** On macOS, an optional second shortcut opens the panel with
   whatever text you had selected, with credential-shaped values stripped out first.
 - **Paste a link and it reads it first.** A question carrying a URL has that page
   fetched *before* the searches are planned, so the plan is written against what the
@@ -179,6 +181,11 @@ flatpak install --user ./vervellum-linux-amd64.flatpak
 The Flatpak cannot set the shortcut, and neither can the packages on desktops other than
 GNOME. There, open your desktop's keyboard settings and add a shortcut that runs
 `gapplication action ch.lkmc.Vervellum toggle`.
+
+The Linux window's **Hide** button and its window-close button hide it rather than
+quitting: the app stays resident so the shortcut can summon it again. To stop it, run
+`vervellum --quit` or choose **Quit Vervellum** from the application launcher's action
+menu.
 
 Configure a native `.deb` or `.rpm` install by editing:
 

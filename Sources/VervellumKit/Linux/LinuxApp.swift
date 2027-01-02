@@ -34,6 +34,8 @@ public enum VervellumLinuxApp {
             return 0
         case "--install-shortcut":
             return ShortcutInstaller.install() ? 0 : 1
+        case "--quit":
+            return forwardActionToRunningInstance("quit")
         case "--ask":
             return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
         case "--gapplication-service":
@@ -61,6 +63,39 @@ public enum VervellumLinuxApp {
         default:
             return runPanel(asService: false)
         }
+    }
+
+    /// Sends one application action to the primary instance and exits.
+    ///
+    /// This goes through GApplication rather than executing `gapplication` as a child:
+    /// the child is only another spelling of the same D-Bus call, and doing it here
+    /// keeps the behaviour identical in a Flatpak, where the host's `gapplication` is
+    /// not the thing inside the sandbox. Returns failure when there is no primary to
+    /// receive the action; otherwise the command would report success for a quit that
+    /// never happened.
+    private static func forwardActionToRunningInstance(_ name: String) -> Int32 {
+        let application = gtk_application_new(applicationID, vv_app_default_flags())!
+        let gapp = vv_gapp(application)
+        defer { g_object_unref(application) }
+
+        var error: UnsafeMutablePointer<GError>?
+        guard g_application_register(gapp, nil, &error) != 0 else {
+            let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
+                ?? "could not reach the session bus"
+            FileHandle.standardError.write(Data("vervellum: \(message)\n".utf8))
+            if let error { g_error_free(error) }
+            return 1
+        }
+        guard g_application_get_is_remote(gapp) != 0 else {
+            FileHandle.standardError.write(Data("vervellum: the panel is not running\n".utf8))
+            return 1
+        }
+
+        g_action_group_activate_action(vv_action_group(application), name, nil)
+        if let connection = g_application_get_dbus_connection(gapp) {
+            g_dbus_connection_flush_sync(connection, nil, nil)
+        }
+        return 0
     }
 
     /// The level a `--flag` names, or nil when it names something else.
@@ -139,6 +174,7 @@ public enum VervellumLinuxApp {
               vervellum                     start the panel (or toggle a running one)
               vervellum --ask "question"    research a question and print the answer
               vervellum --install-shortcut  bind the summon shortcut in your desktop
+              vervellum --quit              stop the resident panel
               vervellum --version
               vervellum --help
 
