@@ -63,7 +63,10 @@ jobs:
 
       - name: Test Linux launch and quit commands
         run: |
-          cc -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0) \
+          for tool in clang dbus-run-session dbus-daemon gdbus; do
+            command -v "$tool" >/dev/null || { echo "missing required test tool: $tool" >&2; exit 1; }
+          done
+          clang -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0) \
             Tests/Integration/linux_application.c -o .build/release/linux_application \
             $(pkg-config --libs gio-2.0)
           xvfb-run --auto-servernum \

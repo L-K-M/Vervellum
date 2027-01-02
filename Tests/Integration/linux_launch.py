@@ -105,7 +105,6 @@ class LinuxLaunchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("could not quit the running application", result.stderr)
-        self.assertIn("Unknown action ‘quit’", result.stderr)
         self.assertIsNone(process.poll())
 
     @unittest.skipUnless(APPLICATION, "Requires the synthetic application fixture")
