@@ -39,8 +39,12 @@ final class LinuxCommandTests: XCTestCase {
     func testUnknownOptionsRemainUnknownOptions() {
         XCTAssertEqual(LinuxCommand(arguments: ["--askk", "question"]),
                        .unknownOption("--askk"))
+        // The old hasPrefix("-") path stripped these first two characters and would
+        // have mistaken this for the valid --deep-rounds flag.
         XCTAssertEqual(LinuxCommand(arguments: ["-deep-rounds", "question"]),
                        .unknownOption("-deep-rounds"))
+        XCTAssertEqual(LinuxCommand(arguments: ["-Xdeep-rounds", "question"]),
+                       .unknownOption("-Xdeep-rounds"))
     }
 }
 #endif
