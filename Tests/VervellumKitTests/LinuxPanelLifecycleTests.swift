@@ -87,6 +87,46 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "even a same-length edit makes the delayed paste stale")
     }
 
+    func testHistoryUsesTheCurrentFilteredThreadAndAsksBeforeDeletion() throws {
+        guard try requireDisplay() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let archive = ThreadArchive(fileURL: directory.appendingPathComponent("threads.json"))
+        var match = ResearchThread()
+        match.turns = [ResearchTurn(question: "Tidal drift")]
+        var other = ResearchThread()
+        other.turns = [ResearchTurn(question: "Sunspots")]
+        archive.save(match)
+        archive.save(other)
+        var opened: ResearchThread?
+        var requested: UUID?
+        let view = LinuxHistoryView(archive: archive, onOpen: { opened = $0 },
+                                    onDelete: { requested = $0 }, onDeleteAll: { XCTFail() }, onBack: {})
+        let window = try XCTUnwrap(gtk_window_new())
+        gtk_window_set_child(vv_window(window), view.widget)
+        defer { gtk_window_destroy(vv_window(window)) }
+        view.show()
+        GTK.setEntryText(view.search, "drift")
+        view.refresh()
+        let row = try XCTUnwrap(gtk_widget_get_first_child(view.rows))
+        XCTAssertNil(gtk_widget_get_next_sibling(row))
+        let open = try XCTUnwrap(gtk_widget_get_first_child(row))
+        let delete = try XCTUnwrap(gtk_widget_get_next_sibling(open))
+        match.turns[0].answer = "A new answer"
+        archive.save(match)
+        view.refresh()
+        XCTAssertEqual(gtk_widget_get_first_child(view.rows), row)
+        vv_test_click(open)
+        XCTAssertEqual(opened?.turns.first?.answer, "A new answer")
+        vv_test_click(delete)
+        XCTAssertEqual(requested, match.id)
+        XCTAssertEqual(archive.library.threads.count, 2)
+        XCTAssertTrue(view.handleEscape())
+        XCTAssertFalse(view.handleEscape())
+        XCTAssertEqual(GTK.entryText(view.search), "")
+        archive.flush()
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

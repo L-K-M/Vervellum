@@ -92,6 +92,7 @@ jobs:
           mkdir -p /tmp/desktop
           sed 's/@VERSION@/0.0.0/g' packaging/debian/ch.lkmc.Vervellum.desktop > /tmp/desktop/ch.lkmc.Vervellum.desktop
           desktop-file-validate /tmp/desktop/ch.lkmc.Vervellum.desktop
+          python3 Tests/Integration/desktop_actions.py
 
       - name: Package
         run: packaging/build-deb.sh 0.0.0+ci

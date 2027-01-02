@@ -156,6 +156,13 @@ final class LinuxPanel {
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
+    private var historyVisible = false
+    private lazy var history = LinuxHistoryView(
+        archive: environment.archive,
+        onOpen: { [weak self] in self?.openThread($0) },
+        onDelete: { [weak self] in self?.confirmDeleteThread(id: $0) },
+        onDeleteAll: { [weak self] in self?.confirmDeleteAll() },
+        onBack: { [weak self] in self?.toggleHistory() })
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -188,6 +195,14 @@ final class LinuxPanel {
         gtk_window_set_titlebar(vv_window(window), header())
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
+        GTK.append(root, history.widget)
+        gtk_widget_set_visible(history.widget, 0)
+        environment.archive.onChange = { [weak self] in
+            GTK.onMainLoop { [weak self] in
+                guard let self, self.showsHistory else { return }
+                self.history.refresh()
+            }
+        }
         GTK.margins(storageBox, 16)
         GTK.append(root, storageBox)
         GTK.append(root, footer())
@@ -268,7 +283,14 @@ final class LinuxPanel {
         // on every summon would put synchronous subprocess work back on the hot path.
         if active.thread.turns.isEmpty, !showsHistory { render() }
         gtk_window_present(vv_window(window))
-        gtk_widget_grab_focus(composer)
+        if showsHistory { history.focusSearch() }
+        else { gtk_widget_grab_focus(composer) }
+    }
+
+    func confirmShortcut() {
+        appendNotice("Bound **\(ShortcutInstaller.displayAccelerator(ShortcutInstaller.defaultAccelerator))** "
+                     + "to Vervellum. Press it anywhere to open or close this window.")
+        show()
     }
 
     /// Answers "Set Up Keyboard Shortcut" where Vervellum cannot do it: in a Flatpak, and
@@ -838,7 +860,7 @@ final class LinuxPanel {
     }
 
     private func pageThread(by pages: Double) -> Bool {
-        GTK.scroll(threadScroller, byPages: pages)
+        GTK.scroll(showsHistory ? history.scroller : threadScroller, byPages: pages)
         return true
     }
 
@@ -848,6 +870,7 @@ final class LinuxPanel {
     /// and the list they were reading.
     private func stepBack() {
         if showsHistory {
+            if history.handleEscape() { return }
             toggleHistory()
             return
         }
@@ -1273,6 +1296,24 @@ final class LinuxPanel {
     private func render() {
         palette = PangoMarkup.Palette.forAppearance(
             dark: GTK.prefersDarkAppearance(threadBox))
+        if showsHistory != historyVisible {
+            historyVisible = showsHistory
+            follower.isPaused = showsHistory
+            gtk_widget_set_visible(threadScroller, showsHistory ? 0 : 1)
+            if showsHistory {
+                history.show()
+            } else {
+                history.hide()
+                gtk_widget_grab_focus(composer)
+                lastRenderedTurns = []
+            }
+        }
+        // Detached and live runs update History through the archive callback.
+        // Keep its search field, focus and scroll position between snapshots.
+        if showsHistory {
+            renderChrome()
+            return
+        }
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
@@ -1302,28 +1343,29 @@ final class LinuxPanel {
         GTK.removeAllChildren(of: threadBox)
         answerViews = [:]
 
-        // The history list replaces the thread rather than covering it: there is one
-        // content area, and a list the reader cannot scroll is not a list. While it is
-        // up the live thread keeps saving — `onChange` re-renders whatever view is on,
-        // and the rows are rebuilt from the archive on every entry, so a detached
-        // run's updates are there the next time the list opens.
-        if showsHistory {
-            renderHistory()
-        } else {
-            if active.thread.turns.isEmpty {
-                if let state = readiness() {
-                    GTK.append(threadBox, emptyStateView(state))
-                } else {
-                    GTK.append(threadBox, GTK.interfaceLabel("Checking provider settings…"))
-                }
+        if active.thread.turns.isEmpty {
+            if let state = readiness() {
+                GTK.append(threadBox, emptyStateView(state))
+            } else {
+                GTK.append(threadBox, GTK.interfaceLabel("Checking provider settings…"))
             }
+        }
 
-            for (index, turn) in active.thread.turns.enumerated() {
-                GTK.append(threadBox, turnView(turn, ruled: index > 0))
-            }
+        for (index, turn) in active.thread.turns.enumerated() {
+            GTK.append(threadBox, turnView(turn, ruled: index > 0))
         }
         lastRenderedTurns = active.thread.turns
 
+        renderChrome()
+        if follower.isFollowing, !showsHistory {
+            // For a rebuild that leaves the height as it was, which `follower` is never
+            // told about. Every other one is handled there, after the layout.
+            let scroller = threadScroller
+            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+        }
+    }
+
+    private func renderChrome() {
         gtk_label_set_markup(vv_label(statusLabel),
                              showsHistory
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
@@ -1336,13 +1378,6 @@ final class LinuxPanel {
         }
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
-
-        if follower.isFollowing, !showsHistory {
-            // For a rebuild that leaves the height as it was, which `follower` is never
-            // told about. Every other one is handled there, after the layout.
-            let scroller = threadScroller
-            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
-        }
     }
 
     /// The running status line: progress from the live turn, a clock beside it, and
@@ -1406,37 +1441,6 @@ final class LinuxPanel {
         return before == after
     }
 
-    /// The saved threads, newest first, one row each: title, turn count, age, open,
-    /// delete. Built from the archive on entry (see `render`), so a thread a detached
-    /// run finished a minute ago appears with its final turn count.
-    private func renderHistory() {
-        let threads = environment.archive.library.threads
-        guard !threads.isEmpty else {
-            GTK.append(threadBox, GTK.markupLabel(
-                "<span size=\"small\">No saved threads yet. Ask something.</span>"))
-            return
-        }
-        for thread in threads {
-            let row = GTK.horizontalBox(spacing: 8)
-            let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
-            let label = GTK.markupLabel(
-                "\(GTK.escape(thread.title))\n"
-                + "<span size=\"small\" alpha=\"60%\">\(turns) · "
-                + GTK.escape(Formatting.relativeDate(thread.updatedAt)) + "</span>")
-            gtk_widget_set_hexpand(label, 1)
-            gtk_label_set_xalign(vv_label(label), 0)
-            GTK.append(row, GTK.button(content: label) { [weak self] in
-                guard let self else { return }
-                self.openThread(thread)
-            })
-            let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
-            })
-            GTK.append(threadBox, row)
-        }
-    }
-
     /// Opens a saved thread. A session already in the map is resumed rather than
     /// rebuilt — it may be a detached run still writing that thread, and a second
     /// session over one thread is exactly what the map exists to avoid.
@@ -1455,19 +1459,117 @@ final class LinuxPanel {
         }
     }
 
-    /// Removes a thread from the archive, and with it the session working on it:
-    /// the archive's tombstone keeps the session's next save from resurrecting what
-    /// the reader just removed, and `discard` stops a detached run outright.
-    private func deleteThread(id: UUID) {
-        environment.archive.delete(id: id)
-        sessions[id]?.discard()
-        sessions.removeValue(forKey: id)
-        if active.thread.id == id {
-            // Before `activate`, which renders: the reader is still in the list.
-            showsHistory = true
-            activate(makeSession(thread: ResearchThread()))
-        } else {
-            render()
+    static func deletionConfirmation(for thread: ResearchThread, isRunning: Bool,
+                                     queuedCount: Int) -> (primary: String, secondary: String) {
+        let attachmentCount = Set(thread.turns.flatMap { $0.attachments.map(\.id) }).count
+        let attachments = attachmentCount == 0 ? ""
+            : " and its \(attachmentCount) stored attachment\(attachmentCount == 1 ? "" : "s")"
+        var secondary = "“\(thread.title)”\(attachments) will be deleted. This can’t be undone."
+        if isRunning, queuedCount > 0 {
+            secondary += " The running turn and \(queuedCount) queued question"
+                + "\(queuedCount == 1 ? "" : "s") will stop."
+        } else if isRunning {
+            secondary += " The running turn will stop."
+        }
+        return ("Delete this thread?", secondary)
+    }
+
+    static func unreferencedAttachmentIDs(removed: ResearchThread,
+                                          surviving: [ResearchThread]) -> Set<UUID> {
+        let live = Set(surviving.flatMap { $0.turns.flatMap { $0.attachments.map(\.id) } })
+        return Set(removed.turns.flatMap { $0.attachments.map(\.id) }).subtracting(live)
+    }
+
+    static func deletionWasSaved(readOnly: Bool, readFailure: String?, eraseFailure: String?,
+                                 libraryIsTrustworthy: Bool, saveFailure: String?,
+                                 backupFailure: String?) -> Bool {
+        !readOnly && readFailure == nil && eraseFailure == nil && libraryIsTrustworthy
+            && saveFailure == nil && backupFailure == nil
+    }
+
+    private func deletionStorageIsHealthy() -> Bool {
+        let failures = environment.archive.storageFailures()
+        return Self.deletionWasSaved(readOnly: environment.archive.isReadOnly,
+                                     readFailure: environment.archive.readFailure,
+                                     eraseFailure: environment.archive.eraseFailure,
+                                     libraryIsTrustworthy: environment.archive.libraryIsTrustworthy,
+                                     saveFailure: failures.save, backupFailure: failures.backup)
+    }
+
+    private var canDeleteHistory: Bool {
+        guard environment.archive.isHistoryEnabled, !environment.archive.hidesStoredThreads,
+              deletionStorageIsHealthy() else {
+            history.showNotice("Resolve storage warnings and restore any hidden threads before deleting.")
+            return false
+        }
+        return true
+    }
+
+    private func confirmDeleteThread(id: UUID) {
+        guard canDeleteHistory,
+              let thread = environment.archive.library.threads.first(where: { $0.id == id }) else { return }
+        let copy = Self.deletionConfirmation(for: thread, isRunning: sessions[id]?.isRunning == true,
+                                             queuedCount: sessions[id]?.queue.count ?? 0)
+        GTK.confirmDestructiveAction(parent: window, message: copy.primary, detail: copy.secondary,
+                                     confirmLabel: "Delete thread") { [weak self] confirmed in
+            guard confirmed, let self, self.showsHistory, self.canDeleteHistory,
+                  let current = self.environment.archive.library.threads.first(where: { $0.id == id }) else { return }
+            self.deleteThread(current)
+        }
+    }
+
+    private func deleteThread(_ removed: ResearchThread) {
+        let id = removed.id
+        let archive = environment.archive
+        guard archive.deleteDurably(id: id) else {
+            history.showNotice("Could not save the deletion. The thread was kept.")
+            return
+        }
+        let session = sessions.removeValue(forKey: id)
+        session?.onRunningChange = nil
+        session?.discard()
+        if active.id == id { activate(makeSession(thread: ResearchThread())) }
+        history.refresh()
+
+        // Remove only bytes this deletion released. A detached session, a
+        // returned queue or a backup can still own the same file.
+        guard deletionStorageIsHealthy(), let recovery = archive.recoveryAttachmentIDs else {
+            history.showNotice("The thread was deleted. A recovery copy or its attachments may remain.")
+            return
+        }
+        let surviving = archive.library.threads + sessions.values.map(\.thread)
+        let queued = sessions.values.flatMap(\.queue).flatMap(\.attachments)
+        let unused = Self.unreferencedAttachmentIDs(removed: removed, surviving: surviving)
+            .subtracting(recovery).subtracting((queued + pendingAttachments).map(\.id))
+        do {
+            try environment.attachments.removeFiles(for: unused)
+        } catch {
+            history.showNotice("The thread was deleted. Some attachments could not be removed.")
+        }
+    }
+
+    private func confirmDeleteAll() {
+        let ids = Set(environment.archive.library.threads.map(\.id))
+        guard canDeleteHistory, !ids.isEmpty else { return }
+        let detail = "All saved threads and their files will be erased, including threads outside the search results. "
+            + "Their running and queued questions will stop. This can’t be undone."
+        GTK.confirmDestructiveAction(parent: window, message: "Delete all saved threads (\(ids.count))?",
+                                     detail: detail, confirmLabel: "Delete all") { [weak self] confirmed in
+            guard confirmed, let self, self.showsHistory, self.canDeleteHistory else { return }
+            guard ids == Set(self.environment.archive.library.threads.map(\.id)) else {
+                self.history.showNotice("History changed. Review the list and try again.")
+                return
+            }
+            let failure = self.environment.deleteAllThreads()
+            for id in ids {
+                let session = self.sessions.removeValue(forKey: id)
+                session?.onRunningChange = nil
+                session?.discard()
+            }
+            if ids.contains(self.active.id) { self.activate(self.makeSession(thread: ResearchThread())) }
+            self.history.refresh()
+            self.history.showNotice(failure ?? "All saved threads were deleted.")
+            self.renderStorageWarnings()
         }
     }
 
