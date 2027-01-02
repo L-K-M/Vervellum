@@ -53,7 +53,8 @@ final class PangoMarkupTests: XCTestCase {
         let hostlessMarkup = PangoMarkup.sources([hostless], cited: [3])!
         XCTAssertTrue(hostlessMarkup.contains("search summary"), hostlessMarkup)
         XCTAssertFalse(hostlessMarkup.contains("· search summary"), hostlessMarkup)
-        XCTAssertTrue(hostlessMarkup.contains("3 Unknown"), hostlessMarkup)
+        XCTAssertTrue(hostlessMarkup.contains(">[3]</span>"), hostlessMarkup)
+        XCTAssertTrue(hostlessMarkup.contains(">Unknown</a>"), hostlessMarkup)
 
         let blankDomain = Source(number: 4, url: "   ", title: "Blank", snippet: "")
         let blankMarkup = PangoMarkup.sources([blankDomain], cited: [4])!
