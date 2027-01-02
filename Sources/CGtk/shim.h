@@ -95,16 +95,6 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
-/* GTK_SHORTCUT_CONTROLLER() is a macro. */
-static inline void vv_shortcut_controller_add(GtkEventController *controller, guint keyval,
-                                              GdkModifierType modifiers, GtkShortcutFunc callback,
-                                              gpointer user_data, GDestroyNotify destroy) {
-    gtk_shortcut_controller_add_shortcut(
-        GTK_SHORTCUT_CONTROLLER(controller),
-        gtk_shortcut_new(gtk_keyval_trigger_new(keyval, modifiers),
-                         gtk_callback_action_new(callback, user_data, destroy)));
-}
-
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
@@ -136,6 +126,16 @@ static inline guint vv_mask_shift(void)    { return GDK_SHIFT_MASK; }
 static inline guint vv_mask_control(void)  { return GDK_CONTROL_MASK; }
 /* GDK_ALT_MASK in GTK4 — the MOD1 name is GTK3's and no longer exists. */
 static inline guint vv_mask_alt(void)      { return GDK_ALT_MASK; }
+
+/* GTK_SHORTCUT_CONTROLLER() is a macro. */
+static inline void vv_shortcut_controller_add(GtkEventController *controller, guint keyval,
+                                              GdkModifierType modifiers, GtkShortcutFunc callback,
+                                              gpointer user_data, GDestroyNotify destroy) {
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(controller),
+        gtk_shortcut_new(gtk_keyval_trigger_new(keyval, modifiers),
+                         gtk_callback_action_new(callback, user_data, destroy)));
+}
 
 /* G_APPLICATION_DEFAULT_FLAGS is 4.6+; G_APPLICATION_FLAGS_NONE before that. */
 static inline GApplicationFlags vv_app_default_flags(void) {

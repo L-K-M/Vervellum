@@ -128,7 +128,6 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
-        wireWindowKeys()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -136,6 +135,7 @@ final class LinuxPanel {
         // Forced here, once `init` is done and `environment` exists — see the
         // property for why it is lazy. Registering is what retains a session after
         // it is detached: the map is the only strong owner of one nobody can see.
+        wireWindowKeys()
         sessions[active.id] = active
         render()
     }
@@ -352,72 +352,7 @@ final class LinuxPanel {
         }
     }
 
-    /// The keys that work wherever the focus is, also after a click on a button or an answer.
-    ///
-    /// `/help` lists them from `ComposerCommand.KeyLegend.linux`; keep the two in step.
-    private func wireWindowKeys() {
-        let control = GDK_CONTROL_MASK
-        GTK.onShortcut(window, GDK_KEY_n, control) { [weak self] in self?.newThread(); return true }
-        GTK.onShortcut(window, GDK_KEY_h, control) { [weak self] in self?.toggleHistory(); return true }
-        GTK.onShortcut(window, GDK_KEY_w, control) { [weak self] in
-            guard let self else { return false }
-            gtk_widget_set_visible(self.window, 0)
-            return true
-        }
-        // GTK's text view opens the emoji picker on this key. It keeps it while nothing is
-        // running, and has Control-semicolon for the same thing at any time.
-        GTK.onShortcut(window, GDK_KEY_period, control) { [weak self] in
-            guard let self, self.active.isRunning else { return false }
-            self.active.cancel()
-            return true
-        }
-        // The composer is a few lines high, so paging is only ever meant for the thread.
-        let noModifier = GdkModifierType(rawValue: 0)
-        GTK.onShortcut(window, GDK_KEY_Page_Up, noModifier) { [weak self] in self?.pageThread(by: -1) ?? false }
-        GTK.onShortcut(window, GDK_KEY_Page_Down, noModifier) { [weak self] in self?.pageThread(by: 1) ?? false }
-
-        // Not a shortcut like the ones above, which run before the focused widget: the
-        // composer's input method has to see Escape first.
-        GTK.observeKeys(window) { [weak self] keyval, _, _ in
-            guard let self, GTK.isEscape(keyval) else { return false }
-            self.stepBack()
-            return true
-        }
-    }
-
-    private func pageThread(by pages: Double) -> Bool {
-        GTK.scroll(threadScroller, byPages: pages)
-        return true
-    }
-
     // MARK: Actions
-
-    /// What Escape does, one step at a time, in the order a user expects to be able to undo
-    /// things: leave the history list, then clear a draft and whatever is attached to it,
-    /// then close. Closing on the first press would throw away both a half-typed question
-    /// and the list they were reading.
-    private func stepBack() {
-        if showsHistory {
-            toggleHistory()
-            return
-        }
-        if GTK.text(of: composer).isEmpty, pendingAttachments.isEmpty {
-            gtk_widget_set_visible(window, 0)
-            return
-        }
-
-        GTK.setText(composer, "")
-        // With the draft, because they are one composer: an Escape that emptied the field
-        // and left a screenshot attached would send it with the next question.
-        pendingAttachments = []
-        renderAttachments()
-    }
-
-    private func toggleHistory() {
-        showsHistory.toggle()
-        gtk_widget_grab_focus(composer)
-        render()
-    }
 
     private func newThread() {
         cachedEmptyState = nil
@@ -628,6 +563,71 @@ final class LinuxPanel {
         sessions = sessions.filter {
             archived.contains($0.key) || $0.value === session || $0.value.isRunning
         }
+    }
+
+    /// The keys that work wherever the focus is, also after a click on a button or an answer.
+    ///
+    /// `/help` lists them from `ComposerCommand.KeyLegend.linux`; keep the two in step.
+    private func wireWindowKeys() {
+        let control = GDK_CONTROL_MASK
+        GTK.onShortcut(window, GDK_KEY_n, control) { [weak self] in self?.newThread(); return true }
+        GTK.onShortcut(window, GDK_KEY_h, control) { [weak self] in self?.toggleHistory(); return true }
+        GTK.onShortcut(window, GDK_KEY_w, control) { [weak self] in
+            guard let self else { return false }
+            gtk_widget_set_visible(self.window, 0)
+            return true
+        }
+        // GTK's text view opens the emoji picker on this key. It keeps it while nothing is
+        // running, and has Control-semicolon for the same thing at any time.
+        GTK.onShortcut(window, GDK_KEY_period, control) { [weak self] in
+            guard let self, self.active.isRunning else { return false }
+            self.active.cancel()
+            return true
+        }
+        // The composer is a few lines high, so paging is only ever meant for the thread.
+        let noModifier = GdkModifierType(rawValue: 0)
+        GTK.onShortcut(window, GDK_KEY_Page_Up, noModifier) { [weak self] in self?.pageThread(by: -1) ?? false }
+        GTK.onShortcut(window, GDK_KEY_Page_Down, noModifier) { [weak self] in self?.pageThread(by: 1) ?? false }
+
+        // Not a shortcut like the ones above, which run before the focused widget: the
+        // composer's input method has to see Escape first.
+        GTK.observeKeys(window) { [weak self] keyval, _, _ in
+            guard let self, GTK.isEscape(keyval) else { return false }
+            self.stepBack()
+            return true
+        }
+    }
+
+    private func pageThread(by pages: Double) -> Bool {
+        GTK.scroll(threadScroller, byPages: pages)
+        return true
+    }
+
+    /// What Escape does, one step at a time, in the order a user expects to be able to undo
+    /// things: leave the history list, then clear a draft and whatever is attached to it,
+    /// then close. Closing on the first press would throw away both a half-typed question
+    /// and the list they were reading.
+    private func stepBack() {
+        if showsHistory {
+            toggleHistory()
+            return
+        }
+        if GTK.text(of: composer).isEmpty, pendingAttachments.isEmpty {
+            gtk_widget_set_visible(window, 0)
+            return
+        }
+
+        GTK.setText(composer, "")
+        // With the draft, because they are one composer: an Escape that emptied the field
+        // and left a screenshot attached would send it with the next question.
+        pendingAttachments = []
+        renderAttachments()
+    }
+
+    private func toggleHistory() {
+        showsHistory.toggle()
+        gtk_widget_grab_focus(composer)
+        render()
     }
 
     // MARK: Attachments
