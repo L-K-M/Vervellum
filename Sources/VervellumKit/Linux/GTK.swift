@@ -863,6 +863,33 @@ enum GTK {
 
     // MARK: Styling
 
+    /// Whether the resolved GTK style is dark, so semantic markup can select its
+    /// light-safe or dark-safe palette instead of guessing from one fixed hex.
+    private static func onNotify(_ instance: UnsafeMutableRawPointer, _ property: String,
+                                 _ handler: @escaping () -> Void) {
+        let box = Unmanaged.passRetained(Box(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
+                                        UnsafeMutableRawPointer?) -> Void = { _, _, data in
+            guard let data else { return }
+            Unmanaged<Box>.fromOpaque(data).takeUnretainedValue().call()
+        }
+        vv_connect(instance, "notify::\(property)",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
+    }
+
+    static func prefersDarkAppearance(_ widget: Widget) -> Bool {
+        vv_widget_prefers_dark(widget) != 0
+    }
+
+    /// Re-renders when the desktop changes dark appearance or the GTK theme while the
+    /// window is open. The resolved widget color is checked again by the caller.
+    static func observeAppearanceChange(_ handler: @escaping () -> Void) {
+        guard let settings = gtk_settings_get_default() else { return }
+        let object = UnsafeMutableRawPointer(settings)
+        onNotify(object, "gtk-theme-name", handler)
+        onNotify(object, "gtk-application-prefer-dark-theme", handler)
+    }
+
     static func applyStylesheet(_ css: String) {
         guard let display = gdk_display_get_default() else { return }
         let provider = gtk_css_provider_new()!

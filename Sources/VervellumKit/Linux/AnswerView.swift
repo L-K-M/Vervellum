@@ -34,7 +34,10 @@ final class AnswerView {
     /// More columns than this leave too little width for each in a panel; see `table`.
     private static let maximumColumns = 3
 
-    init(onLink: @escaping (String) -> Bool) {
+    private let palette: PangoMarkup.Palette
+
+    init(palette: PangoMarkup.Palette = .light, onLink: @escaping (String) -> Bool) {
+        self.palette = palette
         self.onLink = onLink
         widget = GTK.verticalBox()
     }
@@ -55,7 +58,7 @@ final class AnswerView {
 
         if kept == rows.count - 1, kept < blocks.count,
            rows[kept].kind == blocks[kept].kind, let label = rows[kept].label {
-            GTK.setMarkup(label, PangoMarkup.block(blocks[kept], sources: sources))
+            GTK.setMarkup(label, PangoMarkup.block(blocks[kept], sources: sources, palette: palette))
             rows[kept].text = blocks[kept].text
             kept += 1
         }
@@ -108,7 +111,7 @@ final class AnswerView {
     }
 
     private func labelled(_ block: MarkdownParser.Block, style: String? = nil) -> Row {
-        let label = label(PangoMarkup.block(block, sources: sources))
+        let label = label(PangoMarkup.block(block, sources: sources, palette: palette))
         if let style { GTK.addStyle(label, style) }
         return Row(kind: block.kind, text: block.text, widget: label, label: label)
     }
@@ -124,7 +127,7 @@ final class AnswerView {
         gtk_widget_set_size_request(bullet, Self.markerWidth, -1)
         GTK.append(item, bullet)
 
-        let text = label(PangoMarkup.block(block, sources: sources))
+        let text = label(PangoMarkup.block(block, sources: sources, palette: palette))
         gtk_widget_set_hexpand(text, 1)
         GTK.append(item, text)
         return Row(kind: block.kind, text: block.text, widget: item, label: text)
@@ -134,21 +137,21 @@ final class AnswerView {
     /// squeezing each column to a few letters.
     private func table(_ headers: [String], rows: [[String]]) -> GTK.Widget {
         guard headers.count <= Self.maximumColumns, !rows.isEmpty else {
-            return label(PangoMarkup.table(headers, rows: rows, sources: sources))
+            return label(PangoMarkup.table(headers, rows: rows, sources: sources, palette: palette))
         }
 
         let grid = gtk_grid_new()!
         gtk_grid_set_column_spacing(vv_grid(grid), 16)
         gtk_grid_set_row_spacing(vv_grid(grid), 4)
         for (column, header) in headers.enumerated() {
-            let cell = label("<b>" + PangoMarkup.inline(header, sources: sources) + "</b>")
+            let cell = label("<b>" + PangoMarkup.inline(header, sources: sources, palette: palette) + "</b>")
             gtk_grid_attach(vv_grid(grid), cell, Int32(column), 0, 1, 1)
         }
         gtk_grid_attach(vv_grid(grid), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
                         0, 1, Int32(headers.count), 1)
         for (line, row) in rows.enumerated() {
             for column in headers.indices where row.indices.contains(column) {
-                let cell = label(PangoMarkup.inline(row[column], sources: sources))
+                let cell = label(PangoMarkup.inline(row[column], sources: sources, palette: palette))
                 // A cell with only a citation is in smaller type and would sit too high.
                 gtk_widget_set_valign(cell, GTK_ALIGN_BASELINE)
                 gtk_grid_attach(vv_grid(grid), cell, Int32(column), Int32(line) + 2, 1, 1)

@@ -107,6 +107,8 @@ final class LinuxPanel {
     private var cachedEmptyState: String?
     /// Avoid repeating the same malformed-settings notice for every question.
     private var settingsReloadFailed = false
+    /// The semantic markup palette resolved for the current GTK appearance.
+    private var palette = PangoMarkup.Palette.light
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
     /// itself, so starting a second chain — a queued question beginning its run
@@ -166,6 +168,19 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        GTK.observeAppearanceChange { [weak self] in
+            guard let self else { return }
+            // Let GTK finish recomputing widget colors before asking the resolved
+            // appearance again on the next main-loop turn.
+            GTK.onMainLoop { [weak self] in
+                guard let self else { return }
+                // Force a full rebuild: the in-place streaming path updates one answer
+                // label, while every finding, source and notice also carries a colour.
+                self.lastRenderedTurns = []
+                self.answerViews = [:]
+                self.render()
+            }
+        }
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -1000,7 +1015,7 @@ final class LinuxPanel {
         let showsLimit = queued.count >= ResearchSession.maxQueued
         if showsLimit, queueLimitLabel == nil {
             let warning = GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove a question.</span>")
             GTK.prepend(queueBox, warning)
@@ -1127,7 +1142,7 @@ final class LinuxPanel {
 
     private func showRedactionNotice(count: Int) {
         GTK.setMarkup(redactionLabel,
-                      "<span size=\"small\" foreground=\"#9a6a10\">"
+                      "<span size=\"small\">"
                       + Self.redactionNotice(count: count) + "</span>")
         gtk_widget_set_visible(redactionLabel, 1)
     }
@@ -1210,7 +1225,7 @@ final class LinuxPanel {
         messages.append(contentsOf: [readFailure, eraseFailure, saveFailure, backupFailure].compactMap { $0 })
         guard !messages.isEmpty else { return nil }
         return messages.map {
-            "<span foreground=\"\(PangoMarkup.Colour.contradicted)\">⚠ "
+            "<span weight=\"bold\">History warning. "
                 + GTK.escape($0) + "</span>"
         }.joined(separator: "\n\n")
     }
@@ -1221,6 +1236,8 @@ final class LinuxPanel {
     /// already paces published snapshots to ~10 Hz — the same rule `lastRender` used
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
+        palette = PangoMarkup.Palette.forAppearance(
+            dark: GTK.prefersDarkAppearance(threadBox))
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
@@ -1274,9 +1291,9 @@ final class LinuxPanel {
                              showsHistory
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
-        if let historyButton { GTK.setButtonTitle(historyButton, showsHistory ? "Back" : "History") }
+        if let historyButton { gtk_button_set_label(vv_button(historyButton), showsHistory ? "Back" : "History") }
         if active.isRunning {
-            GTK.removeStyle(sendButton, "suggested-action")
+            gtk_widget_remove_css_class(sendButton, "suggested-action")
         } else {
             GTK.addStyle(sendButton, "suggested-action")
         }
@@ -1440,15 +1457,15 @@ final class LinuxPanel {
             }
             // Honor the same preference as macOS; the status bar still shows activity.
             if Self.showsTrail(for: turn, preference: environment.preferences.showProcessTrail) {
-                GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn)))
+                GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn, palette: palette)))
             }
         }
 
-        if let notices = PangoMarkup.notices(turn.notices) {
+        if let notices = PangoMarkup.notices(turn.notices, palette: palette) {
             GTK.append(box, GTK.markupLabel(notices))
         }
         if let failure = turn.failure {
-            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure)))
+            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure, palette: palette)))
         }
         if !turn.answer.isEmpty {
             let answer = answerView(turn.answer, sources: turn.sources)
@@ -1507,23 +1524,23 @@ final class LinuxPanel {
             gtk_widget_set_tooltip_text(retry, state.tooltip)
             GTK.append(box, retry)
         }
-        if let findings = PangoMarkup.findings(turn.findings) {
+        if let findings = PangoMarkup.findings(turn.findings, palette: palette) {
             GTK.append(box, GTK.markupLabel(findings))
         }
-        if let limitations = PangoMarkup.limitations(turn.limitations) {
+        if let limitations = PangoMarkup.limitations(turn.limitations, palette: palette) {
             GTK.append(box, GTK.markupLabel(limitations))
         }
         if !turn.sources.isEmpty {
             let validation = CitationValidator.validate(answer: turn.answer,
                                                         sourceCount: turn.sources.count)
             let cited = Set(turn.citedSources(using: validation).map(\.number))
-            if let markup = PangoMarkup.sources(turn.sources, cited: cited) {
+            if let markup = PangoMarkup.sources(turn.sources, cited: cited, palette: palette) {
                 let label = GTK.markupLabel(markup)
                 GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
                 GTK.append(box, label)
             }
         }
-        if let followups = PangoMarkup.followups(turn.followups) {
+        if let followups = PangoMarkup.followups(turn.followups, palette: palette) {
             let label = GTK.markupLabel(followups)
             GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
             GTK.append(box, label)
@@ -1532,7 +1549,7 @@ final class LinuxPanel {
     }
 
     private func answerView(_ markdown: String, sources: [Source]) -> AnswerView {
-        let view = AnswerView { [weak self] in self?.handleLink($0) ?? true }
+        let view = AnswerView(palette: palette) { [weak self] in self?.handleLink($0) ?? true }
         view.show(markdown, sources: sources)
         return view
     }
@@ -1709,7 +1726,7 @@ final class LinuxPanel {
             .level:checked { font-weight: bold; }
             .answer-code { background: alpha(currentColor, 0.07); border-radius: 6px; padding: 8px 10px; }
             .answer-quote { border-left: 3px solid alpha(currentColor, 0.25); padding-left: 10px; }
-            .status { opacity: 0.7; }
+            .status { font-weight: normal; }
             .storage-warning { font-size: 0.9em; }
             .suggestion { padding: 3px 8px; min-height: 0; font-weight: normal; }
             .suggestion-offered { background: alpha(currentColor, 0.12); }
