@@ -363,7 +363,7 @@ enum ComposerCommand: Equatable {
     static func modelListing(_ settings: ProviderSettings) -> String {
         guard !settings.modelProfiles.isEmpty else {
             return "## Models\n\nNo model provider is configured yet. "
-                + "Add one in Settings ▸ Providers."
+                + "Add one in \(SettingsGuidance.providers)."
         }
         let active = settings.selectedModel?.id
         let rows = settings.modelProfiles.map { profile -> String in
@@ -517,7 +517,7 @@ enum ComposerCommand: Equatable {
             windowCloseKey: "⌘W",
             scrollKeys: "`⌘↑` / `⌘↓` — top / bottom of the thread, when the composer is empty",
             hiddenCommands: [],
-            providersGuidance: "Add and remove providers in Settings ▸ Providers.")
+            providersGuidance: "Add and remove providers in \(SettingsGuidance.providers).")
 
         /// `settingsFile` is where this install keeps its settings, which the XDG
         /// variables and the Flatpak move.

@@ -332,7 +332,7 @@ enum TurnNotice: String, Codable, Equatable {
             // calculation — produces a plan with none, and the answer then rests on the
             // model alone. Saying what did *not* happen is true in every case, and is
             // the part the reader needs.
-            return "This question contains a link, but page reading is off in Settings, so its "
+            return "This question contains a link, but \(SettingsGuidance.pageReadingOff), so its "
                 + "contents were not read. The answer does not rest on that page."
         case .linkNotRead:
             return "A link in this question was not read, so nothing below rests on it. Either "
@@ -363,8 +363,8 @@ enum TurnNotice: String, Codable, Equatable {
                 + "kind."
         case .imagesNotSent:
             return "An image was attached, but the model that answered is not set to be sent "
-                + "images, so it answered without seeing it. Turn on \"Send images\" for "
-                + "that provider in Settings to have it look."
+                + "images, so it answered without seeing it. \(SettingsGuidance.sendImages) "
+                + "to have it look."
         case .unknown:
             return "This turn carries a note recorded by a newer version of Vervellum."
         }
