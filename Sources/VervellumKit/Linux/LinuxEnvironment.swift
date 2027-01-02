@@ -46,10 +46,10 @@ final class LinuxEnvironment {
         // loud; sweeping by reachability at the one moment the whole library is in hand
         // costs a directory listing and cannot delete anything a thread still names.
         //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
+        // The macOS store also sweeps on a delete, and so does this one: a delete
+        // from History goes through `sweepAttachmentsAfterRemoval`, below. What has
+        // no second moment is a prune, which the archive runs on its own: it strands
+        // its bytes until the next launch, which is the direction this is
         // deliberately wrong in — see `AttachmentStore.sweep`.
         //
         // Never on a library that could not be read. A corrupt or half-written thread
@@ -144,6 +144,37 @@ final class LinuxEnvironment {
                 threadArchive.keptThreads = corePreferences.keptThreads
             }
         }
+    }
+
+    /// Removes the bytes of attachments no surviving thread names, after a thread
+    /// was removed from the archive while the app is open.
+    ///
+    /// The launch-time sweep above is one moment this happens; a delete from
+    /// History is the other, and used not to be one at all: the comment above said
+    /// no thread is removed while the window is open, which stopped being true when
+    /// History grew a delete button. The bytes then stayed until "the next launch",
+    /// and this process is a resident service, so the next launch could be never.
+    /// A deleted thread's screenshots outliving it is the opposite of what delete
+    /// promises.
+    ///
+    /// Only after the removal is on disk. The bytes are swept by reachability
+    /// against the archive, so if the save that drops the thread fails while its
+    /// bytes do not, the file still names attachments that are gone (ANALYSIS.md
+    /// F01, the macOS instance of the same ordering). The write is forced through
+    /// first and a failed one keeps the bytes: a stale screenshot until the next
+    /// sweep costs nothing a launch does not already risk, and a thread that
+    /// reopens without its pictures does.
+    ///
+    /// `live` is what the caller knows the archive does not: the attachments of
+    /// sessions still in memory, a running one whose thread has not reached the
+    /// file yet, and whatever is being typed. See `LinuxPanel.retainedAttachmentIDs`.
+    func sweepAttachmentsAfterRemoval(keeping live: Set<UUID>) {
+        guard archive.isHistoryEnabled, !archive.isReadOnly else { return }
+        archive.flush()
+        guard archive.libraryIsTrustworthy, archive.storageFailures().save == nil else { return }
+        let archived = Set(archive.library.threads.flatMap { $0.turns }.flatMap { $0.attachments }
+            .map { $0.id })
+        attachments.sweep(keeping: archived.union(live))
     }
 
     /// Whether a thread file — or the backup that stands in for one — is still on disk.

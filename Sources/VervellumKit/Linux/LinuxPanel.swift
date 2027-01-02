@@ -899,10 +899,15 @@ final class LinuxPanel {
     /// Removes a thread from the archive, and with it the session working on it:
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
+    ///
+    /// Its attachments go with it, now rather than at the next launch; see
+    /// `LinuxEnvironment.sweepAttachmentsAfterRemoval`.
     private func deleteThread(id: UUID) {
         environment.archive.delete(id: id)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)
+        environment.sweepAttachmentsAfterRemoval(keeping: Self.retainedAttachmentIDs(
+            in: sessions.values.map(\.thread), pending: pendingAttachments))
         if active.thread.id == id {
             // Before `activate`, which renders: the reader is still in the list.
             showsHistory = true
@@ -1020,6 +1025,18 @@ final class LinuxPanel {
         }
         GTK.openLink(uri)
         return true
+    }
+
+    /// The attachments that are not in the archive but must not be swept: those of
+    /// the threads the panel still holds in memory (a detached run whose thread has
+    /// not reached the file, the one on screen) and of the question being typed.
+    ///
+    /// Pure, so the rule is testable without widgets.
+    static func retainedAttachmentIDs(in threads: [ResearchThread],
+                                      pending: [PendingAttachment]) -> Set<UUID> {
+        var ids = Set(threads.flatMap { $0.turns }.flatMap { $0.attachments }.map { $0.id })
+        for attachment in pending { ids.insert(attachment.id) }
+        return ids
     }
 
     /// The turn `/copy` means: the last real question's transcript. A panel notice
