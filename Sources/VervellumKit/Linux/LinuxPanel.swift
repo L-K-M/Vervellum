@@ -673,9 +673,15 @@ final class LinuxPanel {
             let row = GTK.horizontalBox(spacing: 8)
             let detail = item.mode.displayName
                 + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
+            let question = PangoMarkup.truncated(item.question, to: 90)
             let label = GTK.markupLabel(
-                "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
+                "<span size=\"small\">⏳ \(GTK.escape(question)) "
                 + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
+            // The row caps the question so one paste cannot crowd its siblings out; the
+            // tooltip keeps the uncut text available instead of making the cap a loss.
+            if question != item.question {
+                gtk_widget_set_tooltip_text(label, item.question)
+            }
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)

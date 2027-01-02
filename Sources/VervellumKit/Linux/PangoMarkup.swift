@@ -173,6 +173,19 @@ enum PangoMarkup {
             .joined(separator: " · ")
     }
 
+    /// `text` cut to at most `limit` visible characters, with the ellipsis inside that
+    /// budget rather than added after it.
+    ///
+    /// The queue uses this for user-written questions rather than source metadata, so it
+    /// deliberately does not flatten newlines: the first lines of a multi-line question
+    /// are real question text, not markup padding. The ellipsis is what makes the cut
+    /// honest; without it a row reads as if the user asked only the visible fragment.
+    static func truncated(_ text: String, to limit: Int) -> String {
+        precondition(limit > 0, "a truncated string needs room for its ellipsis")
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit - 1)) + "…"
+    }
+
     /// `text` flattened to one line and cut to `limit` visible characters.
     ///
     /// Flattened first, so the cut counts what the reader will be shown rather than the
