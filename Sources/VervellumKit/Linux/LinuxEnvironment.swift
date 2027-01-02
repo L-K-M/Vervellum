@@ -46,11 +46,10 @@ final class LinuxEnvironment {
         // loud; sweeping by reachability at the one moment the whole library is in hand
         // costs a directory listing and cannot delete anything a thread still names.
         //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
-        // deliberately wrong in — see `AttachmentStore.sweep`.
+        // The panel's History delete removes the deleted thread's attachment ids only
+        // after the archive removal has been written successfully. This launch sweep
+        // remains for bytes a crash, a prune or a failed partial delete left behind;
+        // it is still the narrower side of the privacy/easy-delete trade-off.
         //
         // Never on a library that could not be read. A corrupt or half-written thread
         // file leaves an empty library behind, and sweeping against that would delete
@@ -63,10 +62,9 @@ final class LinuxEnvironment {
                 .map { $0.id }))
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
-            // names and the sweep above was skipped. Said out loud, because this front
-            // end has no delete and therefore no second moment to sweep at: if the file
-            // stays unreadable, this launch is every launch, and the bytes accumulate
-            // with nothing anywhere reporting why.
+            // names and the sweep above was skipped. Said out loud: while the file stays
+            // unreadable this launch is every launch, and the bytes accumulate with
+            // nothing anywhere reporting why.
             StandardErrorLog().write(.warning, "Could not read the thread library, so "
                 + "nothing in \(attachmentDirectory.path) was removed: an attachment "
                 + "cannot be shown to be unreferenced while the threads that would "

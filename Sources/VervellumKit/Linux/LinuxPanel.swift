@@ -94,6 +94,16 @@ final class LinuxPanel {
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
+    /// The thread awaiting the second confirmation click. A separate value from the
+    /// rows keeps the confirmation alive across a render that may also follow a
+    /// detached session update.
+    private var pendingDeleteThreadID: UUID?
+    /// Whether the confirmation row that follows this render should take focus.
+    private var focusDeleteConfirmation = false
+    /// Why the last History action did not delete, or why its attachment cleanup
+    /// failed. Kept in the list rather than appended to the thread so a failed delete
+    /// stays next to the row the reader was acting on.
+    private var historyNotice: String?
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -128,6 +138,7 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        wireDeleteConfirmationKeys()
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -185,6 +196,9 @@ final class LinuxPanel {
 
         let history = GTK.button("History") { [weak self] in
             guard let self else { return }
+            self.pendingDeleteThreadID = nil
+            self.focusDeleteConfirmation = false
+            self.historyNotice = nil
             self.showsHistory.toggle()
             self.render()
         }
@@ -301,6 +315,10 @@ final class LinuxPanel {
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
+                if self.pendingDeleteThreadID != nil {
+                    self.cancelPendingDelete()
+                    return true
+                }
                 // The order a user expects to be able to undo things: leave the
                 // history list, then clear a draft and whatever is attached to it,
                 // then close. Closing on the first press would throw away both a
@@ -373,10 +391,25 @@ final class LinuxPanel {
         }
     }
 
+    /// Escape cancels an armed delete even when focus is on the new confirmation
+    /// button. The composer handler also checks the flag, so whichever control owns
+    /// focus gets the same first Escape.
+    private func wireDeleteConfirmationKeys() {
+        GTK.observeKeys(window) { [weak self] keyval, _, _ in
+            guard let self, self.pendingDeleteThreadID != nil,
+                  GTK.isEscape(keyval) else { return false }
+            self.cancelPendingDelete()
+            return true
+        }
+    }
+
     // MARK: Actions
 
     private func newThread() {
         cachedEmptyState = nil
+        pendingDeleteThreadID = nil
+        focusDeleteConfirmation = false
+        historyNotice = nil
         // Detached, not cancelled: a run in flight on the old session keeps going —
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
@@ -858,12 +891,23 @@ final class LinuxPanel {
     /// run finished a minute ago appears with its final turn count.
     private func renderHistory() {
         let threads = environment.archive.library.threads
+        if let pending = pendingDeleteThreadID,
+           !threads.contains(where: { $0.id == pending }) {
+            pendingDeleteThreadID = nil
+            focusDeleteConfirmation = false
+        }
+        if let historyNotice {
+            GTK.append(threadBox, GTK.markupLabel(
+                "<span weight=\"bold\">\(GTK.escape(historyNotice))</span>"))
+        }
         guard !threads.isEmpty else {
             GTK.append(threadBox, GTK.markupLabel(
                 "<span size=\"small\">No saved threads yet. Ask something.</span>"))
             return
         }
+        var confirmationToFocus: GTK.Widget?
         for thread in threads {
+            let rowBox = GTK.verticalBox(spacing: 4)
             let row = GTK.horizontalBox(spacing: 8)
             let turns = "\(thread.turns.count) turn\(thread.turns.count == 1 ? "" : "s")"
             let label = GTK.markupLabel(
@@ -877,10 +921,35 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
-                self?.deleteThread(id: id)
-            })
-            GTK.append(threadBox, row)
+            if pendingDeleteThreadID == id {
+                GTK.append(row, Self.historyCancelDeleteButton(named: thread.title) { [weak self] in
+                    self?.cancelPendingDelete()
+                })
+                GTK.append(rowBox, row)
+
+                let confirmation = GTK.horizontalBox(spacing: 8)
+                let prompt = GTK.markupLabel(
+                    "<span size=\"small\">Delete <b>\(GTK.escape(thread.title))</b> "
+                    + "and any attachments?</span>")
+                gtk_widget_set_hexpand(prompt, 1)
+                GTK.append(confirmation, prompt)
+                let confirm = Self.historyConfirmDeleteButton(named: thread.title) { [weak self] in
+                    self?.deleteThread(id: id)
+                }
+                GTK.append(confirmation, confirm)
+                GTK.append(rowBox, confirmation)
+                confirmationToFocus = confirm
+            } else {
+                GTK.append(row, Self.historyDeleteButton(named: thread.title) { [weak self] in
+                    self?.armDelete(id: id)
+                })
+                GTK.append(rowBox, row)
+            }
+            GTK.append(threadBox, rowBox)
+        }
+        if focusDeleteConfirmation, let confirmationToFocus {
+            focusDeleteConfirmation = false
+            gtk_widget_grab_focus(confirmationToFocus)
         }
     }
 
@@ -889,6 +958,9 @@ final class LinuxPanel {
     /// session over one thread is exactly what the map exists to avoid.
     private func openThread(_ thread: ResearchThread) {
         showsHistory = false
+        pendingDeleteThreadID = nil
+        focusDeleteConfirmation = false
+        historyNotice = nil
         if let existing = sessions[thread.id] {
             activate(existing)
         } else {
@@ -900,9 +972,47 @@ final class LinuxPanel {
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
     private func deleteThread(id: UUID) {
-        environment.archive.delete(id: id)
+        guard let thread = environment.archive.library.threads.first(where: { $0.id == id }) else {
+            pendingDeleteThreadID = nil
+            focusDeleteConfirmation = false
+            render()
+            return
+        }
+        // Move focus out of the confirmation button before rendering destroys it.
+        gtk_widget_grab_focus(composer)
+        pendingDeleteThreadID = nil
+        focusDeleteConfirmation = false
+        historyNotice = nil
+        if let reason = deletionBlockReason() {
+            historyNotice = reason
+            render()
+            return
+        }
+
+        let attachmentIDs = Set(thread.turns.flatMap(\.attachments).map(\.id))
+        guard environment.archive.deleteDurably(id: id) else {
+            let failure = environment.archive.storageFailures().save
+                ?? "The thread could not be saved as deleted."
+            historyNotice = "The thread was not deleted. " + failure
+            render()
+            return
+        }
+
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)
+
+        let live = Set(environment.archive.library.threads
+            .flatMap(\.turns)
+            .flatMap(\.attachments)
+            .map(\.id))
+        do {
+            try environment.attachments.remove(attachmentIDs.subtracting(live))
+        } catch {
+            historyNotice = "The thread was deleted, but its attachment files could not be removed."
+            StandardErrorLog().write(.warning, "Could not remove attachments for deleted thread "
+                + "\(id.uuidString): \(ResearchError.safeLabel(for: error)).")
+        }
+
         if active.thread.id == id {
             // Before `activate`, which renders: the reader is still in the list.
             showsHistory = true
@@ -910,6 +1020,90 @@ final class LinuxPanel {
         } else {
             render()
         }
+    }
+
+    /// First click: check whether deletion can be written, then show the explicit
+    /// confirmation row and move focus to it.
+    private func armDelete(id: UUID) {
+        guard environment.archive.library.threads.contains(where: { $0.id == id }) else {
+            pendingDeleteThreadID = nil
+            render()
+            return
+        }
+        historyNotice = nil
+        if let reason = deletionBlockReason() {
+            historyNotice = reason
+            pendingDeleteThreadID = nil
+            focusDeleteConfirmation = false
+            render()
+            return
+        }
+        pendingDeleteThreadID = id
+        focusDeleteConfirmation = true
+        gtk_widget_grab_focus(composer)
+        render()
+    }
+
+    private func cancelPendingDelete() {
+        pendingDeleteThreadID = nil
+        focusDeleteConfirmation = false
+        historyNotice = nil
+        gtk_widget_grab_focus(composer)
+        render()
+    }
+
+    enum DeleteBlock: Equatable {
+        case readOnly
+        case unreadable
+        case eraseFailed
+    }
+
+    static func deletionBlock(isReadOnly: Bool,
+                              isTrustworthy: Bool,
+                              eraseFailed: Bool) -> DeleteBlock? {
+        if isReadOnly { return .readOnly }
+        if !isTrustworthy { return .unreadable }
+        if eraseFailed { return .eraseFailed }
+        return nil
+    }
+
+    private func deletionBlockReason() -> String? {
+        switch Self.deletionBlock(
+            isReadOnly: environment.archive.isReadOnly,
+            isTrustworthy: environment.archive.libraryIsTrustworthy,
+            eraseFailed: environment.archive.eraseFailure != nil) {
+        case .readOnly:
+            return "This history is read-only because it was written by a newer version of Vervellum."
+        case .unreadable:
+            return environment.archive.readFailure
+                ?? "Thread history could not be read, so nothing was deleted."
+        case .eraseFailed:
+            return environment.archive.eraseFailure
+                ?? "An earlier history erase did not finish, so nothing was deleted."
+        case nil:
+            return nil
+        }
+    }
+
+    static func historyDeleteButton(named title: String,
+                                    action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("Delete", action)
+        GTK.setAccessibleLabel("Delete thread \(title)", on: button)
+        return button
+    }
+
+    static func historyConfirmDeleteButton(named title: String,
+                                           action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("Delete", action)
+        GTK.setAccessibleLabel("Confirm delete thread \(title) and any attachments", on: button)
+        return button
+    }
+
+    static func historyCancelDeleteButton(named title: String,
+                                          action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("Cancel", action)
+        GTK.setAccessibleLabel("Keep thread \(title)", on: button)
+        return button
     }
 
     private func turnView(_ turn: ResearchTurn) -> GTK.Widget {

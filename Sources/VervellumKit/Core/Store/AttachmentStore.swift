@@ -174,6 +174,25 @@ final class AttachmentStore {
 
     // MARK: Sweeping
 
+    /// Removes exactly the files named by `ids`, leaving every other file alone.
+    ///
+    /// History deletion uses this only after the archive removal has been written
+    /// successfully, so a failed save cannot leave a surviving thread pointing at
+    /// deleted bytes. Missing files are already gone, not a failure.
+    func remove(_ ids: Set<UUID>) throws {
+        var failure: Error?
+        for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
+            let file = url(for: id)
+            guard fileManager.fileExists(atPath: file.path) else { continue }
+            do {
+                try fileManager.removeItem(at: file)
+            } catch {
+                failure = error
+            }
+        }
+        if let failure { throw failure }
+    }
+
     /// Deletes every stored file that no surviving attachment refers to.
     ///
     /// Called after the library is saved, with the ids still in it. Sweeping by

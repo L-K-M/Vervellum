@@ -266,6 +266,43 @@ final class ThreadArchive {
         scheduleSave()
     }
 
+    /// Deletes one thread and writes the result before returning.
+    ///
+    /// The synchronous write makes the operation transactional for a front end that
+    /// wants to clean up attachment bytes: true means the thread is gone from disk, so
+    /// its blobs may now be removed; false means the in-memory removal was rolled back
+    /// and disk still names the thread, so its bytes must stay. Debounced writes remain
+    /// the normal path for streaming turns; this is only for an explicit delete.
+    @discardableResult
+    func deleteDurably(id: UUID) -> Bool {
+        guard isHistoryEnabled, !isReadOnly, eraseFailure == nil,
+              libraryIsTrustworthy,
+              let index = library.threads.firstIndex(where: { $0.id == id })
+        else { return false }
+
+        let removed = library.threads.remove(at: index)
+        let wasForgotten = forgottenThreadIDs.contains(id)
+        forgottenThreadIDs.insert(id)
+        var document = library
+        document.version = ThreadLibrary.currentVersion
+        let snapshot = document
+        onChange?()
+
+        let saved = queue.sync { () -> Bool in
+            pendingSave?.cancel()
+            pendingSave = nil
+            pendingSnapshot = nil
+            writeNow(snapshot)
+            return saveFailure == nil
+        }
+        guard !saved else { return true }
+
+        if !wasForgotten { forgottenThreadIDs.remove(id) }
+        library.threads.insert(removed, at: min(index, library.threads.count))
+        onChange?()
+        return false
+    }
+
     func deleteAll() {
         forgottenThreadIDs.formUnion(library.threads.map(\.id))
         library.threads.removeAll()

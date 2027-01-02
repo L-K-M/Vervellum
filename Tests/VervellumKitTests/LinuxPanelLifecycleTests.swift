@@ -19,6 +19,30 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testHistoryDeleteControlsNameTheirActionAndScope() throws {
+        guard try requireDisplay() else { return }
+
+        let arm = LinuxPanel.historyDeleteButton(named: "Coastal flooding") {}
+        _ = g_object_ref_sink(arm)
+        defer { g_object_unref(arm) }
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(arm))), "Delete")
+        XCTAssertEqual(vv_test_accessible_label_matches(arm, "Delete thread Coastal flooding"), 1)
+
+        let confirm = LinuxPanel.historyConfirmDeleteButton(named: "Coastal flooding") {}
+        _ = g_object_ref_sink(confirm)
+        defer { g_object_unref(confirm) }
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(confirm))), "Delete")
+        XCTAssertEqual(
+            vv_test_accessible_label_matches(
+                confirm, "Confirm delete thread Coastal flooding and any attachments"), 1)
+
+        let cancel = LinuxPanel.historyCancelDeleteButton(named: "Coastal flooding") {}
+        _ = g_object_ref_sink(cancel)
+        defer { g_object_unref(cancel) }
+        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(cancel))), "Cancel")
+        XCTAssertEqual(vv_test_accessible_label_matches(cancel, "Keep thread Coastal flooding"), 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

@@ -72,5 +72,20 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testHistoryDeletionRefusesArchiveStatesThatCannotBeWritten() {
+        XCTAssertNil(LinuxPanel.deletionBlock(isReadOnly: false,
+                                              isTrustworthy: true,
+                                              eraseFailed: false))
+        XCTAssertEqual(LinuxPanel.deletionBlock(isReadOnly: true,
+                                                isTrustworthy: true,
+                                                eraseFailed: false), .readOnly)
+        XCTAssertEqual(LinuxPanel.deletionBlock(isReadOnly: false,
+                                                isTrustworthy: false,
+                                                eraseFailed: false), .unreadable)
+        XCTAssertEqual(LinuxPanel.deletionBlock(isReadOnly: false,
+                                                isTrustworthy: true,
+                                                eraseFailed: true), .eraseFailed)
+    }
 }
 #endif

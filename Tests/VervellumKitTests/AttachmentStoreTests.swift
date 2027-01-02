@@ -93,6 +93,19 @@ final class AttachmentStoreTests: XCTestCase {
         XCTAssertEqual(store.sweep(keeping: [live.id], sparingFilesNewerThan: 0), 0)
     }
 
+    func testRemovingSpecificIdsLeavesOtherAttachmentsAlone() throws {
+        let store = AttachmentStore(directory: directory)
+        let removed = record(), kept = record()
+        try store.write(Data([1]), for: removed)
+        try store.write(Data([2]), for: kept)
+
+        try store.remove([removed.id, UUID()])
+
+        XCTAssertFalse(store.exists(removed))
+        XCTAssertTrue(store.exists(kept))
+        XCTAssertEqual(store.data(for: kept), Data([2]))
+    }
+
     /// A file this store did not write is left alone. The directory belongs to Vervellum,
     /// but deleting something unrecognised is not a call a sweep should make by itself.
     func testSweepingLeavesFilesItDidNotWrite() throws {
