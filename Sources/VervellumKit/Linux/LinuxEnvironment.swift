@@ -41,16 +41,15 @@ final class LinuxEnvironment {
         archive = threadArchive
         attachments = attachmentStore
 
-        // Once, at launch, and only here. A thread stops being referenced when the
-        // archive prunes it or a crash interrupted a write, and neither says so out
-        // loud; sweeping by reachability at the one moment the whole library is in hand
-        // costs a directory listing and cannot delete anything a thread still names.
-        //
-        // The macOS store also sweeps on a delete, because that front end has a history
-        // list to delete from. This one has "New" and nothing else: no thread is removed
-        // while the window is open, so there is no second moment to sweep at. A prune
-        // strands its bytes until the next launch, which is the direction this is
-        // deliberately wrong in — see `AttachmentStore.sweep`.
+        // Once, at launch. A thread stops being referenced when the archive prunes it,
+        // a crash interrupted a write, or another process removed it, and none of those
+        // says so out loud here; sweeping by reachability at the one moment the whole
+        // library is in hand costs a directory listing and cannot delete anything a
+        // thread still names. A deletion through the panel sweeps immediately in
+        // `deleteThread`; this is the net for everything that happened outside it. A
+        // load-time prune strands its bytes until the next launch rather than sweeping,
+        // because that prune is memory-only and the thread file still names them — see
+        // `AttachmentStore.sweep` for why that is the safe direction to be wrong in.
         //
         // Never on a library that could not be read. A corrupt or half-written thread
         // file leaves an empty library behind, and sweeping against that would delete
@@ -63,10 +62,10 @@ final class LinuxEnvironment {
                 .map { $0.id }))
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
-            // names and the sweep above was skipped. Said out loud, because this front
-            // end has no delete and therefore no second moment to sweep at: if the file
-            // stays unreadable, this launch is every launch, and the bytes accumulate
-            // with nothing anywhere reporting why.
+            // names and the sweep above was skipped. Said out loud, because a corrupt
+            // library otherwise reads as an empty history and the bytes accumulate with
+            // nothing anywhere reporting why: if the file stays unreadable, this launch
+            // is every launch.
             StandardErrorLog().write(.warning, "Could not read the thread library, so "
                 + "nothing in \(attachmentDirectory.path) was removed: an attachment "
                 + "cannot be shown to be unreferenced while the threads that would "
@@ -144,6 +143,42 @@ final class LinuxEnvironment {
                 threadArchive.keptThreads = corePreferences.keptThreads
             }
         }
+    }
+
+    /// Deletes one thread and sweeps attachment bytes that nothing else still names.
+    ///
+    /// The archive's ordinary save is debounced. Sweeping straight after `delete` would
+    /// therefore race the write that proves the deletion: a crash in between, or a write
+    /// that fails outright, would bring the thread back on the next launch with its
+    /// attachment records intact and its bytes already gone. Deletion is a rare,
+    /// explicit gesture, so this one is flushed through the write queue immediately and
+    /// the sweep runs only when that synchronous write did not record a failure. The
+    /// ordering costs a small blocking write on a button press and avoids the one
+    /// outcome — a resurrected transcript pointing at missing pictures — that cannot be
+    /// repaired.
+    func deleteThread(id: UUID) {
+        archive.delete(id: id)
+        archive.flush()
+        sweepAttachmentsAfterDeletion()
+    }
+
+    /// The deletion half of the launch sweep, with the same conservative gates as the
+    /// macOS store plus the durable-write proof above. A backup failure does not block:
+    /// it means recovery may be weaker, not that the primary still names these bytes.
+    private func sweepAttachmentsAfterDeletion() {
+        guard archive.libraryIsTrustworthy,
+              !archive.isReadOnly,
+              archive.eraseFailure == nil,
+              archive.storageFailures().save == nil
+        else { return }
+        attachments.sweep(keeping: liveAttachmentIDs)
+    }
+
+    private var liveAttachmentIDs: Set<UUID> {
+        Set(archive.library.threads
+            .flatMap(\.turns)
+            .flatMap(\.attachments)
+            .map(\.id))
     }
 
     /// Whether a thread file — or the backup that stands in for one — is still on disk.

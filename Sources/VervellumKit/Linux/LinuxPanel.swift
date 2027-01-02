@@ -54,9 +54,8 @@ final class LinuxPanel {
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
     /// one rather than cancelling its run: the session keeps working in the map —
     /// and keeps persisting its thread — while the new one is on screen. The macOS
-    /// `ResearchEngine` holds the same map; there is no `/history` here yet, so a
-    /// detached session can only be revisited through a restart, but its run still
-    /// completes and is stored.
+    /// `ResearchEngine` holds the same map. The history list can reopen a detached
+    /// session's thread, and until then its run still completes and is stored.
     private var sessions: [UUID: ResearchSession] = [:]
     /// The thread on screen. A `lazy var` because building the first session needs
     /// `environment`, which `init` itself is what sets — the property is forced at the
@@ -900,7 +899,7 @@ final class LinuxPanel {
     /// the archive's tombstone keeps the session's next save from resurrecting what
     /// the reader just removed, and `discard` stops a detached run outright.
     private func deleteThread(id: UUID) {
-        environment.archive.delete(id: id)
+        environment.deleteThread(id: id)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)
         if active.thread.id == id {
