@@ -43,6 +43,25 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertFalse(LinuxPanel.delayedPasteApplies(expectedThread: first, currentThread: UUID()))
     }
 
+    /// An attachment paste has no caret snapshot to protect it, but it still belongs
+    /// to one conversation and one generation of its attachment row. A thread switch
+    /// or an edit before the clipboard answers makes the payload — and even its
+    /// failure notice — stale.
+    func testDelayedAttachmentPasteRequiresItsOriginalTarget() {
+        let first = UUID()
+        XCTAssertTrue(LinuxPanel.delayedAttachmentPasteApplies(
+            expectedThread: first, currentThread: first,
+            expectedRevision: 7, currentRevision: 7))
+        XCTAssertFalse(LinuxPanel.delayedAttachmentPasteApplies(
+            expectedThread: first, currentThread: UUID(),
+            expectedRevision: 7, currentRevision: 7),
+            "another conversation is never the paste's target")
+        XCTAssertFalse(LinuxPanel.delayedAttachmentPasteApplies(
+            expectedThread: first, currentThread: first,
+            expectedRevision: 7, currentRevision: 8),
+            "an attachment-row edit makes the delayed paste stale")
+    }
+
     /// Files beat their text serialization, words beat an accompanying picture so the
     /// redactor can scan them, and turning redaction off leaves a text paste to GTK.
     func testPasteRouteKeepsFilesAndTextAheadOfImages() {

@@ -72,6 +72,14 @@ final class LinuxPanel {
     /// turn to refer to it, and the store is swept by reachability — see
     /// `PendingAttachment`. `ask` writes them at the moment a turn exists.
     private var pendingAttachments: [PendingAttachment] = []
+    /// A generation count for the composer state those attachments belong to. The
+    /// clipboard answers asynchronously, and an exact list snapshot cannot be the
+    /// guard: two image pastes started back-to-back would otherwise invalidate each
+    /// other when the first one landed. This advances only when the user or the
+    /// session edits that state — not when an in-flight paste is applied — so those
+    /// pastes can land in order while a removal, submit, clear, or drop makes the
+    /// rest stale.
+    private var pendingAttachmentRevision = 0
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
@@ -335,6 +343,7 @@ final class LinuxPanel {
                     // With the draft, because they are one composer: an Escape that
                     // emptied the field and left a screenshot attached would send it
                     // with the next question.
+                    self.notePendingAttachmentTargetEdited()
                     self.pendingAttachments = []
                     self.clearRedactionNotice()
                     self.renderAttachments()
@@ -375,8 +384,21 @@ final class LinuxPanel {
                                image: GTK.clipboardHasTexture(composer),
                                redactText: environment.preferences.redactSecrets) {
         case .attachment:
+            let expectedThread = active.id
+            let expectedRevision = pendingAttachmentRevision
             return GTK.readClipboard(composer) { [weak self] dropped in
                 guard let self else { return }
+                // The target check comes before even a failure notice: notices are
+                // turns in the active conversation, so a delayed one would otherwise
+                // be written into whichever thread happens to be on screen. A changed
+                // attachment state is likewise a newer user action; the old paste is
+                // dropped rather than reordered after it.
+                guard Self.delayedAttachmentPasteApplies(
+                    expectedThread: expectedThread,
+                    currentThread: self.active.id,
+                    expectedRevision: expectedRevision,
+                    currentRevision: self.pendingAttachmentRevision)
+                else { return }
                 guard let dropped else {
                     // The paste was taken — the clipboard said it was holding a file
                     // or a picture — and then the read produced nothing: it changed
@@ -386,7 +408,7 @@ final class LinuxPanel {
                                       + "Try copying it again.")
                     return
                 }
-                self.receive(dropped)
+                self.receive(dropped, countsAsTargetEdit: false)
             }
         case .text:
             let expectedComposer = GTK.composerSnapshot(composer)
@@ -439,6 +461,16 @@ final class LinuxPanel {
         expectedThread == currentThread
     }
 
+    /// The target of an attachment paste is both the conversation and the composer
+    /// state its count was read against. The revision rather than the attachment
+    /// array itself leaves consecutive clipboard pastes composable — see the property
+    /// above — while still making edits between offer and answer invalidate it.
+    static func delayedAttachmentPasteApplies(expectedThread: UUID, currentThread: UUID,
+                                              expectedRevision: Int, currentRevision: Int) -> Bool {
+        delayedPasteApplies(expectedThread: expectedThread, currentThread: currentThread)
+            && expectedRevision == currentRevision
+    }
+
     static func pasteRoute(files: Bool, text: Bool, image: Bool, redactText: Bool) -> PasteRoute {
         if files { return .attachment }
         if text { return redactText ? .text : .none }
@@ -455,6 +487,7 @@ final class LinuxPanel {
         showsHistory = false
         activate(makeSession(thread: ResearchThread()))
         GTK.setText(composer, "")
+        notePendingAttachmentTargetEdited()
         pendingAttachments = []
         clearRedactionNotice()
         renderAttachments()
@@ -556,6 +589,7 @@ final class LinuxPanel {
                 // Words and attachments both go back: the question was not taken, so
                 // nothing about it may be lost on the way to saying so.
                 GTK.setText(composer, question)
+                notePendingAttachmentTargetEdited()
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
@@ -631,6 +665,7 @@ final class LinuxPanel {
             let returned = questions.map(\.question).joined(separator: "\n\n")
             let typed = GTK.text(of: self.composer).trimmingCharacters(in: .whitespacesAndNewlines)
             GTK.setText(self.composer, typed.isEmpty ? returned : typed + "\n\n" + returned)
+            self.notePendingAttachmentTargetEdited()
             self.pendingAttachments.append(contentsOf: questions.flatMap(\.attachments))
             self.renderAttachments()
         }
@@ -672,7 +707,8 @@ final class LinuxPanel {
     /// - Returns: whether anything was attached, which a drop answers to its source and
     ///   a paste has no use for.
     @discardableResult
-    private func receive(_ dropped: GTK.Dropped) -> Bool {
+    private func receive(_ dropped: GTK.Dropped, countsAsTargetEdit: Bool = true) -> Bool {
+        if countsAsTargetEdit { notePendingAttachmentTargetEdited() }
         let existing = pendingAttachments.count
         let outcome: AttachmentIntake.Outcome
         switch dropped {
@@ -698,11 +734,20 @@ final class LinuxPanel {
     /// sending and retrying different: a sent question takes the files with it, a retried
     /// one brings its own and leaves these where they are.
     private func takePendingAttachments() -> [PendingAttachment] {
+        notePendingAttachmentTargetEdited()
         defer {
             pendingAttachments = []
             renderAttachments()
         }
         return pendingAttachments
+    }
+
+    /// Marks user-visible attachment state as newer than any clipboard read already
+    /// in flight. Centralised because the counter means nothing if one mutation path
+    /// forgets it; a delayed paste deliberately does not call this, or two pastes
+    /// started together would cancel each other.
+    private func notePendingAttachmentTargetEdited() {
+        pendingAttachmentRevision += 1
     }
 
     /// Draws one row per attached file, with a way to take each one off again.
@@ -724,6 +769,7 @@ final class LinuxPanel {
             let id = pending.id
             GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
                 guard let self else { return }
+                self.notePendingAttachmentTargetEdited()
                 self.pendingAttachments.removeAll { $0.id == id }
                 self.renderAttachments()
             })
