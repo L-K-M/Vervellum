@@ -679,9 +679,10 @@ final class LinuxPanel {
             queueLimitLabel = nil
         }
         let queuedIDs = Set(queued.map(\.id))
-        for (id, cached) in queueRows where !queuedIDs.contains(id) {
-            GTK.removeChild(of: queueBox, cached.row)
-            queueRows.removeValue(forKey: id)
+        for id in Self.staleQueueIDs(cached: Set(queueRows.keys), queued: queuedIDs) {
+            if let cached = queueRows.removeValue(forKey: id) {
+                GTK.removeChild(of: queueBox, cached.row)
+            }
         }
         // Questions only append or leave, so the surviving children already have the
         // right order. Appending new rows preserves both that order and widget identity.
@@ -703,7 +704,8 @@ final class LinuxPanel {
                 let remove = GTK.button("✕") { [weak self] in
                     self?.removeQueued(id)
                 }
-                GTK.setAccessibleLabel("Remove queued question: \(item.question)", on: remove)
+                GTK.setAccessibleLabel("Remove queued question: \(String(item.question.prefix(90)))",
+                                       on: remove)
                 GTK.append(row, remove)
                 GTK.append(queueBox, row)
                 queueRows[item.id] = (row, label, remove)
@@ -714,6 +716,9 @@ final class LinuxPanel {
     private func removeQueued(_ id: UUID) {
         guard let removedIndex = active.queue.firstIndex(where: { $0.id == id }) else { return }
         active.removeQueued(id)
+        // The observer normally renders synchronously. Reconcile explicitly as well so
+        // focus resolution does not depend on that callback timing.
+        renderQueue()
         let nextIndex = Self.queueFocusIndex(removedIndex: removedIndex,
                                              remainingCount: active.queue.count)
         if let nextIndex, let next = queueRows[active.queue[nextIndex].id]?.button {
@@ -727,6 +732,10 @@ final class LinuxPanel {
     static func queueFocusIndex(removedIndex: Int, remainingCount: Int) -> Int? {
         guard remainingCount > 0 else { return nil }
         return min(removedIndex, remainingCount - 1)
+    }
+
+    static func staleQueueIDs(cached: Set<UUID>, queued: Set<UUID>) -> Set<UUID> {
+        cached.subtracting(queued)
     }
 
     /// The file-specific semantics behind the deliberately compact visual button.

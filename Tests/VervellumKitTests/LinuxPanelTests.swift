@@ -82,5 +82,13 @@ final class LinuxPanelTests: XCTestCase {
     func testRemovingTheOnlyQueuedQuestionReturnsFocusToTheComposer() {
         XCTAssertNil(LinuxPanel.queueFocusIndex(removedIndex: 0, remainingCount: 0))
     }
+
+    func testQueueReconciliationPrunesOnlyRemovedIDs() {
+        let kept = UUID()
+        let removed = UUID()
+        XCTAssertEqual(LinuxPanel.staleQueueIDs(cached: [kept, removed], queued: [kept]), [removed])
+        XCTAssertTrue(LinuxPanel.staleQueueIDs(cached: [kept], queued: [kept]).isEmpty)
+        XCTAssertEqual(LinuxPanel.staleQueueIDs(cached: [kept], queued: []), [kept])
+    }
 }
 #endif
