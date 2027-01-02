@@ -1,5 +1,20 @@
 # Vervellum research backlog
 
+Linux-only pass 2027-01-02 (deepseek-4-1-flash-1): reviewed `origin/main` at `e38090a`
+with the ux-design GNOME/GTK/Wayland guidance. Built and ran the GTK front end in an
+Ubuntu 24.04 arm64 container with Swift 6.4 and GTK 4.14.5, drove it under Xvfb with
+synthetic settings and threads, and inspected Adwaita light/dark, narrow and 140% views
+plus History, paste, follow-up, completion, deletion and markup-rendering states. Eight
+focused PRs are open: #323 (History scroll restore, window Escape and focus), #330
+(accessible names, non-selectable chrome and labelled row actions), #332 (preserve a
+typed draft on follow-up), #338 (Linux Ctrl-V redaction), #344 (theme-foreground
+contrast and sentence-case evidence headings), #351 (durable History deletion and
+attachment cleanup), #355 (Pango delimiter-run parsing) and #358 (slash completion
+palette). Several overlap Linux PRs from the concurrent passes above; compare before
+merging. Real GNOME/KDE Wayland, Orca, IME, a live keyring, Flatpak and real-device
+installation remain unverified. Remaining work from this pass is DSF01 to DSF04 at the
+end; related items are cross-referenced rather than duplicated.
+
 Linux-only pass 2027-01-02 (deepseek-4-1-flash-3): reviewed `origin/main` at `e38090a`
 with the `ux-design` GNOME/GTK/Wayland guidance. The Linux release build and the
 1,061-test suite ran in the Swift 6.1 Ubuntu 24.04 container, followed by rendered
@@ -4489,3 +4504,123 @@ the listing never calls an unconfigured profile active or runnable.
 
 Where: Sources/VervellumKit/Linux/LinuxPanel.swift, Sources/VervellumKit/Core/Text/ComposerCommand.swift,
 ProviderSettings. Effort: XS–S.
+
+## DeepSeek 4.1 Flash 1 Linux pass (2027-01-02)
+
+### Implemented in this pass
+
+| Pass finding | PR | What this covers and what remains |
+| --- | --- | --- |
+| History navigation | #323 | Opening a saved thread starts at its first question; History opens at its own top; Back/Escape restores the exact prior thread scroll offset; Escape works from the whole window; opening/leaving restores composer focus; the stored History button is wired once. GoodPrompt round-one findings were addressed in the follow-up commit. Real Wayland/compositor focus remains unverified. |
+| Control accessibility | #330 | Chrome labels no longer enter text-selection/focus order, the composer has an accessible Question name and mode-specific key description, open/delete/remove actions carry explicit target names, and attachment/queue emoji become readable words. Real Orca reading order remains unverified. |
+| Follow-up draft loss | #332 | A non-empty GTK draft is preserved when a suggested follow-up is clicked, pending attachments still load beside an empty draft, repeated blocked notices are deduplicated, and focus restoration checks the window/composer before acting. This is intentionally stricter than macOS undoable replacement. |
+| Linux paste redaction (A63 Linux slice) | #338 | Ctrl-V text is read through GDK only when redaction is on, passed through `SecretRedactor`, inserted at the caret as one undoable edit, and followed by a visible count notice; file/image precedence and the redaction-off native paste path remain. README, PRIVACY and SECURITY are updated. Cross-process Wayland clipboard ownership remains unverified. |
+| Contrast, headings and critical notices (A27 Linux slice, F03) | #344 | Fixed hex foregrounds are removed from answer/evidence/trail/notice markup; semantic words inherit the GTK foreground, secondary text uses 70% alpha, headings are sentence case, critical notices use a distinct double mark, and queue-full text no longer uses a fixed colour. Measured body/secondary contrast clears 4.5:1 in rendered Adwaita light/dark; GTK's own dark link accent remains the named platform exception. |
+| Safe History deletion (A28 and F01 Linux slice) | #351 | Delete requires a second inline confirmation naming the thread and attachments, read-only/unreadable/failed-erase archives stay intact with a visible reason, `ThreadArchive.deleteDurably` flushes the removal and rolls back memory on write failure, and only the deleted thread's attachment IDs are removed after success. The backup-aware residual is DSF01. |
+| Pango delimiter runs (A29a) | #355 | Star runs are matched by length and rendered recursively so triple bold-italic, nested bold/italic, shared runs, citations inside emphasis, and code precedence behave correctly; unmatched streaming markers stay literal and recursion is capped. |
+| Slash completion palette | #358 | The shared `ComposerCommand` catalogue appears above the GTK composer, supports stable arrow selection across all rows, Tab/Return acceptance with an argument space, Escape dismissal, clickable rows, accessible selected state and comfortable scrolling. Overlaps the concurrent completion PRs listed above. |
+
+### DSF01 · Make Linux attachment deletion backup-aware
+
+Bugs - important
+
+PR #351 removes a deleted thread's blobs only after the primary archive write succeeds.
+`ThreadArchive` normally rotates the pre-delete primary into `.bak` before writing, so
+that backup can still name the thread after its attachment bytes are gone. A later
+primary repair could therefore restore a thread with missing attachments. This is the
+same retention question recorded under A14, now concrete for user-ordered deletion.
+
+Suggested fix: choose and document one policy: rewrite `.bak` to the same post-delete
+document before removing blobs, or keep blobs until a later save no longer references
+that thread. Preserve crash safety, backup recovery and 0600 modes; do not change Erase
+All semantics.
+
+Accept: corrupting the primary after one successful delete either recovers no deleted
+thread or recovers it with its attachments intact; a failed save keeps both the record
+and blobs. Exercise with aged synthetic blobs, reload from both primary and backup, and
+keep user deletion distinct from prune.
+
+Where: Sources/VervellumKit/Core/Store/ThreadArchive.swift, LinuxPanel.deleteThread.
+Effort: M.
+
+### DSF02 · Make the Linux level selector a real wrapping radio group
+
+Accessibility and layout - nice-to-have
+
+G01 and G04 track wrapping and a theme-independent selected state. A GTK 4.14 display
+fixture also showed that `GtkCheckButton` placed in a radio group still reports
+`GTK_ACCESSIBLE_ROLE_CHECKBOX`, while the current plain buttons expose only a bullet,
+bold class and missing checked state. A true radio needs a custom accessible role or a
+verified native control, plus spatial arrow navigation that follows the wrapped
+geometry.
+
+Suggested fix: prototype a custom `GtkButton` subclass with accessible role RADIO and
+checked state inside a FlowBox of semantic groups
+(`[No search] | [One pass, Deep rounds] | [Agent loop]`), or another GTK-native radio
+control verified on the supported GTK versions. Update the checked state in place and
+move focus toward the spatially nearest level. Do not rebuild buttons during activation.
+
+Accept: Orca announces radio, checked and group position; visible focus survives
+selection and arrow movement; 320/560-pixel widths and 140% system text show no clipped
+labels, separators or unreachable controls.
+
+Where: LinuxPanel.levelBox/buildLevelSelector/markSelectedLevel, CGtk/shim.h, GTK.swift.
+Effort: M.
+
+### DSF03 · Give the GTK window contextual identity
+
+Usability and visual orientation - nice-to-have
+
+The window title stays `Vervellum` while viewing a specific saved thread or running a
+question, so the compositor's window switcher and taskbar offer no orientation. A short
+thread title plus running state would make the resident-service window much easier to
+pick out.
+
+Suggested fix: set a bounded plain-text title such as `Vervellum - <short question>` and
+add a calm running marker in the header or title without putting any answer text in
+OS surfaces. Strip markup/control characters, truncate at a sensible character boundary
+and keep the D-Bus name, `.desktop` identity and `StartupWMClass` unchanged.
+
+Accept: thread switching, New, delete and run completion update the title; no answer
+text or attachment name reaches a lock-screen-capable surface; Wayland compositors that
+ignore client titles remain usable.
+
+Where: LinuxPanel init/render, GTK.swift. Effort: S.
+
+### DSF04 · Give the empty GTK composer a visible target
+
+Visual clarity and discoverability - nice-to-have
+
+Rendered GTK captures show an empty bordered text box with no placeholder, including
+after a thread has content and the empty-state explanation is gone. File/image drops
+also give no hover state. This overlaps M03's drag affordance, but the GTK surface has
+no placeholder or drag cue at all.
+
+Suggested fix: overlay a non-selectable `Ask a question...` hint while the composer
+buffer is empty, remove it as soon as text or IME preedit exists, and highlight the
+composer border only while a valid file/image payload hovers over it. Keep the send
+button and accessible description as the authoritative submit guidance.
+
+Accept: empty, typed, multiline, IME composition, drag-enter/leave and drop states are
+visually distinct; the hint never enters copied text or accessibility focus order;
+ordinary text drags still insert text.
+
+Where: GTK.textView/observeDrop, LinuxPanel.footer/wireComposer. Effort: S-M.
+
+### Deferred work already tracked
+
+The remaining findings from this pass map to existing entries instead of adding
+duplicates:
+
+- Native Linux setup: A30. Searchable Linux History: A30a and DFL02.
+- Readiness/credential, streaming rebuild, shortcut-startup and history-search
+  performance: A17, A20 and DFL01.
+- IME, Stop and quit shortcuts: A24 and A76.
+- Evidence/code actions, grouped citations and keyboard previews: A25, A29, A46, D01
+  and D02.
+- History headings, relative-date ticks, empty-state bullets and footer cost pressure:
+  G02, OP03 and MF06.
+- Shortcut onboarding, diagnostics, version stamp, completion notification and palette
+  presets: A36e, A40, A69, A78 and G03.
+- Draft/delight prototypes (resume after relaunch, claim-to-question seed, answer
+  receipt, cross-highlighting): A23b, A36d and D01.
