@@ -132,23 +132,23 @@ final class LinuxEnvironment {
         guard let store = settingsStore as? JSONFileSettingsStore,
               store.reloadFromDisk() else { return false }
         preferences.reloadFromStore()
-        synchronizeArchiveSettings()
+        // A hand edit must stay recoverable. Applying a lowered keptThreads here would
+        // permanently prune history; that limit lands on the memory-only load path at
+        // the next launch instead. The explicit history toggle still takes effect now.
+        synchronizeArchiveSettings(applyKeptThreads: false)
         return true
     }
 
-    private func synchronizeArchiveSettings() {
+    private func synchronizeArchiveSettings(applyKeptThreads: Bool = true) {
         // `historyEnabled` is read once when the archive is built, so without this the
         // archive would keep writing after the user turned history off — the setting
         // would appear to work and change nothing until the next launch.
         if archive.isHistoryEnabled != preferences.historyEnabled {
             archive.isHistoryEnabled = preferences.historyEnabled
         }
-        // A lowered limit has to reach the archive without a relaunch. This prunes and
-        // writes at once, so lowering the limit here is final — deliberately unlike the
-        // load-time trim, which is memory-only so a hand edit stays recoverable. The
-        // two paths answer the same question differently: loading preserves an edited
-        // history, while an explicit reload applies the running app's new setting.
-        if archive.keptThreads != preferences.keptThreads {
+        // Setter-driven changes prune immediately. Hand-edited JSON deliberately does
+        // not: its new limit is applied by the recoverable load-time trim next launch.
+        if applyKeptThreads, archive.keptThreads != preferences.keptThreads {
             archive.keptThreads = preferences.keptThreads
         }
     }

@@ -73,6 +73,8 @@ final class LinuxPanel {
     private var scrollToNewest = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
+    /// Avoid repeating the same malformed-settings notice for every question.
+    private var settingsReloadFailed = false
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
     /// itself, so starting a second chain — a queued question beginning its run
@@ -158,6 +160,9 @@ final class LinuxPanel {
     }
 
     func show() {
+        // The empty state depends on provider/readiness settings, not on visibility.
+        // Those changes invalidate the cache at their source; probing the keyring again
+        // on every summon would put synchronous subprocess work back on the hot path.
         if active.thread.turns.isEmpty { render() }
         gtk_window_present(vv_window(window))
         gtk_widget_grab_focus(composer)
@@ -514,11 +519,11 @@ final class LinuxPanel {
         cachedEmptyState = nil
         markSelectedLevel()
         if active.thread.turns.isEmpty { render() }
-        guard reloaded else {
+        if !reloaded, !settingsReloadFailed {
             appendNotice("Settings could not be reloaded because the file is unreadable or "
                          + "is not valid JSON. The last valid settings are still in use.")
-            return
         }
+        settingsReloadFailed = !reloaded
     }
 
     /// Builds a session over one thread and wires its callbacks to this window.

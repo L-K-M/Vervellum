@@ -73,6 +73,17 @@ final class JSONFileSettingsStoreTests: XCTestCase {
         XCTAssertNil(running.string(for: "modelName"))
     }
 
+    func testWritesSucceedAfterReloadingARepairedFile() throws {
+        let running = JSONFileSettingsStore(url: file)
+        try Data("{ unfinished".utf8).write(to: file)
+        XCTAssertFalse(running.reloadFromDisk())
+
+        try Data("{\"modelName\":\"fixed\"}".utf8).write(to: file)
+        XCTAssertTrue(running.reloadFromDisk())
+        running.setString("written", for: "modelName")
+        XCTAssertEqual(JSONFileSettingsStore(url: file).string(for: "modelName"), "written")
+    }
+
     /// The credential transaction's durability barrier must not be the write that
     /// replaces a hand-damaged settings file the setters deliberately leave alone: it
     /// reports failure, so the transaction stops before deleting any key.
