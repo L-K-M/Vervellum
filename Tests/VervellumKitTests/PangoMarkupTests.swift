@@ -286,7 +286,7 @@ final class PangoMarkupTests: XCTestCase {
 
         XCTAssertTrue(markup.contains("one.example.com · page read"), markup)
         XCTAssertTrue(markup.contains("two.example.com · search summary"), markup)
-        XCTAssertTrue(markup.contains("1 of 2 cited"), markup)
+        XCTAssertTrue(markup.contains(">SOURCES — 1 OF 2 CITED</span>"), markup)
     }
 
     func testFindingCitationsLinkEachSourceWithoutLinkingInvalidNumbers() {
