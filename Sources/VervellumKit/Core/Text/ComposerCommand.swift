@@ -360,10 +360,13 @@ enum ComposerCommand: Equatable {
     /// Lives here rather than on `ProviderSettings` so both front ends print the same
     /// list, and so the wording sits with the rest of the command text instead of on the
     /// value it describes.
-    static func modelListing(_ settings: ProviderSettings) -> String {
+    static func modelListing(
+        _ settings: ProviderSettings,
+        providersGuidance: String = "Add one in Settings ▸ Providers."
+    ) -> String {
         guard !settings.modelProfiles.isEmpty else {
             return "## Models\n\nNo model provider is configured yet. "
-                + "Add one in Settings ▸ Providers."
+                + providersGuidance
         }
         let active = settings.selectedModel?.id
         let rows = settings.modelProfiles.map { profile -> String in
@@ -537,7 +540,8 @@ enum ComposerCommand: Equatable {
                 // `/history` and `/copy` work here; `/settings` has no window to open, so
                 // the legend points at the settings file instead.
                 hiddenCommands: ["settings"],
-                providersGuidance: "Edit \(settingsFile) to add or remove providers.")
+                providersGuidance: "Edit \(settingsFile), then restart Vervellum, "
+                    + "to add or remove providers.")
         }
     }
 }

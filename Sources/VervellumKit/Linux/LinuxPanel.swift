@@ -173,6 +173,14 @@ final class LinuxPanel {
         show()
     }
 
+    /// The desktop action has no terminal, so a successful setup needs a visible result.
+    func explainShortcutInstalled() {
+        appendNotice("Keyboard shortcut set to "
+                     + "**\(ShortcutInstaller.defaultAcceleratorLabel)**. "
+                     + "Press it to show or hide Vervellum.")
+        show()
+    }
+
     // MARK: Chrome
 
     private func header() -> GTK.Widget {
@@ -428,7 +436,7 @@ final class LinuxPanel {
         case .openSettings:
             GTK.setText(composer, "")
             appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
+                         + "Edit the file, then restart Vervellum so the new values are read.")
         case .openHistory:
             GTK.setText(composer, "")
             showsHistory = true
@@ -492,8 +500,10 @@ final class LinuxPanel {
     /// lived only in the panel would be forgotten by `vervellum --ask`.
     private func selectModel(named name: String) {
         var settings = environment.preferences.providerSettings
+        let guidance = "Edit \(LinuxPaths.display(LinuxPaths.settingsFile)), then restart "
+            + "Vervellum, to add or remove providers."
         guard !name.isEmpty else {
-            appendNotice(ComposerCommand.modelListing(settings))
+            appendNotice(ComposerCommand.modelListing(settings, providersGuidance: guidance))
             return
         }
         guard settings.selectModel(named: name) else {
@@ -501,7 +511,7 @@ final class LinuxPanel {
             return
         }
         environment.preferences.providerSettings = settings
-        appendNotice(ComposerCommand.modelListing(settings))
+        appendNotice(ComposerCommand.modelListing(settings, providersGuidance: guidance))
     }
 
     /// Builds a session over one thread and wires its callbacks to this window.

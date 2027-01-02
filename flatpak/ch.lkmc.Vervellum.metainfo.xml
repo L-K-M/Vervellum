@@ -9,9 +9,10 @@
   <summary>Ask a question and get an answer with its sources</summary>
   <description>
     <p>
-      Vervellum opens a panel at the edge of the screen. Type a question
-      and it searches the web, writes an answer that cites the pages it
-      found, and then checks its own claims against them.
+      Vervellum opens a research window you can summon with a keyboard
+      shortcut. Type a question and it searches the web, writes an answer
+      that cites the pages it found, and then checks its own claims against
+      them.
     </p>
     <p>
       It needs a language model and a web search service of your choice.

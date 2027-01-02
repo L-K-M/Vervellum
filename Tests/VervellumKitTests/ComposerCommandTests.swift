@@ -218,6 +218,7 @@ final class ComposerCommandTests: XCTestCase {
         XCTAssertFalse(help.contains("- `/settings`"))
         XCTAssertTrue(help.contains("- `/copy`"), "the Linux panel copies the last answer")
         XCTAssertTrue(help.contains("~/elsewhere/settings.json"), "the file this install reads")
+        XCTAssertTrue(help.contains("restart Vervellum"), "Linux reads settings only at launch")
         // The levels and the model command are shared and still explained.
         XCTAssertTrue(help.contains("How hard to look"))
         XCTAssertTrue(help.contains("/model"))
@@ -280,6 +281,14 @@ final class ComposerCommandTests: XCTestCase {
     func testTheModelListingSaysSoWhenNothingIsConfigured() {
         let listing = ComposerCommand.modelListing(ProviderSettings(modelProfiles: []))
         XCTAssertTrue(listing.contains("No model provider is configured"))
+    }
+
+    func testTheModelListingCanNameThePlatformsProviderGuidance() {
+        let listing = ComposerCommand.modelListing(
+            ProviderSettings(modelProfiles: []),
+            providersGuidance: "Edit settings.json, then restart Vervellum.")
+        XCTAssertTrue(listing.contains("Edit settings.json, then restart Vervellum."))
+        XCTAssertFalse(listing.contains("Settings ▸ Providers"))
     }
 
     // MARK: Completion-list navigation

@@ -24,6 +24,8 @@ import Foundation
 enum ShortcutInstaller {
 
     static let defaultAccelerator = "<Control><Alt><Super>space"
+    /// The human-readable spelling of `defaultAccelerator` for panel confirmation.
+    static let defaultAcceleratorLabel = "Ctrl+Alt+Super+Space"
     private static let installedKey = "shortcutInstalled"
 
     private static let listSchema = "org.gnome.settings-daemon.plugins.media-keys"
