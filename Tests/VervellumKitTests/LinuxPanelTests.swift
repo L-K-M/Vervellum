@@ -128,5 +128,18 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(failures.save)
         XCTAssertNil(failures.backup)
     }
+
+    func testSuggestedFollowupNeverReplacesATypedDraft() {
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "draft", hasAttachments: false),
+                       .keepDraft)
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: " draft\n", hasAttachments: true),
+                       .keepDraft)
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "  \n\t ", hasAttachments: true),
+                       .loadWithAttachments)
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "", hasAttachments: false),
+                       .ask)
+        XCTAssertEqual(LinuxPanel.followupAction(typedDraft: "  \n", hasAttachments: false),
+                       .ask)
+    }
 }
 #endif
