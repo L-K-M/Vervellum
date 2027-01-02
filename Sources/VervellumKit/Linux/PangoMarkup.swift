@@ -221,51 +221,154 @@ enum PangoMarkup {
     /// converter that mangles an unmatched marker is worse than one that leaves it
     /// visible — which is the streaming case, where every answer is briefly malformed.
     static func emphasis(_ text: String) -> String {
-        var result = ""
-        var rest = Substring(text)
-
-        while let marker = nextMarker(in: rest) {
-            result += GTK.escape(String(rest[rest.startIndex..<marker.start]))
-            result += marker.open + GTK.escape(String(marker.content)) + marker.close
-            rest = rest[marker.end...]
-        }
-        result += GTK.escape(String(rest))
-        return result
+        renderEmphasis(Substring(text), depth: 0)
     }
 
-    private struct Marker {
-        var start: Substring.Index
+    /// Deeply nested model output becomes visible markers rather than an unbounded
+    /// recursive call stack.
+    private static let maxEmphasisDepth = 24
+
+    private struct StarMatch {
+        var content: String
         var end: Substring.Index
-        var content: Substring
         var open: String
         var close: String
     }
 
-    /// The earliest complete `**bold**`, `*italic*` or `` `code` `` run.
-    ///
-    /// Only *complete* pairs match, so a marker whose partner has not streamed in yet
-    /// stays literal and settles into place when it arrives.
-    private static func nextMarker(in text: Substring) -> Marker? {
-        let candidates: [(String, String, String)] = [
-            ("**", "<b>", "</b>"),
-            ("`", "<tt>", "</tt>"),
-            ("*", "<i>", "</i>"),
-        ]
-        var best: Marker?
-        for (delimiter, open, close) in candidates {
-            guard let openRange = text.range(of: delimiter) else { continue }
-            let afterOpen = openRange.upperBound
-            guard afterOpen < text.endIndex,
-                  let closeRange = text.range(of: delimiter, range: afterOpen..<text.endIndex),
-                  closeRange.lowerBound > afterOpen
-            else { continue }
-            let marker = Marker(start: openRange.lowerBound,
-                                end: closeRange.upperBound,
-                                content: text[afterOpen..<closeRange.lowerBound],
-                                open: open, close: close)
-            if best == nil || marker.start < best!.start { best = marker }
+    /// Renders one span, recursively, so a bold run may contain italic emphasis and a
+    /// triple run may contain both. Matching stars by run length is what prevents
+    /// `***both***` from pairing the first two stars with the first two of the closer
+    /// and leaving a stray `*` behind.
+    private static func renderEmphasis(_ text: Substring, depth: Int) -> String {
+        guard depth < maxEmphasisDepth else { return GTK.escape(String(text)) }
+        var result = ""
+        var cursor = text.startIndex
+
+        while cursor < text.endIndex {
+            let character = text[cursor]
+            if character == "`" {
+                let after = text.index(after: cursor)
+                if after < text.endIndex,
+                   let close = text[after...].firstIndex(of: "`"),
+                   close > after {
+                    result += "<tt>" + GTK.escape(String(text[after..<close])) + "</tt>"
+                    cursor = text.index(after: close)
+                } else {
+                    result += "`"
+                    cursor = after
+                }
+                continue
+            }
+
+            guard character == "*" else {
+                result += GTK.escape(String(character))
+                cursor = text.index(after: cursor)
+                continue
+            }
+
+            let runEnd = starRunEnd(in: text, from: cursor)
+            let runLength = text.distance(from: cursor, to: runEnd)
+            let match: StarMatch?
+            switch runLength {
+            case 1:
+                match = starMatch(in: text, openerLength: 1, contentStart: runEnd)
+            case 2:
+                match = starMatch(in: text, openerLength: 2, contentStart: runEnd)
+            case 3:
+                if let triple = starMatch(in: text, openerLength: 3, contentStart: runEnd) {
+                    match = triple
+                } else {
+                    // `***bold** italic*` opens italic then bold; `***bold* italic**`
+                    // opens bold then italic. Try both one-character and two-character
+                    // prefixes and keep the interpretation that reaches farther.
+                    let italic = starMatch(in: text, openerLength: 1,
+                                           contentStart: text.index(after: cursor))
+                    let bold = starMatch(in: text, openerLength: 2,
+                                         contentStart: text.index(cursor, offsetBy: 2))
+                    if let italic, let bold {
+                        match = italic.end >= bold.end ? italic : bold
+                    } else {
+                        match = italic ?? bold
+                    }
+                }
+            default:
+                match = nil
+            }
+
+            if let match {
+                result += match.open
+                    + renderEmphasis(Substring(match.content), depth: depth + 1)
+                    + match.close
+                cursor = match.end
+            } else {
+                result += String(text[cursor..<runEnd])
+                cursor = runEnd
+            }
         }
-        return best
+        return result
+    }
+
+    private static func starRunEnd(in text: Substring,
+                                   from start: Substring.Index) -> Substring.Index {
+        var cursor = start
+        while cursor < text.endIndex, text[cursor] == "*" {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
+    }
+
+    /// A closing run for the star delimiter opened at `contentStart`.
+    ///
+    /// A single star deliberately ignores a `**` run because that can be an inner bold
+    /// opener. A bold closer accepts the last two stars of a `***` run, leaving the
+    /// extra star in its content to close an inner italic. Backtick spans are skipped
+    /// so stars inside code never terminate surrounding emphasis.
+    private static func starMatch(in text: Substring,
+                                  openerLength: Int,
+                                  contentStart: Substring.Index) -> StarMatch? {
+        var cursor = contentStart
+        while cursor < text.endIndex {
+            if text[cursor] == "`" {
+                let after = text.index(after: cursor)
+                if after < text.endIndex,
+                   let close = text[after...].firstIndex(of: "`"),
+                   close > after {
+                    cursor = text.index(after: close)
+                    continue
+                }
+            }
+
+            guard text[cursor] == "*" else {
+                cursor = text.index(after: cursor)
+                continue
+            }
+
+            let runStart = cursor
+            let runEnd = starRunEnd(in: text, from: runStart)
+            let runLength = text.distance(from: runStart, to: runEnd)
+            let canClose = openerLength == 1
+                ? (runLength == 1 || runLength >= 3)
+                : runLength >= openerLength
+            guard canClose else {
+                cursor = runEnd
+                continue
+            }
+
+            let extraStars = max(0, runLength - openerLength)
+            var content = String(text[contentStart..<runStart])
+            if extraStars > 0 {
+                content += String(repeating: "*", count: extraStars)
+            }
+            let wrapper: (open: String, close: String)
+            switch openerLength {
+            case 1: wrapper = ("<i>", "</i>")
+            case 2: wrapper = ("<b>", "</b>")
+            default: wrapper = ("<b><i>", "</i></b>")
+            }
+            return StarMatch(content: content, end: runEnd,
+                             open: wrapper.open, close: wrapper.close)
+        }
+        return nil
     }
 
     // MARK: Tables

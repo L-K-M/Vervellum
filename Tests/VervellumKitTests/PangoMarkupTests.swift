@@ -238,6 +238,37 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testSharedStarRunsRenderBoldItalicNesting() {
+        XCTAssertEqual(PangoMarkup.emphasis("***both***"), "<b><i>both</i></b>")
+        XCTAssertEqual(PangoMarkup.emphasis("**bold *italic***"),
+                       "<b>bold <i>italic</i></b>")
+        XCTAssertEqual(PangoMarkup.emphasis("*italic **bold***"),
+                       "<i>italic <b>bold</b></i>")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold** italic*"),
+                       "<i><b>bold</b> italic</i>")
+        XCTAssertEqual(PangoMarkup.emphasis("***bold* italic**"),
+                       "<b><i>bold</i> italic</b>")
+    }
+
+    func testUnmatchedStarRunsStayLiteralWhileStreaming() {
+        XCTAssertEqual(PangoMarkup.emphasis("**open *half"), "**open *half")
+        XCTAssertEqual(PangoMarkup.emphasis("***both"), "***both")
+        XCTAssertEqual(PangoMarkup.emphasis("a * b"), "a * b")
+    }
+
+    func testCodeWinsOverStarMarkers() {
+        XCTAssertEqual(PangoMarkup.emphasis("`**literal**` and **bold**"),
+                       "<tt>**literal**</tt> and <b>bold</b>")
+        XCTAssertEqual(PangoMarkup.emphasis("**bold `*literal*`**"),
+                       "<b>bold <tt>*literal*</tt></b>")
+    }
+
+    func testSharedStarRunCanContainCitations() {
+        let markup = PangoMarkup.inline("***see [1]***", sources: sources)
+        XCTAssertTrue(markup.hasPrefix("<b><i>see <a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a></i></b>"), markup)
+    }
+
     /// Markup characters in the prose are escaped, on both sides of a citation.
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
