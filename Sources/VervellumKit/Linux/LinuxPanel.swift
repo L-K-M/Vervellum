@@ -680,20 +680,28 @@ final class LinuxPanel {
             gtk_label_set_xalign(vv_label(label), 0)
             GTK.append(row, label)
             let id = item.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            let removeLabel = "Remove queued question: \(String(item.question.prefix(90)))"
+            GTK.append(row, Self.removalButton(accessibleLabel: removeLabel) { [weak self] in
                 self?.active.removeQueued(id)
             })
             GTK.append(queueBox, row)
         }
     }
 
+    /// The one removal button the rows use: the visual is a bare "✕", the
+    /// accessible name carries what it removes.
+    static func removalButton(accessibleLabel: String,
+                              action: @escaping () -> Void) -> GTK.Widget {
+        let button = GTK.button("✕", action)
+        GTK.setAccessibleLabel(accessibleLabel, on: button)
+        return button
+    }
+
     /// The file-specific semantics behind the deliberately compact visual button.
     /// Internal so the Linux GTK smoke test exercises the exact control the row uses.
     static func attachmentRemovalButton(named name: String,
                                         action: @escaping () -> Void) -> GTK.Widget {
-        let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
-        return button
+        removalButton(accessibleLabel: "Remove \(name) attachment", action: action)
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —
@@ -877,7 +885,8 @@ final class LinuxPanel {
                 self.openThread(thread)
             })
             let id = thread.id
-            GTK.append(row, GTK.button("✕") { [weak self] in
+            let deleteLabel = "Delete thread: \(thread.title)"
+            GTK.append(row, Self.removalButton(accessibleLabel: deleteLabel) { [weak self] in
                 self?.deleteThread(id: id)
             })
             GTK.append(threadBox, row)
