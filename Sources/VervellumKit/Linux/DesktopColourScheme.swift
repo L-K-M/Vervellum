@@ -45,8 +45,10 @@ enum DesktopColourScheme {
     }
 
     private static func string(at index: gsize, of tuple: OpaquePointer) -> String? {
-        guard let child = g_variant_get_child_value(tuple, index) else { return nil }
+        guard g_variant_n_children(tuple) > index,
+              let child = g_variant_get_child_value(tuple, index) else { return nil }
         defer { g_variant_unref(child) }
+        guard g_variant_classify(child) == G_VARIANT_CLASS_STRING else { return nil }
         return g_variant_get_string(child, nil).map { String(cString: $0) }
     }
 

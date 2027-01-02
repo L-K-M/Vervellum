@@ -47,4 +47,23 @@ final class LinuxColourTests: XCTestCase {
         return 0.2126 * linear(colour.red) + 0.7152 * linear(colour.green) + 0.0722 * linear(colour.blue)
     }
 }
+
+extension LinuxPanelLifecycleTests {
+
+    /// The panel picks its colours while it is being built, before the window is shown.
+    func testTheThemeIsKnownBeforeTheWindowIsShown() throws {
+        guard try requireDisplay() else { return }
+
+        let settings = try XCTUnwrap(gtk_settings_get_default())
+        let light = try XCTUnwrap(gtk_window_new())
+        defer { gtk_window_destroy(vv_window(light)) }
+        XCTAssertFalse(GTK.hasDarkTheme(light))
+
+        vv_settings_prefer_dark(settings)
+        defer { gtk_settings_reset_property(settings, "gtk-application-prefer-dark-theme") }
+        let dark = try XCTUnwrap(gtk_window_new())
+        defer { gtk_window_destroy(vv_window(dark)) }
+        XCTAssertTrue(GTK.hasDarkTheme(dark))
+    }
+}
 #endif

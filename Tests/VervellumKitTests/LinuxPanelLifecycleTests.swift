@@ -59,7 +59,9 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         XCTAssertEqual(gtk_application_get_active_window(application), window)
     }
 
-    private func requireDisplay() throws -> Bool {
+    /// Not private: extensions in other files add cases that need a display too, and CI's
+    /// display step selects them by this class's name.
+    func requireDisplay() throws -> Bool {
         guard gtk_init_check() != 0 else {
             if ProcessInfo.processInfo.environment["VERVELLUM_REQUIRE_DISPLAY"] == "1" {
                 XCTFail("The GTK smoke test requires a working display.")
