@@ -127,6 +127,62 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         archive.flush()
     }
 
+    func testClipboardReplyCannotFollowTheUserOutOfTheComposer() throws {
+        // Never replace the desktop clipboard during an ordinary local test run.
+        guard ProcessInfo.processInfo.environment["VERVELLUM_TEST_CLIPBOARD"] == "1" else {
+            throw XCTSkip("Requires a private clipboard under Xvfb.")
+        }
+        guard try requireDisplay() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let environment = LinuxEnvironment(
+            settingsFile: directory.appendingPathComponent("settings.json"),
+            threadsFile: directory.appendingPathComponent("threads.json"),
+            secrets: EphemeralSecretStore())
+        let application = try XCTUnwrap(gtk_application_new("ch.lkmc.Vervellum.Test.t\(UUID().uuidString)", G_APPLICATION_NON_UNIQUE))
+        defer { g_object_unref(application) }
+        guard g_application_register(vv_gapp(application), nil, nil) != 0 else {
+            return XCTFail("Could not register the isolated test application.")
+        }
+        let panel = LinuxPanel(application: application, environment: environment)
+        panel.show()
+        let window = try XCTUnwrap(gtk_application_get_active_window(application))
+        defer { gtk_window_destroy(window) }
+        let composer = try XCTUnwrap(gtk_window_get_focus(window))
+        let clipboard = try XCTUnwrap(vv_widget_clipboard(composer))
+        let text = "api_key=fakeexamplecredential"
+        gdk_clipboard_set_text(clipboard, text)
+        let redacted = SecretRedactor.redact(text)
+        XCTAssertTrue(redacted.didRedact)
+        func drainPaste() {
+            // The local offer completes at default priority before idle work.
+            var done = false
+            GTK.onMainLoop { done = true }
+            let deadline = Date().addingTimeInterval(2)
+            while !done && Date() < deadline {
+                _ = g_main_context_iteration(nil, 0)
+            }
+            XCTAssertTrue(done)
+        }
+
+        vv_test_paste(composer)
+        gtk_window_close(window)
+        panel.show()
+        drainPaste()
+        XCTAssertEqual(GTK.text(of: composer), "", "a hidden panel lost its paste destination")
+        GTK.setText(composer, "")
+        vv_test_paste(composer)
+        gtk_window_set_focus(window, nil)
+        drainPaste()
+        XCTAssertEqual(GTK.text(of: composer), "", "moving focus cancels a pending paste")
+        gtk_widget_grab_focus(composer)
+        GTK.setText(composer, "")
+        vv_test_paste(composer)
+        environment.preferences.redactSecrets = false
+        drainPaste()
+        XCTAssertEqual(GTK.text(of: composer), redacted.text, "the original privacy choice still applies")
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

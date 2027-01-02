@@ -90,14 +90,14 @@ final class LinuxPanel {
     /// turn to refer to it, and the store is swept by reachability — see
     /// `PendingAttachment`. `ask` writes them at the moment a turn exists.
     private var pendingAttachments: [PendingAttachment] = []
-    /// A generation count for the composer state those attachments belong to. The
+    /// A generation count shared by text and attachment paste requests. The
     /// clipboard answers asynchronously, and an exact list snapshot cannot be the
     /// guard: two image pastes started back-to-back would otherwise invalidate each
     /// other when the first one landed. This advances only when the user or the
-    /// session edits that state — not when an in-flight paste is applied — so those
+    /// session edits that state or the composer loses focus, so simultaneous
     /// pastes can land in order while a removal, submit, clear, or drop makes the
     /// rest stale.
-    private var pendingAttachmentRevision = 0
+    private var pasteTargetRevision = 0
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
@@ -414,6 +414,9 @@ final class LinuxPanel {
         // and stopping it before the default handler is what prevents an unredacted
         // copy from racing the asynchronous read below.
         GTK.onPreeditChanged(composer) { [weak self] text in self?.isComposing = !text.isEmpty }
+        GTK.onPasteTargetLost(composer, in: window) { [weak self] in
+            self?.notePasteTargetEdited()
+        }
         GTK.onPasteClipboard(composer) { [weak self] in
             guard let self else { return false }
             return self.interceptClipboardPaste()
@@ -462,7 +465,7 @@ final class LinuxPanel {
                                redactText: redact) {
         case .attachment:
             let expectedThread = active.id
-            let expectedRevision = pendingAttachmentRevision
+            let expectedRevision = pasteTargetRevision
             let started = GTK.readClipboard(composer) { [weak self] dropped in
                 guard let self else { return }
                 // The target check comes before even a failure notice: notices are
@@ -474,7 +477,7 @@ final class LinuxPanel {
                     expectedThread: expectedThread,
                     currentThread: self.active.id,
                     expectedRevision: expectedRevision,
-                    currentRevision: self.pendingAttachmentRevision)
+                    currentRevision: self.pasteTargetRevision)
                 else { return }
                 guard let dropped else {
                     // The paste was taken — the clipboard said it was holding a file
@@ -491,7 +494,7 @@ final class LinuxPanel {
             return true
         case .text:
             let revision = draftRevision
-            let attachmentRevision = pendingAttachmentRevision
+            let targetRevision = pasteTargetRevision
             let expectedComposer = GTK.composerSnapshot(composer)
             let expectedThread = active.id
             GTK.readClipboardText(composer) { [weak self] pasted in
@@ -501,7 +504,7 @@ final class LinuxPanel {
                 // draft was showing when the keybinding fired; after a switch there is
                 // no correct place even for its failure notice, so it is dropped.
                 guard revision == self.draftRevision,
-                      attachmentRevision == self.pendingAttachmentRevision,
+                      targetRevision == self.pasteTargetRevision,
                       Self.delayedPasteApplies(expectedThread: expectedThread, currentThread: self.active.id)
                 else { return }
                 guard let pasted else {
@@ -576,7 +579,7 @@ final class LinuxPanel {
 
     private func clearComposerAndAttachments() {
         GTK.setText(composer, "")
-        notePendingAttachmentTargetEdited()
+        notePasteTargetEdited()
         pendingAttachments = []
         clearRedactionNotice()
         renderAttachments()
@@ -688,7 +691,7 @@ final class LinuxPanel {
                 // Parsing strips the level. Retrying "/direct /help" as "/help"
                 // would run a local command instead of asking the question.
                 GTK.setText(composer, draft)
-                notePendingAttachmentTargetEdited()
+                notePasteTargetEdited()
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
@@ -792,7 +795,7 @@ final class LinuxPanel {
             let returned = questions.map(\.question).joined(separator: "\n\n")
             let typed = GTK.text(of: self.composer).trimmingCharacters(in: .whitespacesAndNewlines)
             GTK.setText(self.composer, typed.isEmpty ? returned : typed + "\n\n" + returned)
-            self.notePendingAttachmentTargetEdited()
+            self.notePasteTargetEdited()
             self.pendingAttachments.append(contentsOf: questions.flatMap(\.attachments))
             self.renderAttachments()
         }
@@ -807,7 +810,7 @@ final class LinuxPanel {
         gtk_widget_grab_focus(composer)
         if active.id != session.id {
             draftRevision &+= 1
-            notePendingAttachmentTargetEdited()
+            notePasteTargetEdited()
         }
         sessions[session.id] = session
         active = session
@@ -905,7 +908,7 @@ final class LinuxPanel {
     ///   a paste has no use for.
     @discardableResult
     private func receive(_ dropped: GTK.Dropped, countsAsTargetEdit: Bool = true) -> Bool {
-        if countsAsTargetEdit { notePendingAttachmentTargetEdited() }
+        if countsAsTargetEdit { notePasteTargetEdited() }
         let existing = pendingAttachments.count
         let outcome: AttachmentIntake.Outcome
         switch dropped {
@@ -1021,7 +1024,7 @@ final class LinuxPanel {
     /// sending and retrying different: a sent question takes the files with it, a retried
     /// one brings its own and leaves these where they are.
     private func takePendingAttachments() -> [PendingAttachment] {
-        notePendingAttachmentTargetEdited()
+        notePasteTargetEdited()
         defer {
             pendingAttachments = []
             renderAttachments()
@@ -1029,12 +1032,12 @@ final class LinuxPanel {
         return pendingAttachments
     }
 
-    /// Marks user-visible attachment state as newer than any clipboard read already
+    /// Marks the paste destination as newer than any clipboard read already
     /// in flight. Centralised because the counter means nothing if one mutation path
     /// forgets it; a delayed paste deliberately does not call this, or two pastes
     /// started together would cancel each other.
-    private func notePendingAttachmentTargetEdited() {
-        pendingAttachmentRevision += 1
+    private func notePasteTargetEdited() {
+        pasteTargetRevision += 1
     }
 
     /// Draws one row per attached file, with a way to take each one off again.
@@ -1058,7 +1061,7 @@ final class LinuxPanel {
             let id = pending.id
             GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
                 guard let self else { return }
-                self.notePendingAttachmentTargetEdited()
+                self.notePasteTargetEdited()
                 self.pendingAttachments.removeAll { $0.id == id }
                 self.renderAttachments()
             })
@@ -1366,8 +1369,12 @@ final class LinuxPanel {
         if follower.isFollowing, !showsHistory {
             // For a rebuild that leaves the height as it was, which `follower` is never
             // told about. Every other one is handled there, after the layout.
-            let scroller = threadScroller
-            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+            GTK.onMainLoop { [weak self] in
+                // A later action may have opened History or moved away from
+                // the end. The panel may also have released its GTK children.
+                guard let self, self.follower.isFollowing, !self.showsHistory else { return }
+                GTK.scrollToBottom(self.threadScroller)
+            }
         }
     }
 

@@ -83,6 +83,7 @@ jobs:
       - name: Test the GTK window lifecycle and accessibility
         env:
           VERVELLUM_REQUIRE_DISPLAY: '1'
+          VERVELLUM_TEST_CLIPBOARD: '1'  # Xvfb owns a private clipboard
           GSETTINGS_BACKEND: memory
           GTK_A11Y: test
           GSK_RENDERER: cairo

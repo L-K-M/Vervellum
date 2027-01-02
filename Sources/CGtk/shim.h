@@ -208,6 +208,10 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
 }
 
 /* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_paste(GtkWidget *view) {
+    g_signal_emit_by_name(view, "paste-clipboard");
+}
+
 static inline void vv_test_emit_preedit(GtkWidget *view, const char *text) {
     g_signal_emit_by_name(view, "preedit-changed", text);
     }
