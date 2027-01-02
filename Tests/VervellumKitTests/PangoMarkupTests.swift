@@ -306,6 +306,36 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
+    func testAttachmentRowsShowWhatWasSentAndWhetherItIsStored() {
+        let image = Attachment(kind: .image, name: "Screen <one>.png",
+                               mediaType: "image/png", byteCount: 1024 * 1024)
+        let stored = PangoMarkup.attachmentRows([image], historyEnabled: true,
+                                                isStored: { _ in true })!
+        XCTAssertTrue(stored.contains("Image"))
+        XCTAssertTrue(stored.contains("Screen &lt;one&gt;.png"))
+        XCTAssertTrue(stored.contains("1.0 MB"))
+        XCTAssertTrue(stored.contains("\n"))
+        XCTAssertEqual(stored.components(separatedBy: "\n").count, 2)
+        XCTAssertFalse(stored.contains("\\n"))
+        XCTAssertFalse(stored.contains("stored file missing"))
+
+        let missing = PangoMarkup.attachmentRows([image], historyEnabled: true,
+                                                 isStored: { _ in false })!
+        XCTAssertTrue(missing.contains("stored file missing"))
+
+        let historyOff = PangoMarkup.attachmentRows([image], historyEnabled: false,
+                                                    isStored: { _ in false })!
+        XCTAssertTrue(historyOff.contains("not stored because history is off"))
+        XCTAssertFalse(historyOff.contains("stored file missing"))
+
+        let historyOffButStored = PangoMarkup.attachmentRows([image], historyEnabled: false,
+                                                             isStored: { _ in true })!
+        XCTAssertFalse(historyOffButStored.contains("not stored because history is off"))
+        XCTAssertFalse(historyOffButStored.contains("stored file missing"))
+        XCTAssertNil(PangoMarkup.attachmentRows([], historyEnabled: true,
+                                                isStored: { _ in true }))
+    }
+
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {
