@@ -246,23 +246,40 @@ enum PangoMarkup {
     /// stays literal and settles into place when it arrives.
     private static func nextMarker(in text: Substring) -> Marker? {
         let candidates: [(String, String, String)] = [
+            ("***", "<b><i>", "</i></b>"),
             ("**", "<b>", "</b>"),
             ("`", "<tt>", "</tt>"),
             ("*", "<i>", "</i>"),
         ]
         var best: Marker?
         for (delimiter, open, close) in candidates {
-            guard let openRange = text.range(of: delimiter) else { continue }
-            let afterOpen = openRange.upperBound
-            guard afterOpen < text.endIndex,
-                  let closeRange = text.range(of: delimiter, range: afterOpen..<text.endIndex),
-                  closeRange.lowerBound > afterOpen
-            else { continue }
-            let marker = Marker(start: openRange.lowerBound,
-                                end: closeRange.upperBound,
-                                content: text[afterOpen..<closeRange.lowerBound],
-                                open: open, close: close)
-            if best == nil || marker.start < best!.start { best = marker }
+            var searchStart = text.startIndex
+            while let openRange = text.range(of: delimiter,
+                                             range: searchStart..<text.endIndex) {
+                // A run of stars is one delimiter, not an arbitrary prefix of the run.
+                // Without this, an incomplete `***bold` takes the leading pair as bold
+                // plus the third star as italic, even though no closing delimiter
+                // arrived. Skipping the whole run also leaves later emphasis intact.
+                if delimiter.contains("*") {
+                    let run = text[openRange.lowerBound...].prefix { $0 == "*" }
+                    guard run.count == delimiter.count else {
+                        searchStart = run.endIndex
+                        continue
+                    }
+                }
+                let afterOpen = openRange.upperBound
+                guard afterOpen < text.endIndex,
+                      let closeRange = text.range(of: delimiter,
+                                                  range: afterOpen..<text.endIndex),
+                      closeRange.lowerBound > afterOpen
+                else { break }
+                let marker = Marker(start: openRange.lowerBound,
+                                    end: closeRange.upperBound,
+                                    content: text[afterOpen..<closeRange.lowerBound],
+                                    open: open, close: close)
+                if best == nil || marker.start < best!.start { best = marker }
+                break
+            }
         }
         return best
     }

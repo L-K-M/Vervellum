@@ -225,6 +225,24 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testTripleDelimiterRendersBoldItalic() {
+        XCTAssertEqual(PangoMarkup.inline("***bold italic***", sources: []),
+                       "<b><i>bold italic</i></b>")
+        XCTAssertEqual(PangoMarkup.inline("***bold*** and **strong**", sources: []),
+                       "<b><i>bold</i></b> and <b>strong</b>")
+        let cited = PangoMarkup.inline("***Cost [1]:***", sources: sources)
+        XCTAssertTrue(cited.hasPrefix("<b><i>Cost <a href="), cited)
+        XCTAssertTrue(cited.hasSuffix("]</span></a>:</i></b>"), cited)
+    }
+
+    /// Streaming can stop in the middle of the opening fence. A partial star run must
+    /// stay literal until its matching close arrives rather than pairing the first two
+    /// stars and styling the third as italic text.
+    func testIncompleteTripleDelimiterStaysLiteral() {
+        XCTAssertEqual(PangoMarkup.inline("***bold", sources: []), "***bold")
+        XCTAssertEqual(PangoMarkup.inline("***bold**", sources: []), "***bold**")
+    }
+
     /// Markup characters in the prose are escaped, on both sides of a citation.
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
