@@ -22,6 +22,8 @@ final class LinuxEnvironment {
     let attachments: AttachmentStore
     /// The archive's own path, kept so deletion warnings can name the folder truthfully.
     private let archiveFile: URL
+    private var eraseCutoff: Date?
+    private(set) var attachmentEraseFailure: String?
 
     init(settingsFile: URL = LinuxPaths.settingsFile,
          threadsFile: URL = LinuxPaths.threadsFile,
@@ -64,10 +66,7 @@ final class LinuxEnvironment {
             }
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
-            // names and the sweep above was skipped. Said out loud, because this front
-            // end has no delete and therefore no second moment to sweep at: if the file
-            // stays unreadable, this launch is every launch, and the bytes accumulate
-            // with nothing anywhere reporting why.
+            // names, so keep all of their bytes.
             StandardErrorLog().write(.warning, "Could not read the thread library, so "
                 + "nothing in \(attachmentDirectory.path) was removed: an attachment "
                 + "cannot be shown to be unreferenced while the threads that would "
@@ -96,6 +95,8 @@ final class LinuxEnvironment {
             do {
                 try attachmentStore.removeAll()
             } catch {
+                eraseCutoff = Date()
+                attachmentEraseFailure = "Some saved attachments could not be removed."
                 // The error, not only the guess after it: EACCES, ENOSPC and EBUSY all
                 // land here and want different answers, and the path is already in this
                 // line — so naming the cause adds nothing the message did not disclose.
@@ -110,6 +111,7 @@ final class LinuxEnvironment {
                     + "file in it locked; whatever is still in it was left in place.")
             }
         } else {
+            eraseCutoff = Date()
             // History is off but the thread file outlived the erase that should have
             // taken it. The pictures stay: they are named by threads that still exist,
             // and the next erase — a toggle, or a `deleteAll` — takes both together.
@@ -145,7 +147,9 @@ final class LinuxEnvironment {
         // archive would keep writing after the user turned history off — the setting
         // would appear to work and change nothing until the next launch.
         if archive.isHistoryEnabled != preferences.historyEnabled {
+            if !preferences.historyEnabled { eraseCutoff = Date() }
             archive.isHistoryEnabled = preferences.historyEnabled
+            finishAttachmentErase()
         }
         // The Linux limit comes from a hand-edited file. Only apply it on
         // launch, including after an unrelated level or provider change.
@@ -165,18 +169,31 @@ final class LinuxEnvironment {
               !archive.hidesStoredThreads, archive.eraseFailure == nil else {
             return "History is unavailable or contains hidden threads. Check the settings and restart before deleting."
         }
+        eraseCutoff = Date()
         archive.deleteAll()
-        if let failure = archive.eraseFailure { return failure }
+        finishAttachmentErase()
+        return archive.eraseFailure ?? attachmentEraseFailure
+    }
+
+    func retryErase() {
+        archive.retryErase()
+        finishAttachmentErase()
+    }
+
+    /// A failed thread erase must keep its files intact. After a retry there
+    /// may already be newer questions whose attachments must survive.
+    private func finishAttachmentErase() {
+        guard let cutoff = eraseCutoff, archive.eraseFailure == nil,
+              archive.libraryIsTrustworthy, !archive.isReadOnly,
+              let recovery = archive.recoveryAttachmentIDs else { return }
+        let live = Set(archive.library.threads.flatMap(\.turns).flatMap(\.attachments).map(\.id))
         do {
-            try attachments.removeAll()
-            return nil
+            try attachments.removeStored(notNewerThan: cutoff, keeping: live.union(recovery))
+            eraseCutoff = nil
+            attachmentEraseFailure = nil
         } catch {
             let directory = AttachmentStore.directory(besideThreadFile: archiveFile).path
-            let message = "The threads were deleted, but their attachment folder could "
-                + "not be removed completely (\(ResearchError.safeLabel(for: error))). "
-                + "Some files may remain in \(directory)."
-            StandardErrorLog().write(.warning, message)
-            return message
+            attachmentEraseFailure = "Some saved attachments could not be deleted from \(directory)."
         }
     }
 

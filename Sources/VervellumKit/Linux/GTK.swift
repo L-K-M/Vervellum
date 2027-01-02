@@ -729,6 +729,22 @@ enum GTK {
         }
     }
 
+    /// A search field. GTK waits for a pause in the typing before "search-changed".
+    static func searchEntry(_ placeholder: String) -> Widget {
+        let entry = gtk_search_entry_new()!
+        vv_search_entry_set_placeholder(entry, placeholder)
+        setAccessibleLabel(placeholder, on: entry)
+        return entry
+    }
+
+    static func entryText(_ entry: Widget) -> String {
+        vv_entry_text(entry).map { String(cString: $0) } ?? ""
+    }
+
+    static func setEntryText(_ entry: Widget, _ text: String) {
+        vv_entry_set_text(entry, text)
+    }
+
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new_with_label(title)!
         // A click leaves the focus in the composer, so the next thing typed lands there.

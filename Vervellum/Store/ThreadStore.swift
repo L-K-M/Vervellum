@@ -264,7 +264,13 @@ final class ThreadStore: ObservableObject {
     func save(_ thread: ResearchThread) { archive.save(thread) }
 
     func delete(id: UUID) {
-        archive.delete(id: id)
+        if archive.isHistoryEnabled, archive.libraryIsTrustworthy, !archive.isReadOnly,
+           archive.eraseFailure == nil, archive.library.threads.contains(where: { $0.id == id }) {
+            guard archive.deleteDurably(id: id) else { return }
+        } else {
+            // Session-only threads still need a tombstone for late callbacks.
+            archive.delete(id: id)
+        }
         onRemove?(id)
         sweepAttachments()
     }

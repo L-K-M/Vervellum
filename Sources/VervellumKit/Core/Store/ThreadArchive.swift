@@ -167,6 +167,12 @@ final class ThreadArchive {
             guard library.prune(to: keptThreads) > 0 else { return }
             onChange?()
             scheduleSave()
+            flush()
+            queue.sync {
+                if saveFailure == nil, libraryIsTrustworthy, eraseFailure == nil {
+                    synchronizeRecoveryCopy()
+                }
+            }
         }
     }
 
@@ -303,7 +309,11 @@ final class ThreadArchive {
             pendingSave?.cancel()
             pendingSave = nil
             writeNow(document)
-            guard saveFailure == nil else { return false }
+            guard saveFailure == nil else {
+                // Retry the retained document, never the refused deletion.
+                if pendingSnapshot == nil { pendingSnapshot = library }
+                return false
+            }
             synchronizeRecoveryCopy()
             return true
         }
