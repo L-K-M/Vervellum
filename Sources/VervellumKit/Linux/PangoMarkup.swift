@@ -94,16 +94,21 @@ enum PangoMarkup {
                                 preservingRawPlaceholders: true)
         let citations = mask.sourceIndices.map { indices -> String in
             let cited = indices.map { sources[$0] }
-            // A grouped marker links and describes its *first* source, the same rule the
-            // macOS chip follows: a tooltip is a line about one page, not a list, and
-            // `[3,7]` still shows both numbers and still has both rows in the source
-            // list under the answer. What it must not become is a summary of two pages
-            // in one line — least of all one line saying "page read" for a pair where
-            // only one was.
             guard let first = cited.first else { return "" }
-            let label = cited.map { String($0.number) }.joined(separator: ",")
-            return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
-                + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a>"
+            if cited.count == 1 {
+                // Preserve the established single-marker click target. Only a group needs
+                // separate number links, with inert brackets between those targets.
+                return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
+                    + "<span size=\"small\" font_family=\"monospace\">[\(first.number)]</span></a>"
+            }
+            // Each visible number owns its destination and its own read-state tooltip.
+            // A single link around the whole group would make clicking the second number
+            // open the first page.
+            let links = cited.map { source in
+                "<a href=\"\(GTK.escape(source.url))\" title=\"\(GTK.escape(preview(of: source)))\">"
+                    + "\(source.number)</a>"
+            }.joined(separator: ",")
+            return "<span size=\"small\" font_family=\"monospace\">[\(links)]</span>"
         }
 
         var result = ""

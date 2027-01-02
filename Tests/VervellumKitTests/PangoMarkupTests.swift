@@ -38,6 +38,19 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasPrefix("As shown "))
     }
 
+    func testGroupedCitationLinksEachNumberToItsOwnSource() {
+        let markup = PangoMarkup.inline("Evidence [1,2].", sources: sources)
+
+        XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2)
+        XCTAssertEqual(markup.components(separatedBy: "</a>").count - 1, 2)
+        XCTAssertTrue(markup.contains("href=\"https://one.example.com\""), markup)
+        XCTAssertTrue(markup.contains("href=\"https://two.example.com\""), markup)
+        XCTAssertTrue(markup.contains(">1</a>,<a href="), markup)
+        XCTAssertTrue(markup.contains(">2</a>]</span>"), markup)
+        XCTAssertTrue(markup.contains("title=\"[1] One"), markup)
+        XCTAssertTrue(markup.contains("title=\"[2] Two"), markup)
+    }
+
     /// Hovering a citation says what it cites, which on GTK is one attribute rather than
     /// a hit test: `title` on an `<a>` is the link tooltip a `GtkLabel` already draws.
     func testACitationCarriesItsSourceAsATooltip() {
