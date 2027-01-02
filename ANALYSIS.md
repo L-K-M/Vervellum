@@ -1,5 +1,25 @@
 # Vervellum research backlog
 
+Linux-only pass 2027-01-02 (swe-2-1): reviewed `origin/main` at `e38090a` with the
+ux-design GNOME/GTK/Wayland guidance, using source, tests, packaging and the macOS
+front end as the intended-parity reference. Unlike the rendered passes below, this
+host had no Linux GUI or working container, so the review is static and Linux CI is
+the real validation. Ten focused PRs are open: #369 (show attachment records in
+Linux turns), #371 (`--quit`, a desktop Quit action, Hide wording and scoped Linux
+documentation), #374 (Linux paste redaction), #375 (accessible names for icon-only
+remove/delete buttons), #376 (sweep attachments after durable thread deletion), #377
+(honest queued-question truncation), #378 (refresh visible History when detached
+runs save), #379 (run the full Linux verification gate in the tag release workflow),
+#380 (move credential reads off the asking thread and deduplicate them) and #381
+(native deletion confirmation plus Delete all history). Several overlap open PRs
+from the passes below; compare before merging. At handoff almost every check and
+GoodPrompt run was still queued, and #369's reviewer run failed before producing
+findings, so none of these should be treated as verified merely because it is open.
+Real GNOME/KDE Wayland, Orca/AT-SPI, IME, a live keyring, Flatpak installation and
+rendered layout were not available. The durable remainder is consolidated in the
+SWE 2.1 section at the end; existing items are cross-referenced rather than
+duplicated.
+
 Linux-only pass 2027-01-02 (glm-5-4): reviewed `origin/main` at `e38090a` with the
 ux-design GNOME/GTK guidance. Built the GTK front end in an Ubuntu 24.04 arm64 container
 (GTK 4.14.5, Swift 6.1.3, the CI image family), drove the real window under Xvfb with a
@@ -652,7 +672,7 @@ archive read-only, read, erase, save and backup failures with retry where it
 can help. Keep warnings outside transcript/model history and verify recovery
 with synthetic storage failures. #298 corrects `/settings` to say that edits
 require quit and reopen; live reload remains this item's work. The settings
-form is A30, and an actionable first-run empty state remains LR07 below.
+form is A30, and open #366 covers the first-run empty state.
 GLM 5.4 Linux pass 2027-01-02: #362 (open) reloads the file before each question,
 retry and follow-up, which makes the `/settings` notice true; reload on window
 focus, the persistence-error state and `textScale` without a relaunch remain.
@@ -2288,6 +2308,13 @@ History is visible rather than a timer per row.
 Accept: Labels advance without interfering with selection, reading or focus.
 
 Where: Vervellum/Views/HistoryView.swift:154.
+
+On Linux, `LinuxPanel.renderHistory` also formats ages only when it renders.
+Archive notifications (#378) and row caching (#318) cannot advance the clock
+while idle. Use one GLib timeout while History is visible, refresh on return
+and update just the changed labels. Stop the timeout when hidden. With a
+controlled clock, cross a minute boundary with no active run and verify that
+the label changes while the focused row and scroll position stay put.
 
 ### G03 · Apply shared palette presets on Linux
 
@@ -3947,7 +3974,7 @@ findings already covered above remain in A17, A20, A23/A24, A27, A28, A30,
 A30a, A46, A76, D02, G01 and G03 rather than being duplicated here. The items
 below are the remaining distinct work.
 
-### L05 · Finish Linux control semantics and target sizes
+### LX05 · Finish Linux control semantics and target sizes
 
 Accessibility — nice-to-have
 
@@ -3962,6 +3989,12 @@ with visible focus, and expose level selection as a checked state where the
 widget permits. Verify with GTK's test accessibility backend and Orca at 200%
 text in light, dark and high-contrast themes. Keep the existing shortcut hint
 and editing chords. Where: LinuxPanel.swift, GTK.swift. Effort: S.
+
+The Linux controls item previously shared the ID L05 with the citation chip.
+Check the header alongside #333, #349 and #367. Only History currently uses
+the level selector's `level` class. Give peer actions consistent sizing and
+focus cues, and verify the window icon resolves through `ch.lkmc.Vervellum`
+in both the native and Flatpak launchers.
 
 ### L06 · Add native command discovery beyond slash commands
 
@@ -4032,7 +4065,10 @@ LinuxEnvironment, AttachmentStore. Effort: M.
 Deepseek review confirmation: `LinuxPanel.deleteThread` still does not sweep
 attachments, and the LinuxEnvironment comment still says this front end has no
 delete. Resolve that policy before adding the copy that promises or disclaims
-immediate erasure.
+immediate erasure. Follow DSF01 for the backup policy. Update the stale
+session and sweep comments in `LinuxPanel` and `LinuxEnvironment` alongside
+the chosen behavior. Test that unrelated, queued and detached attachments
+survive deletion, including files still inside the sweep grace period.
 
 ### L10 · Constrain the Linux reading column on wide windows
 
@@ -4063,7 +4099,14 @@ the same bounded subprocess policy and marking success only after the desktop
 write genuinely succeeds. Add a slow fake `gsettings` fixture that proves the
 window can paint and toggle while setup is pending. Accept: no in-process grab,
 no overwrite of a manually changed binding, and no false installed flag.
-Where: ShortcutInstaller.swift, LinuxApp.swift. Effort: S.
+Where: ShortcutInstaller.swift, LinuxApp.swift.
+
+DFL01 also covers the desktop `install-shortcut` action. Run both paths on a
+worker with a single shared in-flight guard. Report one result in the panel
+through the GTK main loop. Keep `--install-shortcut` headless. Test simultaneous
+activation, a hung tool, success on GNOME and failure on other desktops and
+in Flatpak. The window must stay responsive and each outcome must be accurate.
+Allow S to M for both paths.
 
 ### L12 · Ship AppStream metadata in native Linux packages
 
@@ -4127,6 +4170,11 @@ without checking the write. Test focus, screen-reader order, repeated commands
 and a live stream beside the feedback. Accept: short confirmations are visibly
 transient, never enter history, and do not disturb the reader's place. Where:
 LinuxPanel.appendNotice, statusLabel. Effort: S.
+
+X111 proposes a `GtkRevealer` above the composer for one-line results such as
+“Copied the answer” or “Finish the command name”. Keep longer `/help` and
+`/model` listings available in the thread until a dismissible panel can replace
+them. Preserve `persistableThread` filtering and Return and Escape behavior.
 
 ## Linux-only pass 2027-01-02
 
@@ -4215,6 +4263,33 @@ Linux pass 2027-01-02: open #325 suppresses synthetic `… stage` progress when
 stderr is not a TTY and adds captured-stderr assertions. The pseudo-terminal
 side and display-width wrapping above remain necessary.
 
+### LX01 · Include the reader key in Linux command help
+
+`LinuxSecretStore.environmentKey` recognizes `VERVELLUM_READER_KEY`, but
+`LinuxApp.printUsage` lists only the model and search variables. Add the
+reader variable to the configuration paragraph and the store's overview.
+Keep the wording consistent with the manual in #373. Explain that these
+names apply to the fixed accounts and keep derived profile behavior intact.
+
+Run `vervellum --help` without a display and with distinct synthetic values
+for all three variables. Assert exit 0, all three names on stdout, empty
+stderr and no values in either stream. Effort S.
+
+### LX02 · Verify file drops into the Linux Flatpak
+
+The manifest grants no general host filesystem access. Whether GTK can read
+a host file delivered through the desktop portal remains unverified. Compare
+the installed Flatpak with the native package in a GNOME Wayland session.
+Drag a synthetic PNG and text file from outside the sandbox to the composer.
+If #372 lands, repeat over the rest of the window. Test a denied or revoked
+file too. Keep the manifest's existing permissions.
+
+Each accepted file should appear once and pass the usual `AttachmentIntake`
+limits. An unreadable file should produce an actionable refusal and preserve
+the draft. If only the sandbox fails, trace `GTK.onDrop` through the file
+list conversion in `Sources/CGtk/shim.h` and check that portal access lasts
+until intake finishes. Record the desktop and portal versions. Effort M.
+
 ## Mistral 5 Flash Linux review (2027-01-02)
 
 Reviewed the Linux front end and its shared-core dependencies at `e38090a`, using the
@@ -4252,7 +4327,7 @@ light, dark, and high-contrast samples.
 | MF02 below | #309 | Link valid finding citations through the existing safe URL handler; invalid stored numbers stay plain. |
 | A18c | #304 | Correct `/settings` to say external edits arrive at the next launch, not the next question. Live reload remains A18c. |
 | A28, A30a | #312 | Give each Escape press one focus-dependent owner and make bubble propagation explicit. Wayland and IME checks remain. |
-| L05, G03, G04 | #315 | Name queue/history actions, bound their labels, expose selected levels, and replace decorative emoji. Target-size work remains L05. |
+| LX05, G03, G04 | #315 | Name queue/history actions, bound their labels, expose selected levels, and replace decorative emoji. Target-size work remains LX05. |
 | A27 | #334 | Remove fixed evidence foreground colors in favor of GTK text/link colors, alpha, weight, labels, and glyphs. Rendered measurements remain A27. |
 | G03, A60c | #335 | Use readable sentence-case section labels instead of uppercase extra-small eyebrows. |
 | LR02 | #317 | Reject undocumented positional CLI arguments with exit code 2 instead of launching GTK. Other parser implementations were not compared. |
@@ -4284,6 +4359,12 @@ handler. Leave invalid or absent numbers plain.
 Accept: grouped findings, out-of-range stored data, escaped source fields, and no new
 URL syntax in model output. Keyboard enumeration and activation remain LR03 rather than
 being proved by markup tests.
+
+X125 covers the same links. Compare #309, #313 and #342. A64 explores
+revealing a source inside the panel.
+Test that the two numbers in `[1,4]` open distinct destinations through
+`handleLink` and that uncited findings have no link. Consider letting the
+claim itself scroll to its source rows without opening the browser.
 
 ### MF03 · Report Linux browser and clipboard failures
 
@@ -4481,28 +4562,11 @@ machine.
 | L03, L04, L05, L08, L13 | #337 | History has a persistent `GtkSearchEntry` backed by `ThreadLibrary.search`, keeps rows stable through streamed snapshots and refreshes on completion, opens saved threads at the first question, names row actions, uses inline delete confirmation, refuses mutation with a visible reason for read-only or unreadable archives, and keeps row labels non-selectable. The old History row-destruction path also emitted a reproducible `gtk_widget_is_ancestor` critical; this persistent view no longer does. Whole-library search latency remains DFL02. |
 | L12 | #339 | Readiness stays cached when the same empty panel is shown again or New is selected, invalidating only when level or selected provider changes. The initial check remains synchronous under A17. |
 | L15, A27 Linux slice | #345 | Appearance is resolved from the widget CSS foreground, with a pre-4.10 fallback; separate light and dark semantic palettes clear 4.5:1 on the rendered `rgb(246, 245, 244)` and `rgb(53, 53, 53)` surfaces; appearance notifications rebuild rendered content. Other GTK themes and Wayland portal changes remain unverified. |
-| L10, L11, L17, L18 | #349 | Native `GtkHeaderBar` with named History/New symbolic actions and window controls, suggested Ask and destructive Stop styles, composer focus treatment, footer separator, native pressed state for research levels, and no decorative emoji in attachment or queue rows. GNOME Wayland decoration and a live Stop transition were not rendered. Overlaps G01, G04 and L05. |
+| L10, L11, L17, L18 | #349 | Native `GtkHeaderBar` with named History/New symbolic actions and window controls, suggested Ask and destructive Stop styles, composer focus treatment, footer separator, native pressed state for research levels, and no decorative emoji in attachment or queue rows. GNOME Wayland decoration and a live Stop transition were not rendered. Overlaps G01, G04 and LX05. |
 | L06, L07, L19, L20 | #353 | Linux copy says settings require a restart, `/model` can use the Linux settings path instead of a nonexistent Settings window, the desktop shortcut action confirms success in the panel, Flatpak AppStream says research window rather than edge placement, and unknown CLI options keep usage on stderr. The remaining documentation and shortcut-device validation stays under A40 and MF05. |
 | A29a | #354 | Triple-star runs render as bold italic, incomplete runs remain literal while streaming, and later emphasis in the same block survives a skipped longer run. Pango typography was unit-tested rather than recaptured in GTK. |
 
-### DFL01 · Move first-run shortcut setup off the GTK startup path
-
-Performance and startup responsiveness - nice-to-have
-
-`ShortcutInstaller.installOnFirstRun` runs before `g_application_run`, and each
-`gsettings` call can wait up to two seconds. A slow or wedged desktop tool can delay the
-first window by several bounds before the reader sees anything. The desktop
-`install-shortcut` action has the same main-thread behavior.
-
-Suggested fix: present the window first, then install on a worker with one shared
-in-flight guard and a main-loop completion. Keep the installed preference write on
-success and show one calm result in the panel. Keep `--install-shortcut` headless.
-
-Accept: a hung `gsettings` never blocks first paint or frame handling; a second action
-cannot start a duplicate install; success, non-GNOME and Flatpak failures each have one
-truthful result.
-
-Where: Sources/VervellumKit/Linux/LinuxApp.swift, ShortcutInstaller.swift. Effort: S–M.
+- DFL01 · Move first-run shortcut setup off the GTK startup path. See [L11](#l11--move-first-run-shortcut-installation-off-the-startup-path).
 
 ### DFL02 · Keep large Linux History searches off the GTK thread
 
@@ -4642,6 +4706,11 @@ button and accessible description as the authoritative submit guidance.
 Accept: empty, typed, multiline, IME composition, drag-enter/leave and drop states are
 visually distinct; the hint never enters copied text or accessibility focus order;
 ordinary text drags still insert text.
+
+X124 suggests a dimmed, insensitive `GtkLabel` inside a `GtkOverlay` with a
+“/ for commands” hint. Hide it for pending attachments too. Check that theme
+changes keep the hint legible and assistive technology never reads it as input.
+`GtkTextView` has no built-in placeholder.
 
 Where: GTK.textView/observeDrop, LinuxPanel.footer/wireComposer. Effort: S-M.
 
@@ -4898,21 +4967,7 @@ keep refusing to write over the file as the setters already do.
 Accept: a damaged file shows one line saying so and nothing is overwritten; fixing
 the file and asking again recovers without a relaunch (after #362). Effort: S.
 
-### X111 · Turn feedback for commands lives in the thread
-
-Usability: speed, convenience, clarity — nice-to-have. Not implemented. L15 tracks
-the same thing.
-
-"Copied the answer.", "Finish the command name", the `/model` listing and `/help`
-are appended as turns with no question. They are not persisted, but they fill the
-thread until New, and a confirmation is not a turn.
-
-Suggested fix: a `GtkRevealer` above the composer for one-line confirmations and
-refusals (the GNOME toast's GTK-only stand-in); keep `/help` and `/model` listings
-in the thread since they are long. The `persistableThread` rule stays.
-
-Accept: `/copy` shows a transient line and adds no turn; `/help` still does; Escape
-and Return behave as before. Effort: S.
+- X111 · Turn feedback for commands lives in the thread. See [L15](#l15--keep-short-command-feedback-out-of-the-conversation-transcript).
 
 ### X112 · Tab inserts a tab in the composer
 
@@ -5080,33 +5135,9 @@ keyring probe until the first question when the key is not in the environment.
 Accept: the window appears within one frame of the shortcut; an unlock prompt,
 if any, follows the first question rather than the launch. Effort: M.
 
-### X124 · The composer has no placeholder
+- X124 · The composer has no placeholder. See [DSF04](#dsf04--give-the-empty-gtk-composer-a-visible-target).
 
-Visual issues and layout problems — nice-to-have. Not implemented.
-
-`GtkTextView` has no placeholder property; after the first turn nothing in the
-footer says "/ for commands".
-
-Suggested fix: a dimmed `GtkLabel` in a `GtkOverlay` over the composer, shown while
-the buffer is empty, with the legend's shortcut hint; hidden as soon as text or an
-attachment arrives.
-
-Accept: the placeholder never appears in sent text, survives theme changes, and is
-not read as content by the accessibility tree (`gtk_widget_set_sensitive` false on
-the overlay's label). Effort: S.
-
-### X125 · A verdict's citations open nothing
-
-Usability: speed, convenience, clarity — nice-to-have. Not implemented. MF02 and
-A64 are the same idea.
-
-The `[1,4]` beside a finding is coloured monospace text; the citations in prose
-are links. A reader who wants the evidence for a claim has to find the source list.
-
-Suggested fix: make each number in a finding's citation a link to that source
-(same `handleLink`), and optionally a click on a claim scrolling to its sources.
-
-Accept: each number opens its own source; an uncited finding has no link. Effort: S.
+- X125 · A verdict's citations open nothing. See [MF02](#mf02--make-finding-citations-open-their-evidence).
 
 ### X126 · Settings file edits and `textScale`
 
@@ -5120,3 +5151,94 @@ Suggested fix: re-apply the stylesheet when `preferences.reload()` changes
 
 Accept: editing `textScale` to 1.2 rescales the thread on the next render; a bad
 value is clamped as before. Effort: S.
+
+## SWE 2.1 Linux pass (2027-01-02)
+
+This pass reviewed the Linux GTK application, CLI, packaging and the shared Core at
+`e38090a`. It was a static review: the host had no Linux GUI and no working Docker
+daemon, so observations below are source-verified unless marked as needing a rendered
+or live-system check. The full `tmp.md` working document is intentionally not
+committed; this section keeps its durable implementation boundaries and cross-references.
+
+### Open implementation index
+
+| Existing backlog item or finding | Open PR | Scope and remaining boundary |
+| --- | --- | --- |
+| MF01 | #369 | Render each sent attachment's kind, name and size beneath its Linux question. This is the simpler record-only implementation; it does not sample storage state or add previews. Compare with #302 before merging either. Shared transcript export still omits attachment names. |
+| A76, part of A40 and L06 | #371 | Add `vervellum --quit`, expose the matching desktop action, rename the in-window Close button Hide, validate the action contract in CI, and scope README feature claims. A visible in-app/native Quit menu command and first-run shortcut recovery remain open. |
+| A63 | #374 | Read text paste explicitly, redact through shared `SecretRedactor`, insert the result and show the redaction count. The load-bearing GTK boundary is the `paste-clipboard` keybinding signal: when redaction is on, it must be claimed for every clipboard flavour, because GTK's default handler would otherwise insert the text flavour before the asynchronous redacted read finishes. Compare with #338 before merging either. |
+| LX05 and A28 accessibility slices | #375 | Name icon-only history-delete and queue-remove controls through shared compact-button helpers. This does not settle target size, symbolic icons, composer labelling or level checked-state semantics. |
+| L09/F01 | #376 | Flush the archive deletion synchronously, then sweep only newly unreferenced attachment bytes when the trust/read-only/erase-failure gates allow it. This implements immediate erasure, but DSF01's backup-recovery policy is still not settled: the rotated `.bak` can still name the deleted thread after its bytes are gone. Do not treat this as the final retention design. |
+| SW01 below | #377 | Truncate queued questions honestly: the ellipsis counts inside the visible character budget and the full question is the row tooltip. Other clipping sites remain part of SW01. |
+| A30a freshness slice | #378 | Subscribe the panel to archive changes, hop through `GTK.onMainLoop`, and rebuild visible History only when row-visible metadata changes. This is not search, virtualization, focus preservation or a relative-date ticker. Compare with #318/#331 before merging. |
+| A40 release-gate slice | #379 | Copy the pull-request Linux verification steps into the tag workflow: release build, tests, fixtures, dependency discovery, Xvfb GTK checks, desktop validation, package/install checks and Flatpak smoke coverage. The workflow is tag-triggered, so PR CI cannot prove the edited path end to end. |
+| A17 responsiveness slice | #380 | Construct the research environment inside the research task rather than on the asking/GTK thread, and read each selected credential account once instead of once as a scalar and again through its fallback chain. Locked-keyring UX, deletion reporting, backend reporting and fully asynchronous secret-service acquisition remain A17. |
+| A13/A28/L09 privacy slice | #381 | Use native `GtkAlertDialog` confirmation with Cancel as both Escape and Return default before deleting one thread; add a visible Delete all control that erases the thread library first and attachments only after that succeeds, then reports partial failure in History. It discards live sessions so detached runs stop. It uses existing `AttachmentStore.removeAll` semantics, so N23 remains; per-thread backup policy remains DSF01. |
+
+### Cross-references rather than duplicates
+
+The rest of the pass's findings were already present in the backlog and should be
+consolidated there rather than copied into new entries:
+
+- Linux history search, keyboard navigation, eager row construction and scan cost:
+  A30a, R06, X103, X106 and DFL02. Any implementation must avoid a synchronous
+  full-library scan on every GTK keypress.
+- Settings fragility, malformed-file visibility, native setup, keyring onboarding and
+  `textScale` reload: A18c, A30, X110, X123 and X126. These are architectural UI work,
+  not documentation-only fixes.
+- Stop keyboard control and IME confirmation: A24. Do not consume Return or add a Stop
+  chord before the GTK input-method route is verified.
+- Slash completion and command discovery: A23a, L06 and X113.
+- Automation-shaped CLI output and stdin: A44, OP05 and X115. JSON needs a versioned
+  success/failure/partial-output contract, not an ad-hoc transcript wrapper.
+- Visual density, theme-contrast risk, symbolic icon treatment, level wrapping, table
+  shape and per-block layout: A27, A60h, G01, G03, G04, X116 and X117. In particular,
+  hard-coded secondary/verdict colours must be measured in rendered light, dark and
+  high-contrast Adwaita rather than adjusted by taste.
+- Full-thread rebuild cost, focus/selection loss and markup reparse cost: A20, C07 and
+  X105. Measure long synthetic threads before redesigning.
+- Resident-process memory and retained sessions/queued attachment bytes: A83 and A83a.
+  This needs a lifetime audit, not a quick eviction patch.
+- Synchronous attachment-byte writes at turn creation: C04. The ordering contract is
+  real: bytes must exist before a persisted turn can name them, so do not casually make
+  the write asynchronous.
+- Linux stderr/logging documentation, release documentation drift and secret-tool
+  onboarding: A40 and A30.
+- Duplicate-question reuse, thread export, completion notification, native GNOME search
+  and cost transparency: L08, A46, A36e, A30a and MF06. These remain delight/product
+  ideas rather than defects.
+
+Positive design to preserve: reverse-DNS desktop/D-Bus/WM-class identity is consistent;
+desktop action identifiers are deliberately matched to GAction names; validation is in
+CI; shortcut installation distinguishes a failed `gsettings` read from an empty list;
+and first-run installation does not overwrite a customised binding. Do not “fix” the
+ordinary Wayland window into a fake always-on-top overlay.
+
+### SW01 · Audit Linux text clipping for honesty
+
+Usability — nice-to-have. Queue rows are covered by open #377; the broader audit is not
+implemented.
+
+Queued questions used `prefix(90)` with no ellipsis or expansion path, making a
+copied question look shorter without saying so. The same rule applies wherever Linux
+clips or truncates user/evidence text: the ellipsis must be inside the visible budget,
+the full text must be reachable through a tooltip, detail view or copy action, and
+evidence must never be silently discarded.
+
+Suggested fix: audit `prefix`, fixed-width labels, Pango ellipsization and manual
+truncation in `LinuxPanel`/`PangoMarkup`. Prefer toolkit ellipsization for layout, and
+use explicit plain-string truncation only where markup boundaries make it necessary.
+Keep `PangoMarkup.truncated` as the pure tested rule for the manual case.
+
+Accept: synthetic long questions, attachment names, source titles and queue rows never
+look complete when they are not; full content remains available without opening a
+browser; markup-shaped text cannot break Pango escaping. Effort: S.
+
+### Verification gaps specific to this pass
+
+No claim in the open implementation index has been visually exercised on a real Linux
+desktop. In particular, verify `GtkAlertDialog` presentation and keyboard defaults,
+the redacted-paste boundary with Ctrl+V/Shift+Insert/context-menu paste, History row
+focus after refreshes, attachment row wrapping at long names, the Delete all outcome
+copy, and release workflow behavior on an actual tag. Almost all CI/review jobs were
+still queued at handoff because of infrastructure congestion; queued is not passed.
