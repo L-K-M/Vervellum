@@ -28,6 +28,17 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    /// The line under the selector is two sentences, and reads as two: the halves
+    /// carry no stop of their own because the help texts print them after dashes.
+    func testTheLevelSummarySeparatesItsTwoSentences() {
+        for level in ResearchLevel.ordered {
+            let text = LinuxPanel.levelSummaryText(level, settings: ProviderSettings())
+            XCTAssertTrue(text.hasPrefix(level.summary + ". " + "Up to")
+                          || text.contains(". One model call."), text)
+            XCTAssertFalse(text.contains(" against it Up to "), text)
+        }
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,

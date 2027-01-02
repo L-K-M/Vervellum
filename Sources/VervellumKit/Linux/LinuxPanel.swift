@@ -39,10 +39,12 @@ final class LinuxPanel {
     /// from the reader's point of view except its remove button, which is activated
     /// from outside itself.
     private let queueBox: GTK.Widget
-    /// The row the four level buttons live in.
+    /// The row the level buttons live in. A flow box rather than a box: the
+    /// three linked groups below continue on a new line when the window is too
+    /// narrow for them, instead of setting the window's minimum width.
     private let levelBox: GTK.Widget
-    /// The buttons themselves, in ladder order, built once and then retitled in place.
-    /// See `markSelectedLevel` for why they are not rebuilt.
+    /// The buttons themselves, in ladder order, built once and then switched in
+    /// place. See `markSelectedLevel` for why they are not rebuilt.
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
     /// What the selected level does and what it may spend, under the buttons.
     ///
@@ -110,7 +112,7 @@ final class LinuxPanel {
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
-        levelBox = GTK.horizontalBox(spacing: 4)
+        levelBox = GTK.flowBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
@@ -223,61 +225,91 @@ final class LinuxPanel {
         return footer
     }
 
-    /// Builds the row of level buttons, once.
+    /// Builds the level selector, once: one linked group for each place the
+    /// scale stops, the groups laid out so they wrap.
     ///
-    /// The separators are where `ResearchLevel.beginsGroup` says the scale stops — see
-    /// that type for why those two places and not others.
+    /// The groups are where `ResearchLevel.beginsGroup` says the ladder does not
+    /// simply continue: [No search] | [One pass, Deep rounds] | [Agent loop], see
+    /// that type for why. A linked group of toggles is the toolkit's own segmented
+    /// control: exactly one of them is on, the on one is drawn as on by every
+    /// theme, and assistive technology is told which. It replaces a bullet and
+    /// bold text on a plain button, which said nothing to a theme that did not
+    /// know the `level-selected` class and nothing at all to a screen reader.
     private func buildLevelSelector() {
+        var groups: [[ResearchLevel]] = []
         for level in ResearchLevel.ordered {
-            if level.beginsGroup { GTK.append(levelBox, GTK.verticalSeparator()) }
-            let button = GTK.button(level.displayName) { [weak self] in
-                guard let self else { return }
-                self.environment.preferences.researchLevel = level
-                self.markSelectedLevel()
-                // Readiness depends on the level, so the cached empty state is stale.
-                self.cachedEmptyState = nil
-                if self.active.thread.turns.isEmpty { self.render() }
+            if level.beginsGroup || groups.isEmpty { groups.append([]) }
+            groups[groups.count - 1].append(level)
+        }
+        for group in groups {
+            let linked = GTK.horizontalBox(spacing: 0)
+            GTK.addStyle(linked, "linked")
+            var first: GTK.Widget?
+            for level in group {
+                let button = GTK.toggleButton(level.displayName, in: first) { [weak self] button in
+                    guard let self else { return }
+                    // "toggled" reaches both buttons of a change: the one going off
+                    // as well as the one coming on. Only the one coming on is a
+                    // selection.
+                    guard GTK.isOn(button) else { return }
+                    self.environment.preferences.researchLevel = level
+                    self.markSelectedLevel()
+                    // Readiness depends on the level, so the cached empty state is stale.
+                    self.cachedEmptyState = nil
+                    if self.active.thread.turns.isEmpty { self.render() }
+                }
+                first = first ?? button
+                // What the level does, under the pointer that is considering it.
+                gtk_widget_set_tooltip_text(button, level.summary)
+                GTK.addStyle(button, "level")
+                GTK.append(linked, button)
+                levelButtons.append((level, button))
             }
-            GTK.addStyle(button, "level")
-            GTK.append(levelBox, button)
-            levelButtons.append((level, button))
+            GTK.appendFlow(levelBox, linked)
         }
         markSelectedLevel()
     }
 
     /// Marks which level the next question will be asked at, and says what it spends.
     ///
-    /// The buttons are retitled and restyled where they stand rather than the row being
-    /// torn down and rebuilt, which is what the attachment row above does. Two reasons,
-    /// and the first is a bug rather than a preference:
+    /// The buttons are switched and restyled where they stand rather than the row
+    /// being torn down and rebuilt. Two reasons, and the first is a bug rather than
+    /// a preference:
     ///
     /// * **This row is a selection, and it is redrawn from inside one of its own
-    ///   buttons' click handlers.** Rebuilding would destroy the widget the keyboard is
-    ///   focused on at the moment it is being activated, so a reader who tabbed to
-    ///   `Deep rounds` and pressed Space would have the focus come out somewhere else —
-    ///   and it would also be destroying a widget during its own signal emission, which
-    ///   GObject survives only because emission holds a reference to the closure. The
-    ///   attachment row has neither problem: nothing in it is focusable and it is
-    ///   redrawn from outside itself.
+    ///   buttons' toggled handlers.** Rebuilding would destroy the widget the
+    ///   keyboard is focused on at the moment it is being activated, so a reader
+    ///   who tabbed to `Deep rounds` and pressed Space would have the focus come
+    ///   out somewhere else — and it would also be destroying a widget during its
+    ///   own signal emission, which GObject survives only because emission holds a
+    ///   reference to the closure. The attachment row has neither problem: nothing
+    ///   in it is focusable and it is redrawn from outside itself.
     /// * A rebuild of four buttons for a one-character change is visible as a flicker.
     ///
-    /// The selection is carried in the *label* as well as in a CSS class, because a
-    /// theme decides what a class looks like and some decide nothing at all. The bullet
-    /// is not decoration: it is the answer to "which one am I asking at", and it is what
-    /// a screen reader reads.
+    /// The selection is carried by the toggle's own checked state, which every
+    /// theme draws and assistive technology reports, with bold weight on top of it
+    /// for a theme that draws checked states faintly. `setOn` is called only when a
+    /// button's state is actually wrong, which is what keeps this from notifying
+    /// the handlers above and asking them to select what is already selected.
     private func markSelectedLevel() {
         let selected = environment.preferences.researchLevel
-        for (level, button) in levelButtons {
-            let isSelected = level == selected
-            GTK.setButtonTitle(button, isSelected ? "• " + level.displayName : level.displayName)
-            if isSelected {
-                GTK.addStyle(button, "level-selected")
-            } else {
-                GTK.removeStyle(button, "level-selected")
-            }
+        for (level, button) in levelButtons where GTK.isOn(button) != (level == selected) {
+            GTK.setOn(button, level == selected)
         }
-        let settings = environment.preferences.providerSettings
-        GTK.setMarkup(levelSummary, GTK.escape(selected.summary + " " + selected.cost(settings)))
+        let text = Self.levelSummaryText(selected, settings: environment.preferences.providerSettings)
+        GTK.setMarkup(levelSummary, "<span size=\"small\">" + GTK.escape(text) + "</span>")
+        gtk_widget_set_tooltip_text(levelSummary, text)
+    }
+
+    /// What the selected level does and what it may spend, as the line under the
+    /// selector says it.
+    ///
+    /// Two sentences with a stop between them. Both halves are written without
+    /// one because `/help` and `--help` print them after dashes, and joined with
+    /// a bare space they read as one run-on sentence: "…checks the answer against
+    /// it Up to 4 searches and 3 pages read".
+    static func levelSummaryText(_ level: ResearchLevel, settings: ProviderSettings) -> String {
+        level.summary + ". " + level.cost(settings)
     }
 
     private func wireComposer() {
@@ -1103,7 +1135,7 @@ final class LinuxPanel {
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
             .status { opacity: 0.7; }
             .level { padding: 2px 8px; font-size: 0.9em; }
-            .level-selected { font-weight: bold; }
+            .level:checked { font-weight: bold; }
             """
     }
 }

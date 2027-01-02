@@ -363,6 +363,44 @@ enum GTK {
         gtk_separator_new(GTK_ORIENTATION_VERTICAL)
     }
 
+    /// A wrapping row: children flow left to right and continue on a new line
+    /// when the width runs out, each child keeping its own size.
+    static func flowBox(spacing: UInt32) -> Widget {
+        let flow = gtk_flow_box_new()!
+        gtk_flow_box_set_selection_mode(vv_flow_box(flow), GTK_SELECTION_NONE)
+        gtk_flow_box_set_column_spacing(vv_flow_box(flow), spacing)
+        gtk_flow_box_set_row_spacing(vv_flow_box(flow), spacing)
+        return flow
+    }
+
+    static func appendFlow(_ flow: Widget, _ child: Widget) {
+        gtk_flow_box_append(vv_flow_box(flow), child)
+    }
+
+    /// A button that is one of a set: turning it on turns the others in its
+    /// group off, and assistive technology is told which one is on.
+    ///
+    /// The handler is handed the button, because "toggled" reaches both buttons
+    /// of a change and the handler has to ask which of them is now on; a caller
+    /// that tried to capture the button would be capturing it before it existed.
+    static func toggleButton(_ title: String, in group: Widget? = nil,
+                             _ onChanged: @escaping (Widget) -> Void) -> Widget {
+        let button = gtk_toggle_button_new_with_label(title)!
+        if let group {
+            gtk_toggle_button_set_group(vv_toggle_button(button), vv_toggle_button(group))
+        }
+        onSignal(UnsafeMutableRawPointer(button), "toggled") { onChanged(button) }
+        return button
+    }
+
+    static func isOn(_ toggle: Widget) -> Bool {
+        gtk_toggle_button_get_active(vv_toggle_button(toggle)) != 0
+    }
+
+    static func setOn(_ toggle: Widget, _ on: Bool) {
+        gtk_toggle_button_set_active(vv_toggle_button(toggle), on ? 1 : 0)
+    }
+
     /// Retitles an existing button.
     ///
     /// The alternative to rebuilding a row of them whenever one of them changes — which
