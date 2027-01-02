@@ -74,6 +74,8 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
+    /// Whether an input method is holding text in the composer that is not committed yet.
+    private var isComposing = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
     /// Avoid repeating the same malformed-settings notice for every question.
@@ -330,8 +332,13 @@ final class LinuxPanel {
             // should not have said otherwise on the way in.
             return self.receive(dropped)
         }
+        GTK.onPreeditChanged(composer) { [weak self] text in self?.isComposing = !text.isEmpty }
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
+            // This handler sees a key before the input method does. While one is composing,
+            // Return accepts a candidate and Escape drops it. Taking either here sent the
+            // question without the word being written, or cleared the draft around it.
+            guard !self.isComposing else { return false }
             if GTK.isEscape(keyval) {
                 // The order a user expects to be able to undo things: leave the
                 // history list, then clear a draft and whatever is attached to it,

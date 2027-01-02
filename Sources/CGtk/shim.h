@@ -117,6 +117,11 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
     return 0;
 }
 
+/* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_emit_preedit(GtkWidget *view, const char *text) {
+    g_signal_emit_by_name(view, "preedit-changed", text);
+}
+
 /* Keyvals are macros in gdk/gdkkeysyms.h. */
 static inline guint vv_key_return(void)    { return GDK_KEY_Return; }
 static inline guint vv_key_kp_enter(void)  { return GDK_KEY_KP_Enter; }

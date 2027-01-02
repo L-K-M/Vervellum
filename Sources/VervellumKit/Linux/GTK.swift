@@ -123,6 +123,20 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseLinkBox)
     }
 
+    /// Connects a `GtkTextView`'s "preedit-changed": the text an input method is composing,
+    /// empty once it has been committed or dropped. Its own trampoline, for the arity.
+    static func onPreeditChanged(_ view: Widget, _ handler: @escaping (String) -> Void) {
+        let box = Unmanaged.passRetained(TextBox(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?,
+                                        UnsafeMutableRawPointer?) -> Void = { _, text, data in
+            guard let data else { return }
+            Unmanaged<TextBox>.fromOpaque(data).takeUnretainedValue()
+                .call(text.map { String(cString: $0) } ?? "")
+        }
+        vv_connect(UnsafeMutableRawPointer(view), "preedit-changed",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releaseTextBox)
+    }
+
     // MARK: Drops and pastes
 
     /// What a drop or a paste turned out to be carrying.
@@ -287,6 +301,15 @@ enum GTK {
     private static let releaseKeyBox: GClosureNotify = { data, _ in
         guard let data else { return }
         Unmanaged<KeyBox>.fromOpaque(data).release()
+    }
+
+    private final class TextBox {
+        let call: (String) -> Void
+        init(_ call: @escaping (String) -> Void) { self.call = call }
+    }
+    private static let releaseTextBox: GClosureNotify = { data, _ in
+        guard let data else { return }
+        Unmanaged<TextBox>.fromOpaque(data).release()
     }
 
     private final class LinkBox {

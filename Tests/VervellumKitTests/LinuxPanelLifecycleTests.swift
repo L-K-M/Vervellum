@@ -102,7 +102,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         XCTAssertEqual(reloaded.library.threads.first?.turns.first?.answer, "The latest answer.")
     }
 
-    private func requireDisplay() throws -> Bool {
+    func requireDisplay() throws -> Bool {
         // The display is asked for as well as the init result, because the two
         // disagree on the second call in one process: a `gtk_init_check()` that
         // failed to open a display leaves GTK answering yes to the next one, so in
