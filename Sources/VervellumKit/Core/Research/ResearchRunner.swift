@@ -285,10 +285,7 @@ final class ResearchRunner: ResearchRunning {
                 || (error as? ResearchError) == ResearchError.cancelled
                 || Task.isCancelled
             if cancelled {
-                update { turn in
-                    turn.stage = .cancelled
-                    turn.duration = Date().timeIntervalSince(turn.askedAt)
-                }
+                update { $0.stop() }
             } else {
                 trace.warn("Run failed: \(ResearchError.safeLabel(for: error))")
                 update { turn in
@@ -1732,6 +1729,7 @@ final class ResearchRunner: ResearchRunning {
         let sources = selection.sources
         let evidence = selection.entries
         update { turn in
+            turn.standing = [snapshot]
             turn.sources = sources
             turn.pagesRead = sources.filter { $0.wasRead }.count
         }
@@ -1756,14 +1754,12 @@ final class ResearchRunner: ResearchRunning {
             let stopped = Task.isCancelled
                 || error is CancellationError
                 || (error as? ResearchError) == ResearchError.cancelled
-            // Restored on a Stop too: the round is atomic, and a turn cancelled
+            // Rolled back on a Stop too: the round is atomic, and a turn cancelled
             // mid-second-answer must not keep the enlarged source list over the
             // first answer's own list — the half-adopted state the snapshot exists
-            // to prevent. The Stop still propagates.
-            if stopped {
-                update { $0 = snapshot }
-                throw error
-            }
+            // to prevent. `ResearchTurn.stop` does it, here and in the session, so the
+            // Stop only has to propagate.
+            if stopped { throw error }
             trace.warn("Regather answer failed: \(ResearchError.safeLabel(for: error)); "
                        + "the first answer stands")
             update { $0 = snapshot }
@@ -1790,6 +1786,7 @@ final class ResearchRunner: ResearchRunning {
         // Adopted: the second answer stands, the first becomes the draft, and the
         // findings are the second check's — they grade what is on screen.
         update { turn in
+            turn.standing = []
             turn.draftAnswer = currentAnswer
             turn.findings = secondAssessment.findings
             turn.limitations = secondAssessment.limitations

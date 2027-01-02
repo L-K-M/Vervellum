@@ -366,7 +366,8 @@ final class ResearchSession {
 
     /// Stops the running turn. The partial answer is kept: a half-written answer with
     /// its sources is often still useful, and discarding it would punish the user for
-    /// changing their mind.
+    /// changing their mind. The one exception is a second answer to a question that has
+    /// a whole one already, see `ResearchTurn.stop`.
     ///
     /// Stop means stop *everything that was asked for*, so anything still queued is
     /// cancelled too — and handed back to the composer rather than thrown away.
@@ -389,8 +390,7 @@ final class ResearchSession {
         if let id = runningTurnID {
             update(id) { turn in
                 if !turn.stage.isTerminal {
-                    turn.stage = .cancelled
-                    turn.duration = Date().timeIntervalSince(turn.askedAt)
+                    turn.stop()
                     turn.applyCitationValidation(sourceCount: turn.sources.count)
                 }
             }
@@ -508,9 +508,13 @@ final class ResearchSession {
     /// The thread minus local turns. The archive writes this — a notice that exists
     /// only to answer a keystroke is not part of the conversation the user asked to
     /// keep, and a stored one would resurface as an empty bubble on reopen.
+    ///
+    /// While a second answer is being written, the first one is what is stored: quitting
+    /// in the middle of it must not cost an answer the user has already read.
     var persistableThread: ResearchThread {
         var copy = thread
         copy.turns = copy.turns.filter { !$0.question.isEmpty }
+            .map { $0.standing.first ?? $0 }
         return copy
     }
 
