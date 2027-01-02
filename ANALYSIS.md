@@ -1,5 +1,23 @@
 # Vervellum research backlog
 
+Linux-only review pass 2027-01-02 (deepseek-4-1-flash-2): reviewed `origin/main`
+at `e38090a` with the ux-design GNOME/GTK/Wayland guidance. Ten focused PRs
+remain open: #306 preserves literal private-use characters in Pango citation
+masking; #308 keeps local `/help`, `/copy` and `/model` notices from re-aging or
+reordering saved history; #311 clears armed attachments for non-ask Linux
+commands and restores History after a refused queue-full ask; #313 adds visible
+page-read/search-summary provenance and links valid finding citations in GTK;
+#314 names icon-only removal actions and tracks the retry control's running
+state; #318 avoids rebuilding Linux History rows on every streamed snapshot;
+#319 replaces the custom Linux header with a native GTK header bar; #322 routes
+Escape and Ctrl-W at the window level; #325 keeps CLI diagnostics and synthetic
+progress on stderr with the right TTY behavior; and #327 adds an inline
+slash-command completion strip. Linux CI and GoodPrompt findings were addressed
+through follow-up commits where required; any checks still queued at handoff
+remain visibly unfinished. This host had no Linux desktop, Wayland compositor,
+Orca session or real keyring, so rendered appearance, focus order, IME and
+measured latency remain unverified. No other agent's branch or PR was inspected.
+
 Linux-only Codex pass 2027-01-02 (step-5-3): reviewed `origin/main` at `e38090a`.
 Four focused PRs are open: #289 (CLI argument errors and non-TTY progress), #292
 (visible page-read/search-summary status in GTK source rows), #299 (reload externally
@@ -388,6 +406,14 @@ with Cancel as the default, the thread title and turn/attachment scope in the me
 and an accessible `Delete thread <title>` label. Orca reading order, focus restoration,
 large-text layout and the confirm/cancel paths still need a Linux desktop check.
 
+Linux pass 2027-01-02: #322 adds a local window-level Escape route (leave History
+first, otherwise hide) and a capture-phase Ctrl-W route matched through GDK, while
+the composer keeps its clear-then-close order. #314 gives History, queue and
+attachment removal controls target-specific accessible names and tooltips and
+disables Try again during an active run. Reconcile these with #287/#294/#296/#303
+before merging overlapping controls, and verify the final labels and focus order
+with Orca.
+
 ### A35 · Close the page-reader DNS boundary
 
 Bugs — important
@@ -618,6 +644,12 @@ Suggested fix: Accept a visible slash completion on Tab. Offer newest-first, ded
 
 Accept: Do not conflict with IME or A65's Tab-to-actions traversal. Preserve edited text and attachments.
 
+Linux pass 2027-01-02: #327 adds a compact completion strip above the GTK
+composer, driven by `ComposerCommand.completions`, `offeredRowIndex` and the
+half-typed-command rule. Tab or submitting Return accepts the offered command;
+complete commands and ordinary prose keep their previous behavior. Arrow cycling
+through multiple matches and shell-style cross-thread recall remain open.
+
 Historical completion score: 6.0 · 6/6/6 · S.
 
 ### A23b · Restore the draft and open thread after relaunch
@@ -810,6 +842,13 @@ no results, offer Clear search, and show thread totals only when known. Shared
 `ThreadLibrary.search` already covers questions, answers, limitations,
 follow-ups, claims, reasoning and source titles/domains; reuse it rather than
 adding a second matcher.
+
+Linux pass 2027-01-02 (deepseek): #318 caches a History projection of thread
+id, title, order, turn count and minute-relative age. Streaming answer growth no
+longer clears and recreates every row; only entering History, a changed visible
+projection or a minute boundary rebuilds them. Linux CI passed and the pure
+projection tests pass. Profile 2,000 rows against a live run after merge and
+preserve scroll/focus rather than treating the cache as full list virtualization.
 
 ### A31 · Retry only the failed claim check
 
@@ -1042,6 +1081,13 @@ source row as `page read` or `search summary`, including hostless sources withou
 dangling separator. The optional magnifier treatment and rendered theme/contrast checks
 remain. `Source.wasRead` is backed by non-empty `fullText`, and the runner clears text
 withheld from the model; do not relabel a fetched-but-unseen page as read.
+
+Linux pass 2027-01-02: independent open #313 also adds `page read`/
+`search summary` to each GTK source row and makes valid finding source numbers
+open their own source URL while leaving invalid numbers literal. Reconcile it
+with #292 so only one row format and citation behavior remains; retain the
+default empty `sources` argument that keeps one-argument `findings` callers
+source-compatible.
 
 ### A37 · Compare research across time
 
@@ -1524,6 +1570,11 @@ cards or another badge. Verify contrast in light, dark and high-contrast Adwaita
 140% text before adding further styling. The custom header, emoji attachment glyphs,
 hourglass queue marker and non-wrapping level row remain polish candidates, not
 verified visual defects.
+
+Linux pass 2027-01-02: #319 replaces the custom title/content header with a
+`GtkHeaderBar` titlebar and the toolkit's standard window controls. Rendered
+GNOME/Wayland appearance, narrow-width packing and high-contrast behavior still
+need a GUI pass before claiming a visual improvement.
 
 Historical score: 6.0 · 5/6/7 · M.
 
@@ -2559,6 +2610,12 @@ decision in the comment beside `openThread`.
 
 Accept: a question asked straight after `/history` either carries the attachment
 deliberately and says so, or does not carry it; the choice is documented.
+
+Linux pass 2027-01-02: #311 makes every non-ask Linux command consume composer
+text and pending attachments together, while `/clear`/New keep their explicit
+clear path and Stop's returned queue keeps its attachments. The same PR restores
+History when a queue-full ask is refused, since refusal publishes no session
+change. The macOS decision in this item remains open.
 
 ### C04 · Attachment bytes are written synchronously on the main thread
 
@@ -3801,6 +3858,11 @@ dialog or view change. Test keyboard-only use, a narrow window and long
 translations. Do not claim macOS shortcut parity. Where: LinuxPanel.swift,
 LinuxApp.swift. Effort: M.
 
+Linux pass 2027-01-02 (deepseek): #319 supplies the native header-bar slice,
+#322 adds window-level Escape/Ctrl-W, and #327 adds inline slash-command
+completion. A native application menu, discoverable New/History/Copy/Find
+accelerators and a consistent hide-versus-quit explanation remain open.
+
 ### L07 · Prototype a local evidence map
 
 Delight — nice-to-have
@@ -3845,6 +3907,105 @@ is durable, preserving F01's failure ordering. Test read-only storage, a failed
 save, active and detached sessions, and history-off. Where: LinuxPanel.deleteThread,
 LinuxEnvironment, AttachmentStore. Effort: M.
 
+Deepseek review confirmation: `LinuxPanel.deleteThread` still does not sweep
+attachments, and the LinuxEnvironment comment still says this front end has no
+delete. Resolve that policy before adding the copy that promises or disclaims
+immediate erasure.
+
+### L10 · Constrain the Linux reading column on wide windows
+
+Visual issues and layout problems — nice-to-have
+
+The scrolling thread expands to the full resizable window width. At the 560 px
+default the reading measure is reasonable, but a maximized or wide window
+produces very long answer lines and stretched evidence rows.
+
+Keep the window resizable while centering or constraining the thread column to
+roughly 70-90 characters; let the composer and chrome use the available width.
+This is source-derived and needs a rendered check at minimum, default,
+maximized and 140% text sizes before adoption. Accept: no horizontal scrolling
+at narrow widths, a readable measure at wide widths, and unchanged scroll/focus
+behavior. Where: LinuxPanel.swift, `threadScroller`/`threadBox`. Effort: S.
+
+### L11 · Move first-run shortcut installation off the startup path
+
+Performance problems, stuttering, and jank — nice-to-have
+
+`ShortcutInstaller.installOnFirstRun` runs before `g_application_run` and shells
+out to `gsettings` synchronously several times, each with a two-second cap. A
+slow or broken desktop settings service can delay first paint or a cold shortcut
+activation before GTK starts.
+
+Run first-run binding after the window is visible or off the main loop, keeping
+the same bounded subprocess policy and marking success only after the desktop
+write genuinely succeeds. Add a slow fake `gsettings` fixture that proves the
+window can paint and toggle while setup is pending. Accept: no in-process grab,
+no overwrite of a manually changed binding, and no false installed flag.
+Where: ShortcutInstaller.swift, LinuxApp.swift. Effort: S.
+
+### L12 · Ship AppStream metadata in native Linux packages
+
+Packaging polish — nice-to-have
+
+The Flatpak build installs `ch.lkmc.Vervellum.metainfo.xml`, but the `.deb` does
+not stage it and the `.rpm` spec has no entry. Native software centers therefore
+lose the summary, description, license, developer and release metadata that the
+Flatpak receives.
+
+Stage one version/date-substituted metainfo file in `build-deb.sh` under
+`usr/share/metainfo` and add it to `rpm/vervellum.spec`; keep the Flatpak as a
+consumer of the same source. Validate the XML and ensure desktop/AppStream
+identifiers match `ch.lkmc.Vervellum`. Accept: all three package formats install
+the same metadata, with version/date matching the release. Where:
+packaging/build-deb.sh, rpm/vervellum.spec, flatpak metadata. Effort: S.
+
+### L13 · Use Linux key names in the Linux shortcut instructions
+
+General issues — nice-to-have
+
+`ShortcutInstaller` binds `<Control><Alt><Super>space`, while the Linux
+getting-started step displays `⌃⌥⌘Space`. On Linux the key is Super/Windows/
+Meta, not Command; the Command glyph sends users looking for the wrong key.
+
+Use "Ctrl+Alt+Super+Space" in Linux instructions and keep macOS glyph notation
+in the macOS sections. Mention the Super-key label where useful. Accept: README,
+`--help` and installer output agree, with no platform parity claim. Where:
+README.md, LinuxApp.swift, ShortcutInstaller.swift. Effort: XS.
+
+### L14 · Let queued questions be reordered before they start
+
+Novel and convenient — nice-to-have
+
+The queue shows up to three waiting questions with remove controls, but once
+typed their order is fixed. For planned multi-part research, letting the reader
+put a clarification before a broader follow-up can save a wasted request.
+
+Add keyboard-accessible move-up/move-down actions on queue chips, preserving
+each item's level and in-memory attachments. Never reorder the active turn,
+never silently start a question, and keep attachment bytes resident until the
+item runs or is removed. Test first/middle/last moves, a full queue and a stop
+that returns items in their new order. Accept: visible order, model order and
+returned-composer order agree. Where: ResearchSession.Queue, LinuxPanel.queueBox.
+Effort: S.
+
+### L15 · Keep short command feedback out of the conversation transcript
+
+Delight and clarity — nice-to-have
+
+Linux `/copy`, `/model`, `/settings` and shortcut-setup feedback use synthetic
+local turns. They are excluded from persistence, but they still occupy the
+thread, change scroll position and can be mistaken for conversation content
+until restart. #308 stops them from changing saved history recency, not their
+transcript presentation.
+
+Evaluate a persistent status strip or transient toast for short confirmations,
+keeping multi-line `/help` in a dedicated dismissible panel rather than a fake
+turn. Preserve `/copy` failure messages and never announce a clipboard success
+without checking the write. Test focus, screen-reader order, repeated commands
+and a live stream beside the feedback. Accept: short confirmations are visibly
+transient, never enter history, and do not disturb the reader's place. Where:
+LinuxPanel.appendNotice, statusLabel. Effort: S.
+
 ## Linux-only pass 2027-01-02
 
 Reviewed against `e38090a` with the ux-design Linux guidance. The host was an
@@ -3880,6 +4041,10 @@ all documented double-dash level flags and aliases, and keeps zero-argument
 panel startup and `--gapplication-service`. GoodPrompt's single-dash regression
 finding is addressed. Accept: Linux parser tests plus executable checks for
 help/version stdout, unknown options, positional typos and missing questions.
+
+Linux pass 2027-01-02: independent open #325 also routes unknown-option usage
+to stderr with empty stdout and exit 2, keeps `--help` on stdout, and adds
+loopback CLI tests. Reconcile it with #288 rather than maintaining two parsers.
 
 ### LR03 · Make citation and follow-up links keyboard-operable
 
@@ -3923,6 +4088,10 @@ written to a pipe.
 
 Where: Sources/VervellumKit/Linux/LinuxApp.swift (`wrapped`, `printUsage`,
 `runHeadless`). Earlier effort: S.
+
+Linux pass 2027-01-02: open #325 suppresses synthetic `… stage` progress when
+stderr is not a TTY and adds captured-stderr assertions. The pseudo-terminal
+side and display-width wrapping above remain necessary.
 
 ## Mistral 5 Flash Linux review (2027-01-02)
 
