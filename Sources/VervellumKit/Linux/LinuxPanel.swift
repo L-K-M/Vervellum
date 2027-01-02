@@ -302,6 +302,8 @@ final class LinuxPanel {
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
             if GTK.isEscape(keyval) {
+                guard !GTK.hasShift(modifiers), !GTK.hasControl(modifiers),
+                      !GTK.hasAlt(modifiers) else { return false }
                 self.handleEscape()
                 return true
             }
@@ -366,12 +368,15 @@ final class LinuxPanel {
         return draft.isEmpty && attachmentCount == 0 ? .close : .clearDraft
     }
 
-    /// Escape is a window command, not a text-view command. The window controller uses
-    /// the bubble phase, so the composer's controller can consume the same key first
-    /// without this handler running twice.
+    /// Escape has one owner for each focused widget. The composer handles its own key;
+    /// this window handler explicitly yields in that case and covers every other control.
+    /// Modified Escape chords remain with the desktop and GTK's editing behavior.
     private func wireWindowKeys() {
-        GTK.observeKeys(window) { [weak self] keyval, _, _ in
-            guard let self, GTK.isEscape(keyval) else { return false }
+        GTK.observeKeys(window) { [weak self] keyval, modifiers, _ in
+            guard let self, GTK.isEscape(keyval),
+                  !GTK.hasShift(modifiers), !GTK.hasControl(modifiers),
+                  !GTK.hasAlt(modifiers) else { return false }
+            if gtk_widget_has_focus(composer) != 0 { return false }
             self.handleEscape()
             return true
         }

@@ -28,7 +28,7 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
-    func testEscapeLeavesHistoryThenClearsDraftThenCloses() {
+    func testEscapeActionPriority() {
         XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: true, draft: "Draft",
                                                attachmentCount: 1), .leaveHistory)
         XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: "Draft",
@@ -37,8 +37,11 @@ final class LinuxPanelTests: XCTestCase {
                                                attachmentCount: 1), .clearDraft)
         XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: " ",
                                                attachmentCount: 0), .clearDraft)
+        XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: " ",
+                                               attachmentCount: 1), .clearDraft)
         XCTAssertEqual(LinuxPanel.escapeAction(showsHistory: false, draft: "",
-                                               attachmentCount: 0), .close)
+                                               attachmentCount: 0), .close,
+                       "the state after clearDraft is the next close step")
     }
 
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {

@@ -472,10 +472,13 @@ enum GTK {
         vv_accessible_set_label(widget, label)
     }
 
-    /// Attaches a key controller in the default bubble phase.
+    /// Attaches a key controller in the bubble phase, explicitly rather than relying on
+    /// the current GTK default. Child widgets and IME handling get the first opportunity,
+    /// and a handled key does not continue to an ancestor.
     static func observeKeys(_ widget: Widget,
                             _ handler: @escaping (UInt32, UInt32, Bool) -> Bool) {
         let controller = gtk_event_controller_key_new()!
+        gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_BUBBLE)
         onKeyPressed(UnsafeMutableRawPointer(controller), handler)
         gtk_widget_add_controller(widget, controller)
     }
