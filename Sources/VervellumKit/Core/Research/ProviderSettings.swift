@@ -656,13 +656,13 @@ struct ProviderSettings: Equatable, Codable {
         // spare must not turn a selected provider into a credential-crossing path.
         if Set(modelProfiles.map(\.id)).count != modelProfiles.count {
             problems.append("Two or more model providers have the same internal identifier. "
-                            + "Remove and re-add one in Settings.")
+                            + "Remove and re-add one in \(SettingsGuidance.window).")
         }
         // A no-search turn never builds or contacts a search backend, so an unrelated
         // damaged search list must not take away the one mode that can still answer.
         if requiresSearch, Set(searchProfiles.map(\.id)).count != searchProfiles.count {
             problems.append("Two or more search providers have the same internal identifier. "
-                            + "Remove and re-add one in Settings.")
+                            + "Remove and re-add one in \(SettingsGuidance.window).")
         }
         if modelEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             problems.append("The model endpoint is empty.")
@@ -695,7 +695,7 @@ struct ProviderSettings: Equatable, Codable {
                 }
             case .unsupported:
                 problems.append("The selected search provider type is not supported by "
-                                + "this version. Choose a supported provider in Settings.")
+                                + "this version. Choose a supported provider in \(SettingsGuidance.window).")
             }
             // A SearXNG instance is usually open, or fronted by a proxy rather than a
             // token; demanding a key there would block the most common self-hosted setup.

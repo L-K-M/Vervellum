@@ -406,7 +406,7 @@ final class ChatCompletionsClient {
             // A provider that returns its own error object instead of `choices` is the
             // single most common misconfiguration (wrong path, wrong model name).
             throw ResearchError("The model endpoint did not return a completion. "
-                                + "Check the endpoint path and model name in Settings ▸ Providers.")
+                                + "Check the endpoint path and model name in \(SettingsGuidance.providers).")
         }
         try checkFinishReason(first["finish_reason"] as? String)
         guard let message = first["message"] as? [String: Any],

@@ -57,7 +57,7 @@ struct ResearchError: LocalizedError, Equatable {
     // MARK: Common failures
 
     static let notConfigured = ResearchError(
-        "Add your model endpoint and search key in Settings ▸ Providers before researching.")
+        "Add your model endpoint and search key in \(SettingsGuidance.providers) before researching.")
     static let responseTooLarge = ResearchError(
         "The provider's response exceeded Vervellum's size limit and was discarded.")
     static let connectionFailed = ResearchError(

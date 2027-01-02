@@ -164,7 +164,7 @@ final class ChatCompletionsClientTests: XCTestCase {
     func testMissingChoicesIsAConfigurationError() {
         let response: [String: Any] = ["error": ["message": "model not found"]]
         XCTAssertThrowsError(try ChatCompletionsClient.messageContent(from: response)) { error in
-            XCTAssertTrue((error as? ResearchError)?.message.contains("Settings") ?? false)
+            XCTAssertTrue((error as? ResearchError)?.message.contains(SettingsGuidance.providers) ?? false)
         }
     }
 
