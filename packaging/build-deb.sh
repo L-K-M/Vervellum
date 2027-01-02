@@ -41,9 +41,13 @@ install -d "$STAGE/DEBIAN" \
            "$STAGE/usr/bin" \
            "$STAGE/usr/share/applications" \
            "$STAGE/usr/share/dbus-1/services" \
-           "$STAGE/usr/share/doc/vervellum"
+           "$STAGE/usr/share/doc/vervellum" \
+           "$STAGE/usr/share/man/man1"
 
 install -m 0755 "$BINARY" "$STAGE/usr/bin/vervellum"
+# The manual page, compressed as dpkg and rpm both expect to find it.
+install -m 0644 "$ROOT/packaging/debian/vervellum.1" "$STAGE/usr/share/man/man1/vervellum.1"
+gzip -9n "$STAGE/usr/share/man/man1/vervellum.1"
 strip --strip-unneeded "$STAGE/usr/bin/vervellum" 2>/dev/null || true
 
 sed "s/@VERSION@/$VERSION/g" "$ROOT/packaging/debian/$APP_ID.desktop" \

@@ -35,3 +35,4 @@ cp -a %{payload}/. %{buildroot}/
 %dir %{_datadir}/doc/vervellum
 %license %{_datadir}/doc/vervellum/copyright
 %license %{_datadir}/doc/vervellum/Third-Party-Notices.txt
+%{_mandir}/man1/vervellum.1*
