@@ -1,12 +1,15 @@
-.TH VERVELLUM 1 "" "Vervellum" "User Commands"
+.TH VERVELLUM 1 "January 2, 2027" "Vervellum" "User Commands"
 .SH NAME
 vervellum \- a hotkey\-summoned research panel
 .SH SYNOPSIS
 .B vervellum
 .RB [ \-\-gapplication\-service ]
 .br
+.B vervellum \-\-ask
+.I question
+.br
 .B vervellum
-.RB \-\-ask " | " \-\-no\-search " | " \-\-one\-pass " | " \-\-deep\-rounds " | " \-\-agent\-loop
+.RB ( \-\-no\-search " | " \-\-one\-pass " | " \-\-deep\-rounds " | " \-\-agent\-loop )
 .I question
 .br
 .B vervellum \-\-install\-shortcut
@@ -38,7 +41,8 @@ question. The flag replaces
 and goes before the question, because every word after it is the question.
 .TP
 .B \-\-no\-search
-Answers from the model alone, with nothing searched, cited or checked. One model call.
+Answers from the model alone, with nothing searched, cited or checked.
+One model call.
 .TP
 .B \-\-one\-pass
 Plans one round of searches, answers from what it finds, then checks the answer
@@ -144,8 +148,7 @@ error.
 Usage: an unknown option, an unexpected argument, a word after an option that
 takes none, or a question flag with no question.
 .SH EXAMPLES
-.PP
-Ask from a script, at the default level:
+Ask from a script at the default level.
 .PP
 .RS
 .nf
@@ -153,7 +156,7 @@ vervellum \-\-ask "Is a velvet ant really an ant?"
 .fi
 .RE
 .PP
-Ask without searching anything, and keep only the answer:
+Ask without searching and discard diagnostics.
 .PP
 .RS
 .nf
@@ -161,7 +164,7 @@ vervellum \-\-no\-search "summarise this" 2>/dev/null
 .fi
 .RE
 .PP
-Stop the panel that the shortcut leaves running:
+Stop the panel that the shortcut leaves running.
 .PP
 .RS
 .nf

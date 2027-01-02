@@ -11,7 +11,7 @@ final class LinuxCommandTests: XCTestCase {
         let page = try String(contentsOf: root.appendingPathComponent("packaging/debian/vervellum.1"),
                               encoding: .utf8).replacingOccurrences(of: "\\-", with: "-")
         let tokens = page.split { !$0.isLetter && !$0.isNumber && $0 != "-" }
-        let flags = Set(tokens.map(String.init).filter { $0.hasPrefix("--") || $0 == "-h" })
+        let flags = Set(tokens.map(String.init).filter { $0.hasPrefix("-") && $0.count > 1 })
         let required = Set(LinuxCommand.standaloneOptions.keys)
             .union(ResearchLevel.ordered.map { "--\($0.command)" }).union(["--ask"])
         XCTAssertEqual(required.subtracting(flags), [])
