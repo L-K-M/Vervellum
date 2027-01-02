@@ -171,6 +171,7 @@ sudo apt install ./vervellum_*_amd64.deb                             # Ubuntu 24
 sudo dnf install ./vervellum-*.x86_64.rpm                            # Fedora
 sudo zypper install --allow-unsigned-rpm ./vervellum-*.x86_64.rpm    # openSUSE
 vervellum --install-shortcut          # binds ⌃⌥⌘Space in GNOME
+vervellum --quit                      # stops it; closing the window only hides it
 
 # or sandboxed (any distro with Flatpak):
 flatpak install --user ./vervellum-linux-amd64.flatpak
