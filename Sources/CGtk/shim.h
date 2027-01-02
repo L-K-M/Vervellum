@@ -102,6 +102,34 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
 }
 
 /*
+ * Whether the resolved theme is dark. GTK 4.10 exposes the widget's resolved CSS
+ * foreground, which is the truth even when GTK_THEME or a desktop overrides the theme
+ * name. Older GTK falls back to the two settings that express dark appearance.
+ */
+static inline int vv_widget_prefers_dark(GtkWidget *widget) {
+#if GTK_CHECK_VERSION(4, 10, 0)
+    GdkRGBA color = {0};
+    gtk_widget_get_color(widget, &color);
+    double luminance = 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue;
+    return luminance > 0.5;
+#else
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings == NULL) return 0;
+    char *name = NULL;
+    gboolean preferDark = FALSE;
+    g_object_get(settings,
+                 "gtk-theme-name", &name,
+                 "gtk-application-prefer-dark-theme", &preferDark,
+                 NULL);
+    char *folded = name ? g_ascii_strdown(name, -1) : NULL;
+    int dark = preferDark || (folded && g_strrstr(folded, "dark") != NULL);
+    g_free(name);
+    g_free(folded);
+    return dark;
+#endif
+}
+
+/*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
  * otherwise GTK returns a diagnostic string owned by the caller.

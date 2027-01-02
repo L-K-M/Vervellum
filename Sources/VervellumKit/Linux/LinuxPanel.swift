@@ -73,6 +73,8 @@ final class LinuxPanel {
     private var scrollToNewest = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
+    /// The semantic markup palette resolved for the current GTK appearance.
+    private var palette = PangoMarkup.Palette.light
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
     /// itself, so starting a second chain — a queued question beginning its run
@@ -128,6 +130,19 @@ final class LinuxPanel {
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
         wireComposer()
+        GTK.observeAppearanceChange { [weak self] in
+            guard let self else { return }
+            // Let GTK finish recomputing widget colors before asking the resolved
+            // appearance again on the next main-loop turn.
+            GTK.onMainLoop { [weak self] in
+                guard let self else { return }
+                // Force a full rebuild: the in-place streaming path updates one answer
+                // label, while every finding, source and notice also carries a colour.
+                self.lastRenderedTurns = []
+                self.turnAnswerLabels = [:]
+                self.render()
+            }
+        }
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
@@ -723,6 +738,8 @@ final class LinuxPanel {
     /// already paces published snapshots to ~10 Hz — the same rule `lastRender` used
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
+        palette = PangoMarkup.Palette.forAppearance(
+            dark: GTK.prefersDarkAppearance(threadBox))
         let turns = active.thread.turns
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
@@ -740,7 +757,8 @@ final class LinuxPanel {
             let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
             scrollToNewest = false
             gtk_label_set_markup(vv_label(label),
-                                 PangoMarkup.answer(live.answer, sources: live.sources))
+                                 PangoMarkup.answer(live.answer, sources: live.sources,
+                                                    palette: palette))
             if follow {
                 let scroller = threadScroller
                 GTK.onMainLoop { GTK.scrollToBottom(scroller) }
@@ -923,15 +941,15 @@ final class LinuxPanel {
             if environment.preferences.showProcessTrail
                 && (!turn.stage.isTerminal || !turn.searches.isEmpty
                     || !turn.reading.isEmpty || turn.stage == .failed) {
-                GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn)))
+                GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn, palette: palette)))
             }
         }
 
-        if let notices = PangoMarkup.notices(turn.notices) {
+        if let notices = PangoMarkup.notices(turn.notices, palette: palette) {
             GTK.append(box, GTK.markupLabel(notices))
         }
         if let failure = turn.failure {
-            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure)))
+            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure, palette: palette)))
         }
         // One click re-asks, as on macOS. Retyping the question was the only recourse
         // before, and the composer had been cleared on submit.
@@ -952,7 +970,8 @@ final class LinuxPanel {
             GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {
-            let answer = GTK.markupLabel(PangoMarkup.answer(turn.answer, sources: turn.sources))
+            let answer = GTK.markupLabel(
+                PangoMarkup.answer(turn.answer, sources: turn.sources, palette: palette))
             GTK.onLinkActivated(answer) { [weak self] in self?.handleLink($0) ?? true }
             // Registered for the in-place streaming update; see `turnAnswerLabels`.
             turnAnswerLabels[turn.id] = answer
@@ -977,29 +996,30 @@ final class LinuxPanel {
                     DraftComparison.description(for: turn).hint)
                 GTK.append(box, toggle)
                 if open {
-                    let shown = GTK.markupLabel(PangoMarkup.answer(draft, sources: turn.sources))
+                    let shown = GTK.markupLabel(
+                        PangoMarkup.answer(draft, sources: turn.sources, palette: palette))
                     GTK.onLinkActivated(shown) { [weak self] in self?.handleLink($0) ?? true }
                     GTK.append(box, shown)
                 }
             }
         }
-        if let findings = PangoMarkup.findings(turn.findings) {
+        if let findings = PangoMarkup.findings(turn.findings, palette: palette) {
             GTK.append(box, GTK.markupLabel(findings))
         }
-        if let limitations = PangoMarkup.limitations(turn.limitations) {
+        if let limitations = PangoMarkup.limitations(turn.limitations, palette: palette) {
             GTK.append(box, GTK.markupLabel(limitations))
         }
         if !turn.sources.isEmpty {
             let validation = CitationValidator.validate(answer: turn.answer,
                                                         sourceCount: turn.sources.count)
             let cited = Set(turn.citedSources(using: validation).map(\.number))
-            if let markup = PangoMarkup.sources(turn.sources, cited: cited) {
+            if let markup = PangoMarkup.sources(turn.sources, cited: cited, palette: palette) {
                 let label = GTK.markupLabel(markup)
                 GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
                 GTK.append(box, label)
             }
         }
-        if let followups = PangoMarkup.followups(turn.followups) {
+        if let followups = PangoMarkup.followups(turn.followups, palette: palette) {
             let label = GTK.markupLabel(followups)
             GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
             GTK.append(box, label)

@@ -1,4 +1,5 @@
 #if os(Linux)
+import Foundation
 import XCTest
 @testable import VervellumKit
 
@@ -265,16 +266,55 @@ final class PangoMarkupTests: XCTestCase {
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {
         let status = PangoMarkup.notices([.answerRevised])!
-        XCTAssertTrue(status.contains(PangoMarkup.Colour.secondary), status)
+        XCTAssertTrue(status.contains(PangoMarkup.Palette.light.secondary), status)
         XCTAssertTrue(status.contains("ℹ"), status)
 
         let caveat = PangoMarkup.notices([.contextTrimmed])!
-        XCTAssertTrue(caveat.contains(PangoMarkup.Colour.mixed), caveat)
+        XCTAssertTrue(caveat.contains(PangoMarkup.Palette.light.mixed), caveat)
         XCTAssertTrue(caveat.contains("⚠"), caveat)
 
         let critical = PangoMarkup.notices([.assessmentUnavailable])!
-        XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
+        XCTAssertTrue(critical.contains(PangoMarkup.Palette.light.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
+    }
+
+    func testEveryLightAndDarkSemanticColourClearsNormalTextContrast() {
+        for colour in PangoMarkup.Palette.light.colours {
+            XCTAssertGreaterThanOrEqual(contrast(colour, "#f6f5f4"), 4.5,
+                                        "light palette \(colour)")
+        }
+        for colour in PangoMarkup.Palette.dark.colours {
+            XCTAssertGreaterThanOrEqual(contrast(colour, "#353535"), 4.5,
+                                        "dark palette \(colour)")
+        }
+    }
+
+    func testMarkupUsesTheResolvedAppearancePalette() {
+        let finding = Finding(claim: "A claim", verdict: .supported,
+                              reasoning: "Reasoning", sourceNumbers: [1])
+        let darkFindings = PangoMarkup.findings([finding], palette: .dark)!
+        XCTAssertTrue(darkFindings.contains(PangoMarkup.Palette.dark.supported), darkFindings)
+        XCTAssertFalse(darkFindings.contains(PangoMarkup.Palette.light.supported), darkFindings)
+
+        let darkNotice = PangoMarkup.notices([.answerRevised], palette: .dark)!
+        XCTAssertTrue(darkNotice.contains(PangoMarkup.Palette.dark.secondary), darkNotice)
+        XCTAssertFalse(darkNotice.contains(PangoMarkup.Palette.light.secondary), darkNotice)
+    }
+
+    private func contrast(_ foreground: String, _ background: String) -> Double {
+        let values = [foreground, background].map { hex -> Double in
+            let digits = hex.dropFirst()
+            let components = stride(from: 0, to: 6, by: 2).map { offset -> Double in
+                let start = digits.index(digits.startIndex, offsetBy: offset)
+                let end = digits.index(start, offsetBy: 2)
+                return Double(Int(digits[start..<end], radix: 16) ?? 0) / 255
+            }
+            let linear = components.map {
+                $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        return (max(values[0], values[1]) + 0.05) / (min(values[0], values[1]) + 0.05)
     }
 }
 #endif

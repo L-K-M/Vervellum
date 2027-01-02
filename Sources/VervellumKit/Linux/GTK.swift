@@ -51,6 +51,20 @@ enum GTK {
         vv_connect(instance, name, unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
     }
 
+    /// Connects a GObject property notification, whose handler has the three-argument
+    /// `(emitter, pspec, user_data)` shape rather than `onSignal`'s two arguments.
+    private static func onNotify(_ instance: UnsafeMutableRawPointer, _ property: String,
+                                 _ handler: @escaping () -> Void) {
+        let box = Unmanaged.passRetained(Box(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
+                                        UnsafeMutableRawPointer?) -> Void = { _, _, data in
+            guard let data else { return }
+            Unmanaged<Box>.fromOpaque(data).takeUnretainedValue().call()
+        }
+        vv_connect(instance, "notify::\(property)",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releaseBox)
+    }
+
     /// Connects `GtkEventControllerKey`'s "key-pressed".
     ///
     /// Separate because the signature differs and because the return value matters:
@@ -503,6 +517,21 @@ enum GTK {
     static func hasAlt(_ modifiers: UInt32) -> Bool { modifiers & vv_mask_alt() != 0 }
 
     // MARK: Styling
+
+    /// Whether the resolved GTK style is dark, so semantic markup can select its
+    /// light-safe or dark-safe palette instead of guessing from one fixed hex.
+    static func prefersDarkAppearance(_ widget: Widget) -> Bool {
+        vv_widget_prefers_dark(widget) != 0
+    }
+
+    /// Re-renders when the desktop changes dark appearance or the GTK theme while the
+    /// window is open. The resolved widget color is checked again by the caller.
+    static func observeAppearanceChange(_ handler: @escaping () -> Void) {
+        guard let settings = gtk_settings_get_default() else { return }
+        let object = UnsafeMutableRawPointer(settings)
+        onNotify(object, "gtk-theme-name", handler)
+        onNotify(object, "gtk-application-prefer-dark-theme", handler)
+    }
 
     static func applyStylesheet(_ css: String) {
         guard let display = gdk_display_get_default() else { return }
