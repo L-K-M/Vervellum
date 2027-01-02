@@ -396,6 +396,9 @@ final class LinuxPanel {
     }
 
     private func submit() {
+        // Before anything is read from the settings, so the question goes where
+        // the file now says; see `reloadSettings`.
+        reloadSettings()
         let text = GTK.text(of: composer).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             // A dropped file with nothing asked about it was a Return that did nothing
@@ -428,7 +431,7 @@ final class LinuxPanel {
         case .openSettings:
             GTK.setText(composer, "")
             appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
+                         + "Edit it and the next question reads the new values.")
         case .openHistory:
             GTK.setText(composer, "")
             showsHistory = true
@@ -943,6 +946,7 @@ final class LinuxPanel {
                 // scroll flag would already be set, and the next render would jump
                 // for a question that was never re-asked.
                 guard let self, !self.active.isRunning else { return }
+                self.reloadSettings()
                 // Set before the call: retrying appends and publishes synchronously,
                 // so the render that runs inside it must already know to follow.
                 self.scrollToNewest = true
@@ -1022,6 +1026,23 @@ final class LinuxPanel {
         return true
     }
 
+    /// Takes an edit to the settings file made while the panel was open.
+    ///
+    /// Asked before every question, a retry and every followed-up suggestion,
+    /// because that is when a stale setting costs a request against the wrong
+    /// endpoint, and because the panel tells the reader it works this way. The
+    /// store reads the file once, at construction, and the provider configuration
+    /// is memoised on top of that; without this, an edit made behind the panel's
+    /// back reached nothing until a relaunch, while `/settings` promised
+    /// otherwise. What the question is asked with is what the file says now.
+    private func reloadSettings() {
+        environment.preferences.reload()
+        // The selector and the readiness hint are drawn from the settings too.
+        markSelectedLevel()
+        cachedEmptyState = nil
+        if active.thread.turns.isEmpty, !showsHistory { render() }
+    }
+
     /// The turn `/copy` means: the last real question's transcript. A panel notice
     /// (a `/help` reply, the "Copied the answer." line itself) is a turn with no
     /// question, so it is skipped — `/copy` twice in a row must copy the same answer
@@ -1046,6 +1067,7 @@ final class LinuxPanel {
             }
             return
         }
+        reloadSettings()
         // Set before the call: asking appends and publishes synchronously, so the
         // render that runs inside it must already know to follow.
         scrollToNewest = true

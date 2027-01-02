@@ -169,6 +169,18 @@ final class CorePreferences {
         }
     }
 
+    /// Takes settings changed outside this process, as if they had been set here.
+    ///
+    /// The provider memo is dropped, because the only change it knew about was its
+    /// own setter. `onChange` fires for the same reason the setters fire it: a
+    /// front end republishes whatever it derives from these values, and the
+    /// archive re-reads the two limits it was built with.
+    func reload() {
+        store.reload()
+        cachedProviderSettings = nil
+        onChange?()
+    }
+
     /// Persists a provider configuration across a process restart before returning.
     ///
     /// A fixed Keychain slot is replaced only after this succeeds. `UserDefaults` makes

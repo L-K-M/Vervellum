@@ -19,6 +19,15 @@ protocol SettingsStore: AnyObject {
     /// because a fixed Keychain replacement may be written only after its destination
     /// will survive a process crash.
     func synchronize() -> Bool
+    /// Takes whatever was changed outside this process, as if it had been set
+    /// here. A store that reads through to its backing storage on every access
+    /// has nothing to do, which is the default; one that serves reads from a copy
+    /// takes the copy again.
+    func reload()
+}
+
+extension SettingsStore {
+    func reload() {}
 }
 
 /// An in-memory store. Tests use it so they never touch the real user's settings.
@@ -77,6 +86,20 @@ final class JSONFileSettingsStore: SettingsStore {
     func setString(_ value: String?, for key: String) { write(value, key) }
     func setDouble(_ value: Double?, for key: String) { write(value, key) }
     func setBool(_ value: Bool?, for key: String) { write(value, key) }
+
+    /// Reads the file again, as a store that read through to it would have.
+    ///
+    /// Linux readers edit this file by hand while the panel is open, and reads
+    /// were served from the copy taken at construction. A file that exists and
+    /// will not parse leaves the copy alone: the setters already refuse to write
+    /// over such a file, and replacing working values with the emptiness a failed
+    /// parse produces would show a configured panel as unconfigured.
+    func reload() {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        values = object
+    }
     /// Every ordinary setter already flushes. Repeating the complete atomic write here
     /// gives credential transactions a checked durability boundary of their own — except
     /// over a file that exists but no longer parses. The setters refuse to replace such

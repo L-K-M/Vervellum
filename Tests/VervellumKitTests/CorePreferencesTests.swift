@@ -101,6 +101,32 @@ final class CorePreferencesTests: XCTestCase {
         XCTAssertEqual(preferences(["researchLevel": 7]).researchLevel, .research)
     }
 
+    /// A change made to the store behind the preferences' back, which is what a
+    /// hand edit to the Linux settings file is, is invisible to the provider memo
+    /// until a reload: the memo knew only its own setter.
+    func testReloadTakesAChangeMadeOutsideThePreferences() throws {
+        let store = MemorySettingsStore()
+        let settings = CorePreferences(store: store)
+        settings.providerSettings = ProviderSettings(modelEndpoint: "https://api.example.com/v1",
+                                                     modelName: "first",
+                                                     searchEndpoint: "https://search.example.com/mcp")
+
+        // The file now lists its providers; an editor changes the model in that list.
+        let encoded = try XCTUnwrap(store.string(for: CorePreferences.Key.modelProviders))
+        var profiles = try XCTUnwrap(ProviderSettings.decodeModelProfiles(encoded))
+        profiles[0].model = "second"
+        store.setString(ProviderSettings.encodeModelProfiles(profiles), for: CorePreferences.Key.modelProviders)
+
+        XCTAssertEqual(settings.providerSettings.modelName, "first", "memoised until told otherwise")
+
+        var notified = false
+        settings.onChange = { notified = true }
+        settings.reload()
+
+        XCTAssertEqual(settings.providerSettings.modelName, "second")
+        XCTAssertTrue(notified, "a front end republishes what it derives from the settings")
+    }
+
     func testRoundTripsThroughTheStore() {
         let store = MemorySettingsStore()
         let settings = CorePreferences(store: store)

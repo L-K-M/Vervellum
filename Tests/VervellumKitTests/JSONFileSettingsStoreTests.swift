@@ -45,6 +45,35 @@ final class JSONFileSettingsStoreTests: XCTestCase {
         }
     }
 
+    /// Linux readers edit the file while the panel runs; reads were served from the
+    /// copy taken at construction, so an edit reached nothing until a relaunch.
+    func testReloadTakesAnExternalEdit() throws {
+        let running = JSONFileSettingsStore(url: file)
+        running.setString("old", for: "modelName")
+        let external = JSONFileSettingsStore(url: file)
+        external.setString("new", for: "modelName")
+
+        XCTAssertEqual(running.string(for: "modelName"), "old")
+        running.reload()
+        XCTAssertEqual(running.string(for: "modelName"), "new")
+    }
+
+    /// A file that will not parse is left as it is and the working copy stays.
+    func testReloadKeepsTheWorkingCopyWhenTheFileIsUnreadable() throws {
+        let running = JSONFileSettingsStore(url: file)
+        running.setString("old", for: "modelName")
+        running.setBool(true, for: "historyEnabled")
+
+        try Data("{ unfinished".utf8).write(to: file)
+        running.reload()
+        XCTAssertEqual(running.string(for: "modelName"), "old")
+        XCTAssertEqual(running.bool(for: "historyEnabled"), true)
+
+        try FileManager.default.removeItem(at: file)
+        running.reload()
+        XCTAssertEqual(running.string(for: "modelName"), "old", "a vanished file is not an empty one")
+    }
+
     /// The credential transaction's durability barrier must not be the write that
     /// replaces a hand-damaged settings file the setters deliberately leave alone: it
     /// reports failure, so the transaction stops before deleting any key.

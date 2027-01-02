@@ -206,7 +206,8 @@ Both files use the same JSON shape:
 
 The behaviour toggles are the same keys the macOS Settings window writes:
 `historyEnabled`, `showProcessTrail`, `submitOnReturn` (booleans) and `textScale`
-(0.85–1.4). The file is read at launch.
+(0.85–1.4). The file is read at launch and again before each question, so an edit
+made while the panel is open applies to the next question.
 
 To search a SearXNG instance instead, set `searchProvider` and point `searchEndpoint`
 at the instance (its home page is enough — `/search` is appended):
