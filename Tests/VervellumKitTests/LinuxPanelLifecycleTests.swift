@@ -60,7 +60,14 @@ final class LinuxPanelLifecycleTests: XCTestCase {
     }
 
     private func requireDisplay() throws -> Bool {
-        guard gtk_init_check() != 0 else {
+        // The display is asked for as well as the init result, because the two
+        // disagree on the second call in one process: a `gtk_init_check()` that
+        // failed to open a display leaves GTK answering yes to the next one, so in
+        // a serial run the first test skips and the second builds a window with no
+        // display and dies with signal 11 inside libgtk, taking the whole run with
+        // it. A nil default display is the fact the widget code needs, whatever the
+        // init call says about it.
+        guard gtk_init_check() != 0, gdk_display_get_default() != nil else {
             if ProcessInfo.processInfo.environment["VERVELLUM_REQUIRE_DISPLAY"] == "1" {
                 XCTFail("The GTK smoke test requires a working display.")
                 return false
