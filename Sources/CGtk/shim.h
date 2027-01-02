@@ -131,6 +131,11 @@ static inline void vv_alert_dialog_choose(gpointer dialog,
 
 static inline int vv_alert_dialog_choice(gpointer dialog, GAsyncResult *result) {
     return gtk_alert_dialog_choose_finish((GtkAlertDialog *)dialog, result, NULL);
+    }
+
+/* g_object_set() is variadic. */
+static inline void vv_settings_prefer_dark(GtkSettings *settings) {
+    g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
 }
 
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
