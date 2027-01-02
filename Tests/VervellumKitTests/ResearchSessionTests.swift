@@ -82,8 +82,41 @@ final class ResearchSessionTests: XCTestCase {
         }
     }
 
+    /// Records the one attachment-byte lookup a runner factory should make. Locked
+    /// because the lookup now happens on the research task; the semaphore is the
+    /// test's proof that a nil answer was a real refusal rather than a factory that
+    /// never ran.
     private final class DataCapture {
-        var value: Data?
+        private let lock = NSLock()
+        private let semaphore = DispatchSemaphore(value: 0)
+        private var stored: Data?
+        private var reads = 0
+
+        var readCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return reads
+        }
+
+        var value: Data? {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+
+        func record(_ data: Data?) {
+            lock.lock()
+            stored = data
+            reads += 1
+            lock.unlock()
+            semaphore.signal()
+        }
+
+        func expectRead(file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(semaphore.wait(timeout: .now() + 5), .success,
+                           "timed out waiting for the attachment-byte lookup",
+                           file: file, line: line)
+        }
     }
 
     /// Wraps a `StubRunner` and records the history each run was handed.
@@ -224,7 +257,7 @@ final class ResearchSessionTests: XCTestCase {
             logSink: SilentLog(),
             attachmentStore: store,
             makeRunner: { _, _, bytes in
-                capture.value = bytes(attachment)
+                capture.record(bytes(attachment))
                 return runner
             },
             deliver: deliver,
@@ -257,6 +290,8 @@ final class ResearchSessionTests: XCTestCase {
         hops.expect(2)
         hops.drain()
 
+        XCTAssertNotNil(secrets.firstLookupThread,
+                        "credential lookup never happened")
         XCTAssertNotEqual(secrets.firstLookupThread, askingThread,
                           "the first key lookup still happened on the asking thread")
     }
@@ -523,6 +558,8 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertEqual(restored.session.thread.turns.last?.attachments, [valid])
         XCTAssertFalse(restored.session.thread.turns.last?.notices.contains(.attachmentMissing)
                        ?? true)
+        restored.capture.expectRead()
+        XCTAssertEqual(restored.capture.readCount, 1)
         XCTAssertEqual(restored.capture.value, png)
         validHops.expect(2)
         validHops.drain()
@@ -544,6 +581,8 @@ final class ResearchSessionTests: XCTestCase {
             XCTAssertTrue(setup.session.thread.turns.last?.attachments.isEmpty == true, label)
             XCTAssertTrue(setup.session.thread.turns.last?.notices.contains(.attachmentMissing)
                           == true, label)
+            setup.capture.expectRead()
+            XCTAssertEqual(setup.capture.readCount, 1, label)
             XCTAssertNil(setup.capture.value, label)
             hops.expect(2)
             hops.drain()
