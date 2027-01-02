@@ -239,6 +239,14 @@ final class ComposerCommandTests: XCTestCase {
         }
     }
 
+    /// `LinuxPanel.wireWindowKeys` binds these.
+    func testTheLinuxHelpNamesTheWindowKeys() {
+        let help = ComposerCommand.helpText(legend: .linux(settingsFile: "settings.json"))
+        for key in ["Ctrl-N", "Ctrl-H", "Ctrl-.", "Ctrl-W", "Page Up"] {
+            XCTAssertTrue(help.contains("`\(key)`"), "Linux help is missing \(key)")
+        }
+    }
+
     // MARK: /model
 
     /// Unlike a level word, a bare `/model` is a complete request — "show me what there

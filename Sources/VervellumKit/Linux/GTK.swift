@@ -104,6 +104,35 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releasePasteBox)
     }
 
+    private final class ShortcutBox {
+        let call: () -> Bool
+        init(_ call: @escaping () -> Bool) { self.call = call }
+    }
+
+    /// Runs `handler` for a key anywhere in `window`, before the focused widget sees it.
+    /// Returning false passes the key on.
+    ///
+    /// GTK matches the key through the keyboard layout, so Control-N is the same key under
+    /// a Cyrillic layout as under a Latin one.
+    static func onShortcut(_ window: Widget, _ keyval: Int32, _ modifiers: GdkModifierType,
+                           _ handler: @escaping () -> Bool) {
+        let box = Unmanaged.passRetained(ShortcutBox(handler)).toOpaque()
+        let callback: GtkShortcutFunc = { _, _, data in
+            guard let data else { return 0 }
+            return Unmanaged<ShortcutBox>.fromOpaque(data).takeUnretainedValue().call() ? 1 : 0
+        }
+        let release: GDestroyNotify = { data in
+            guard let data else { return }
+            Unmanaged<ShortcutBox>.fromOpaque(data).release()
+        }
+        let controller = gtk_shortcut_controller_new()!
+        gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
+        // Each call takes ownership of what it is given: the shortcut of its trigger and
+        // action, the controller of its shortcut, and the window of its controller.
+        vv_shortcut_controller_add(controller, guint(keyval), modifiers, callback, box, release)
+        gtk_widget_add_controller(window, controller)
+    }
+
     /// Connects a `GSimpleAction`'s "activate".
     ///
     /// A *separate* function from `onSignal`, and the difference is not cosmetic. That
@@ -546,6 +575,13 @@ enum GTK {
         gtk_label_set_markup(vv_label(label), markup)
     }
 
+    /// Scrolls by whole pages, less a little so a line stays in view to read on from.
+    static func scroll(_ scroller: Widget, byPages pages: Double) {
+        guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment)
+                                 + pages * gtk_adjustment_get_page_increment(adjustment))
+    }
+
     /// A scroller that grows with its content up to `maxHeight`, then scrolls.
     ///
     /// `propagate-natural-height` plus `max-content-height` is the whole supported
@@ -596,6 +632,9 @@ enum GTK {
     /// The composer: a wrapping text view.
     static func textView() -> Widget {
         let view = gtk_text_view_new()!
+        // Tab moves on to the next control. Typing a tab character instead left the keyboard
+        // no way out of the composer, which is where every session starts.
+        gtk_text_view_set_accepts_tab(vv_text_view(view), 0)
         gtk_text_view_set_wrap_mode(vv_text_view(view), GTK_WRAP_WORD_CHAR)
         gtk_text_view_set_top_margin(vv_text_view(view), 6)
         gtk_text_view_set_bottom_margin(vv_text_view(view), 6)
@@ -689,6 +728,9 @@ enum GTK {
 
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new_with_label(title)!
+        // A click leaves the focus in the composer, so the next thing typed lands there.
+        // Tab still reaches every button.
+        gtk_widget_set_focus_on_click(button, 0)
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
         return button
     }
@@ -698,6 +740,7 @@ enum GTK {
     static func button(content: Widget, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new()!
         gtk_button_set_child(vv_button(button), content)
+        gtk_widget_set_focus_on_click(button, 0)
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
         return button
     }
