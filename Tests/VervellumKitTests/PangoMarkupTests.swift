@@ -261,6 +261,15 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
+    func testSectionLabelsUseReadableSentenceCase() {
+        let markup = PangoMarkup.sources(sources, cited: [1])!
+
+        XCTAssertTrue(markup.contains(">Sources — 1 of 2 cited</span>"), markup)
+        XCTAssertFalse(markup.contains("SOURCES"), markup)
+        XCTAssertFalse(markup.contains("x-small"), markup)
+        XCTAssertTrue(markup.contains("size=\"small\""), markup)
+    }
+
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {

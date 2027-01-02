@@ -409,8 +409,8 @@ enum PangoMarkup {
     // MARK: Helpers
 
     private static func sectionLabel(_ text: String) -> String {
-        "<span size=\"x-small\" weight=\"bold\" foreground=\"\(Colour.secondary)\">"
-            + GTK.escape(text.uppercased()) + "</span>"
+        "<span size=\"small\" weight=\"bold\" foreground=\"\(Colour.secondary)\">"
+            + GTK.escape(text) + "</span>"
     }
 
     private static func small(_ markup: String) -> String {
