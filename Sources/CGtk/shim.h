@@ -97,8 +97,8 @@ static inline void vv_window_set_titlebar(GtkWidget *window, GtkWidget *bar) {
     gtk_window_set_titlebar(GTK_WINDOW(window), bar);
 }
 
-static inline int vv_window_has_titlebar(GtkWidget *window) {
-    return gtk_window_get_titlebar(GTK_WINDOW(window)) != NULL;
+static inline int vv_window_has_titlebar(GtkWindow *window) {
+    return gtk_window_get_titlebar(window) != NULL;
 }
 
 static inline void vv_header_bar_pack_end(GtkWidget *bar, GtkWidget *child) {
