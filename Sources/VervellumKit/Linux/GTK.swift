@@ -463,10 +463,41 @@ enum GTK {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
     }
 
+    /// The composer's text and selection, including the caret when the selection is
+    /// empty. An asynchronous paste keeps this checkpoint so it can refuse to replace a
+    /// selection or insert into a draft the reader changed while the clipboard replied.
+    struct TextState: Equatable {
+        let text: String
+        let selectionStart: Int
+        let selectionEnd: Int
+        let cursor: Int
+    }
+
+    static func textState(of view: Widget) -> TextState {
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        _ = gtk_text_buffer_get_selection_bounds(buffer, &start, &end)
+        var cursorIter = GtkTextIter()
+        if let mark = gtk_text_buffer_get_insert(buffer) {
+            gtk_text_buffer_get_iter_at_mark(buffer, &cursorIter, mark)
+        }
+        return TextState(
+            text: text(of: view),
+            selectionStart: Int(gtk_text_iter_get_offset(&start)),
+            selectionEnd: Int(gtk_text_iter_get_offset(&end)),
+            cursor: Int(gtk_text_iter_get_offset(&cursorIter))
+        )
+    }
+
     /// Inserts pasted text at the current caret, replacing any selection as one undo
     /// step. The normal paste path does this inside the text view; scanning a paste
     /// means we must reproduce the same editing semantics after the asynchronous read.
-    static func insertText(_ text: String, into view: Widget) {
+    /// Returning false leaves a newer selection or draft untouched.
+    @discardableResult
+    static func insertText(_ text: String, into view: Widget,
+                           ifUnchangedSince expected: TextState) -> Bool {
+        guard textState(of: view) == expected else { return false }
         let buffer = gtk_text_view_get_buffer(vv_text_view(view))
         gtk_text_buffer_begin_user_action(buffer)
         _ = gtk_text_buffer_delete_selection(buffer, 1, 1)
@@ -477,6 +508,7 @@ enum GTK {
         }
         gtk_text_buffer_end_user_action(buffer)
         gtk_widget_grab_focus(view)
+        return true
     }
 
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {

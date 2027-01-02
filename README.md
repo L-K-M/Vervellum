@@ -357,9 +357,10 @@ between pasted links and search results for Deep rounds and Agent loop; reader-s
 mode sends those URLs to the configured reader instead. Threads and preferences stay
 on your machine. API keys live in the Keychain on macOS. Linux reads explicit
 environment keys first, then the keyring, then an unencrypted mode-0600 file. Text
-captured by the macOS selection shortcut and text pasted on either platform are scanned
-for credential-shaped values before they reach the composer. You're told how many were
-removed. See [PRIVACY.md](PRIVACY.md) for the complete per-stage account.
+captured by the macOS selection shortcut, pasted with Cmd-V on macOS, or pasted with
+plain Ctrl-V on Linux is scanned for credential-shaped values before it reaches the
+composer. Other Linux paste paths are not scanned. You're told how many were removed.
+See [PRIVACY.md](PRIVACY.md) for the complete per-stage account.
 
 ## Distribution
 

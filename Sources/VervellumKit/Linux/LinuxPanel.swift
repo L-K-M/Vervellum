@@ -337,10 +337,16 @@ final class LinuxPanel {
             if GTK.shouldInterceptPaste(shortcutMatches: pasteShortcutMatches,
                                         controlPressed: GTK.hasControl(modifiers),
                                         shiftPressed: GTK.hasShift(modifiers)) {
-                return GTK.readClipboard(
+                let redactSecrets = self.environment.preferences.redactSecrets
+                let target = PasteTarget(
+                    threadID: self.active.id,
+                    attachmentIDs: self.pendingAttachments.map(\.id),
+                    textState: GTK.textState(of: self.composer)
+                )
+                return Self.readPasteClipboard(
                     self.composer,
-                    includeText: self.environment.preferences.redactSecrets
-                ) { [weak self] dropped in
+                    redactSecrets: redactSecrets
+                ) { [weak self] dropped, redactSecrets in
                     guard let self else { return }
                     guard let dropped else {
                         // The key was taken — the clipboard said it was holding a file
@@ -354,7 +360,7 @@ final class LinuxPanel {
                     }
                     switch dropped {
                     case .text(let text):
-                        self.pasteText(text)
+                        self.pasteText(text, redact: redactSecrets, target: target)
                     case .files, .image:
                         self.receive(dropped)
                     }
@@ -629,16 +635,64 @@ final class LinuxPanel {
     /// Text pasted with Ctrl-V goes through the same redactor as macOS. The insertion
     /// happens at the caret as one undoable edit, then a visible notice names the count
     /// removed without ever putting the original secret in the thread or logs.
-    private func pasteText(_ text: String) {
+    private func pasteText(_ text: String, redact: Bool, target: PasteTarget) {
         guard !text.isEmpty else { return }
-        let result = Self.preparedPaste(text, redact: environment.preferences.redactSecrets)
-        GTK.insertText(result.text, into: composer)
+        let result = Self.preparedPaste(text, redact: redact)
+        guard Self.insertPastedText(
+            result.text,
+            into: composer,
+            replacing: target,
+            threadID: active.id,
+            attachmentIDs: pendingAttachments.map(\.id)
+        ) else {
+            appendNotice(Self.stalePasteNotice)
+            return
+        }
         guard result.didRedact else { return }
         appendNotice("\(result.redactionCount) credential-shaped value"
                      + (result.redactionCount == 1 ? "" : "s")
                      + " removed from the text.")
         let composer = composer
         GTK.onMainLoop { gtk_widget_grab_focus(composer) }
+    }
+
+    /// What Ctrl-V was acting on when the asynchronous clipboard read began. A
+    /// delayed answer may not delete a newer selection, append to a changed draft, or
+    /// cross into another thread or attachment set.
+    struct PasteTarget {
+        let threadID: UUID
+        let attachmentIDs: [UUID]
+        let textState: GTK.TextState
+    }
+
+    static func insertPastedText(
+        _ text: String,
+        into composer: GTK.Widget,
+        replacing target: PasteTarget,
+        threadID: UUID,
+        attachmentIDs: [UUID]
+    ) -> Bool {
+        guard threadID == target.threadID,
+              attachmentIDs == target.attachmentIDs else { return false }
+        return GTK.insertText(text, into: composer, ifUnchangedSince: target.textState)
+    }
+
+    private static let stalePasteNotice =
+        "The draft or selection changed before the clipboard text arrived. "
+        + "Nothing was pasted; press Ctrl-V again."
+
+    /// Starts the clipboard read under the redaction choice active when the shortcut
+    /// was pressed and hands that same choice to the asynchronous completion. Reading
+    /// the preference again after another app answers would make a delayed paste obey
+    /// a setting the user changed after initiating it.
+    static func readPasteClipboard(
+        _ composer: GTK.Widget,
+        redactSecrets: Bool,
+        _ handler: @escaping (GTK.Dropped?, Bool) -> Void
+    ) -> Bool {
+        GTK.readClipboard(composer, includeText: redactSecrets) { dropped in
+            handler(dropped, redactSecrets)
+        }
     }
 
     static func preparedPaste(_ text: String, redact: Bool) -> SecretRedactor.Result {

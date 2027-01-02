@@ -110,8 +110,9 @@ your IP address.
   server, and `VERVELLUM_READER_KEY` for a reader service; otherwise the keyring is
   tried before the mode-0600 file. Writes prefer the keyring, then the file. In every case they are never written to
   preferences, never included as configuration in a stored thread, and never logged.
-  Typed, dropped or attached secrets are ordinary user content. Pastes are scanned on
-  macOS and Linux (see below), which cannot catch everything; review what you send.
+  Typed, dropped or attached secrets are ordinary user content, as is Linux text
+  inserted by any route other than plain Ctrl-V. Cmd-V on macOS and plain Ctrl-V on Linux
+  are scanned (see below), which cannot catch everything; review what you send.
 
 ## The selection shortcut (macOS only)
 
@@ -131,9 +132,11 @@ ad-hoc signed, the grant is reset by every update. Vervellum says so when that h
 
 ## Pasted text
 
-Text pasted into the composer with Cmd-V on macOS or Ctrl-V on Linux goes through the
-same removal, under the same setting, whether or not the selection shortcut is on. The
-original stays on your clipboard; only what is inserted into the composer changes.
+Text pasted into the composer with Cmd-V on macOS or plain Ctrl-V on Linux goes through
+the same removal, under the same setting, whether or not the selection shortcut is on.
+The original stays on your clipboard; only what is inserted into the composer changes.
+On Linux, other insertion routes, including the context menu, primary selection or
+middle-click, Shift+Insert, Ctrl-Shift-V, and dragged text, are not scanned.
 
 ## Logging
 
