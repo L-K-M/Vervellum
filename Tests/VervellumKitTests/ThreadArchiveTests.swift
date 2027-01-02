@@ -143,6 +143,73 @@ final class ThreadArchiveTests: XCTestCase {
         XCTAssertEqual(reloaded.library.threads.first?.title, "remembered")
     }
 
+    func testSavingAnUnchangedThreadDoesNotReorderHistory() {
+        var older = thread("older")
+        older.updatedAt = Date(timeIntervalSince1970: 100)
+        var newer = thread("newer")
+        newer.updatedAt = Date(timeIntervalSince1970: 200)
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        store.save(older)
+        store.save(newer)
+        store.flush()
+
+        var changes = 0
+        store.onChange = { changes += 1 }
+        store.save(older)
+
+        XCTAssertEqual(store.library.threads.map(\.title), ["newer", "older"])
+        XCTAssertEqual(changes, 0, "an unchanged save must not publish a history change")
+    }
+
+    func testSavingANewEmptyThreadDoesNotCreateAFile() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        store.save(ResearchThread())
+        store.flush()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(changes, 0)
+    }
+
+    func testSavingAnExistingThreadThatBecameEmptyPersistsTheRemoval() {
+        let store = ThreadArchive(fileURL: fileURL, debounce: 0)
+        var subject = thread("removed")
+        store.save(subject)
+        store.flush()
+        subject.turns = []
+
+        store.save(subject)
+        store.flush()
+
+        XCTAssertTrue(store.library.threads.isEmpty)
+        let reloaded = ThreadArchive(fileURL: fileURL)
+        XCTAssertTrue(reloaded.library.threads.isEmpty)
+    }
+
+    func testAnUnchangedSaveRetriesAPreviouslyFailedWrite() throws {
+        let manager = FailingDirectoryProbe()
+        let store = ThreadArchive(fileURL: fileURL, fileManager: manager, debounce: 0)
+        let subject = thread("retry")
+
+        store.save(subject)
+        store.flush()
+        XCTAssertNotNil(store.storageFailures().save)
+
+        manager.shouldFail = false
+        store.save(subject)
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline
+            && (store.storageFailures().save != nil
+                || !FileManager.default.fileExists(atPath: fileURL.path)) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNil(store.storageFailures().save)
+    }
+
     func testKeepsAPreviousCopyAsABackup() {
         let store = ThreadArchive(fileURL: fileURL, debounce: 0)
         store.save(thread("one"))
@@ -400,6 +467,19 @@ final class ThreadArchiveTests: XCTestCase {
                 beforeContents(path)
             }
             return super.contents(atPath: path)
+        }
+    }
+
+    private final class FailingDirectoryProbe: FileManager {
+        var shouldFail = true
+
+        override func createDirectory(at url: URL,
+                                      withIntermediateDirectories createIntermediates: Bool,
+                                      attributes: [FileAttributeKey: Any]? = nil) throws {
+            if shouldFail { throw NSError(domain: "VervellumTests", code: 1) }
+            try super.createDirectory(at: url,
+                                      withIntermediateDirectories: createIntermediates,
+                                      attributes: attributes)
         }
     }
 

@@ -499,7 +499,9 @@ final class ResearchSession {
     /// `persistableThread`.
     func appendLocalTurn(_ turn: ResearchTurn) {
         thread.turns.append(turn)
-        thread.updatedAt = Date()
+        // Local notices are not conversation activity: real turns advance `updatedAt`
+        // in `start` and each applied snapshot, while this must leave history recency
+        // untouched.
         onChange?(self)
     }
 

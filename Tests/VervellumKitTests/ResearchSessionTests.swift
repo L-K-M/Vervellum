@@ -548,4 +548,59 @@ final class ResearchSessionTests: XCTestCase {
         hops.drain()
         XCTAssertEqual(seenHistory, [[]])   // the local turn was not sent as history
     }
+
+    func testALocalTurnDoesNotAgeTheConversation() {
+        let hops = HopQueue()
+        let original = Date(timeIntervalSince1970: 1_700_000_000)
+        var thread = ResearchThread()
+        thread.updatedAt = original
+        var real = ResearchTurn(question: "Earlier question")
+        real.stage = .complete
+        real.answer = "Earlier answer."
+        thread.turns = [real]
+        let session = ResearchSession(
+            thread: thread,
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: EphemeralSecretStore(),
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, _, _ in StubRunner() },
+            deliver: hops.deliver,
+            after: immediateAfter)
+
+        var notice = ResearchTurn(question: "")
+        notice.answer = "Copied the answer."
+        notice.stage = .complete
+        session.appendLocalTurn(notice)
+
+        XCTAssertEqual(session.thread.turns.count, 2)
+        XCTAssertEqual(session.persistableThread.turns, [real])
+        XCTAssertEqual(session.persistableThread.updatedAt, original)
+    }
+
+    func testARealTurnStillAdvancesUpdatedAt() {
+        let hops = HopQueue()
+        let original = Date(timeIntervalSince1970: 1_700_000_000)
+        var thread = ResearchThread()
+        thread.updatedAt = original
+        let session = ResearchSession(
+            thread: thread,
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: EphemeralSecretStore(),
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, _, _ in StubRunner() },
+            deliver: hops.deliver,
+            after: immediateAfter)
+
+        session.ask("Real question")
+
+        XCTAssertGreaterThan(session.thread.updatedAt, original)
+        hops.expect(2)
+        hops.drain()
+    }
 }
