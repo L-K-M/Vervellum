@@ -261,20 +261,34 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
-    /// The tone mapping is shared with macOS, so a status change is not drawn in the
-    /// warning colour and an unchecked answer is.
-    func testNoticesUseTheirToneColourAndGlyph() {
+    func testNoticesKeepGlyphsWithoutFixedThemeColors() {
         let status = PangoMarkup.notices([.answerRevised])!
-        XCTAssertTrue(status.contains(PangoMarkup.Colour.secondary), status)
         XCTAssertTrue(status.contains("ℹ"), status)
+        XCTAssertFalse(status.contains("foreground="), status)
 
         let caveat = PangoMarkup.notices([.contextTrimmed])!
-        XCTAssertTrue(caveat.contains(PangoMarkup.Colour.mixed), caveat)
         XCTAssertTrue(caveat.contains("⚠"), caveat)
+        XCTAssertFalse(caveat.contains("foreground="), caveat)
 
         let critical = PangoMarkup.notices([.assessmentUnavailable])!
-        XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
+        XCTAssertTrue(critical.contains("weight=\"bold\""), critical)
+        XCTAssertFalse(critical.contains("foreground="), critical)
+    }
+
+    func testEvidenceMarkupUsesThemeDefaultColors() {
+        let finding = Finding(claim: "Claim", verdict: .supported,
+                              reasoning: "Reason", sourceNumbers: [1])
+        let markup = [
+            PangoMarkup.answer("> Quote", sources: sources),
+            PangoMarkup.findings([finding])!,
+            PangoMarkup.sources(sources, cited: [1])!,
+            PangoMarkup.followups(["Next"])!,
+            PangoMarkup.failure("Failed"),
+        ].joined(separator: "\n")
+
+        XCTAssertFalse(markup.contains("foreground="), markup)
+        XCTAssertFalse(markup.contains("#"), markup)
     }
 }
 #endif

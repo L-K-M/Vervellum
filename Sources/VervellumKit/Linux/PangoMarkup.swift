@@ -17,29 +17,6 @@ import Foundation
 /// paragraph renders as an error message.
 enum PangoMarkup {
 
-    /// Colours, as hex, mirroring the macOS palette's meaning rather than its exact
-    /// values — GTK draws on a themed background, so these are chosen to read on both
-    /// the light and dark Adwaita palettes.
-    enum Colour {
-        static let accent = "#c4630f"
-        static let secondary = "#7a7a7a"
-        static let supported = "#217a4a"
-        static let contradicted = "#b32d2d"
-        static let mixed = "#9a6a10"
-        static let insufficient = "#5a6a80"
-        static let opinion = "#6a54a8"
-
-        static func verdict(_ verdict: Verdict) -> String {
-            switch verdict {
-            case .supported: return supported
-            case .contradicted: return contradicted
-            case .mixed: return mixed
-            case .insufficient: return insufficient
-            case .opinion: return opinion
-            }
-        }
-    }
-
     /// A glyph per verdict, so meaning is never carried by colour alone — the same rule
     /// the macOS panel follows with SF Symbols.
     static func glyph(_ verdict: Verdict) -> String {
@@ -71,7 +48,7 @@ enum PangoMarkup {
                 return String(repeating: "    ", count: depth) + "\(number). "
                     + inline(block.text, sources: sources)
             case .quote:
-                return "<span foreground=\"\(Colour.secondary)\">"
+                return "<span alpha=\"70%\">"
                     + inline(block.text, sources: sources) + "</span>"
             case .code:
                 // Not run through `inline`: inside a code block, markdown emphasis
@@ -80,7 +57,7 @@ enum PangoMarkup {
             case .table(let headers, let rows):
                 return table(headers, rows: rows, sources: sources)
             case .rule:
-                return "<span foreground=\"\(Colour.secondary)\">──────────</span>"
+                return "<span alpha=\"70%\">──────────</span>"
             }
         }.joined(separator: "\n\n")
     }
@@ -320,20 +297,12 @@ enum PangoMarkup {
     static func notices(_ notices: [TurnNotice]) -> String? {
         guard !notices.isEmpty else { return nil }
         return notices
-            .map { "<span foreground=\"\(colour(for: $0.tone))\">"
-                + glyph(for: $0.tone) + " " + GTK.escape($0.message) + "</span>" }
+            .map { notice in
+                let weight = notice.tone == .critical ? " weight=\"bold\"" : ""
+                return "<span\(weight)>" + glyph(for: notice.tone) + " "
+                    + GTK.escape(notice.message) + "</span>"
+            }
             .joined(separator: "\n")
-    }
-
-    /// A colour per notice tone, mirroring the macOS palette's meaning. Informational
-    /// notices are secondary rather than a verdict colour, so a status change does not
-    /// borrow the findings table's vocabulary.
-    private static func colour(for tone: NoticeTone) -> String {
-        switch tone {
-        case .informational: return Colour.secondary
-        case .caution: return Colour.mixed
-        case .critical: return Colour.contradicted
-        }
     }
 
     /// A glyph per notice tone, so the distinction survives a monochrome screenshot —
@@ -349,12 +318,11 @@ enum PangoMarkup {
     static func findings(_ findings: [Finding]) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
-            let colour = Colour.verdict(finding.verdict)
-            var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
+            var row = "<span weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
             if !finding.sourceNumbers.isEmpty {
                 let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
+                row += " <span size=\"small\" font_family=\"monospace\">"
                     + "[\(numbers)]</span>"
             }
             row += "\n" + GTK.escape(finding.claim)
@@ -373,8 +341,8 @@ enum PangoMarkup {
         guard !sources.isEmpty else { return nil }
         let rows = sources.map { source -> String in
             let isCited = cited.contains(source.number)
-            let number = "<span font_family=\"monospace\" foreground=\""
-                + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
+            let style = isCited ? " weight=\"bold\"" : " alpha=\"70%\""
+            let number = "<span font_family=\"monospace\"\(style)>[\(source.number)]</span>"
             let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
             return "\(number) \(title)\n" + small(GTK.escape(source.domain))
         }
@@ -399,22 +367,22 @@ enum PangoMarkup {
         let rows = followups.map { followup in
             "<a href=\"" + askLink(followup) + "\">↳ " + GTK.escape(followup) + "</a>"
         }.joined(separator: "\n")
-        return sectionLabel("Next") + "\n<span foreground=\"\(Colour.accent)\">\(rows)</span>"
+        return sectionLabel("Next") + "\n" + rows
     }
 
     static func failure(_ message: String) -> String {
-        "<span foreground=\"\(Colour.contradicted)\">⚠ " + GTK.escape(message) + "</span>"
+        "<span weight=\"bold\">⚠ " + GTK.escape(message) + "</span>"
     }
 
     // MARK: Helpers
 
     private static func sectionLabel(_ text: String) -> String {
-        "<span size=\"x-small\" weight=\"bold\" foreground=\"\(Colour.secondary)\">"
+        "<span size=\"x-small\" weight=\"bold\" alpha=\"70%\">"
             + GTK.escape(text.uppercased()) + "</span>"
     }
 
     private static func small(_ markup: String) -> String {
-        "<span size=\"small\" foreground=\"\(Colour.secondary)\">\(markup)</span>"
+        "<span size=\"small\" alpha=\"70%\">\(markup)</span>"
     }
 }
 #endif
