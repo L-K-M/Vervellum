@@ -502,7 +502,10 @@ enum PangoMarkup {
             if !turn.findings.isEmpty {
                 parts.append("\(turn.findings.count) claim\(turn.findings.count == 1 ? "" : "s") checked")
             }
-            if let duration = turn.duration { parts.append(Formatting.duration(duration)) }
+            // A failed start should not claim it took 0.0 seconds.
+            if let duration = turn.duration, duration >= 0.05 {
+                parts.append(Formatting.duration(duration))
+            }
             var line = small(parts.joined(separator: " · "), palette: palette)
             // When nothing was searched, the planner's reading is the explanation of
             // why — and, on this platform, the only place it is shown.

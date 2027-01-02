@@ -265,6 +265,17 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testATurnThatNeverStartedDoesNotShowZeroSeconds() {
+        var turn = ResearchTurn(question: "What changed?")
+        turn.stage = .complete
+        for duration in [0.0, 0.032] {
+            turn.duration = duration
+            XCTAssertFalse(PangoMarkup.trail(turn).contains("0.0s"))
+        }
+        turn.duration = 0.3
+        XCTAssertTrue(PangoMarkup.trail(turn).contains("0.3s"))
+    }
+
     func testIncompleteTripleDelimiterStaysLiteral() {
         XCTAssertEqual(PangoMarkup.emphasis("***bold**"), "***bold**")
         XCTAssertEqual(PangoMarkup.emphasis("***bold****"), "***bold****")
