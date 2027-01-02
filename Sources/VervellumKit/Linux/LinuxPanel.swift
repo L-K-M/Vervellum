@@ -1030,28 +1030,49 @@ final class LinuxPanel {
         thread.turns.last { !$0.question.isEmpty }
     }
 
-    /// What a follow-up link does — the macOS rule, kept identical on purpose: submit
-    /// when the composer holds nothing, load into the field when it does. A half-typed
-    /// question or a pending attachment is not something a suggestion may silently
-    /// replace, and a question asked from a link carries no attachments at all — so
-    /// a screenshot pasted for a question still being written must stay put.
+    /// What a follow-up link does: submit when the composer is empty, load beside
+    /// pending attachments, and leave a typed draft untouched. The old branch loaded
+    /// the suggestion over any non-empty draft even though the comment promised not to;
+    /// that silently destroyed the words and left focus on the selectable link label,
+    /// where Ctrl-Z did not reach the composer.
     private func askFollowup(_ encoded: String) {
         guard let question = encoded.removingPercentEncoding else { return }
         let typed = GTK.text(of: composer).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard typed.isEmpty, pendingAttachments.isEmpty else {
+        switch Self.followupAction(hasDraft: !typed.isEmpty,
+                                   hasAttachments: !pendingAttachments.isEmpty) {
+        case .keepDraft:
+            appendNotice("Send or clear your current draft before using a suggested follow-up.")
+        case .loadWithAttachments:
             GTK.setText(composer, question)
-            if !pendingAttachments.isEmpty {
-                appendNotice("Put in the composer — Return sends it with the attachment"
-                             + (pendingAttachments.count == 1 ? "" : "s"))
+            appendNotice("Put in the composer — Return sends it with the attachment"
+                         + (pendingAttachments.count == 1 ? "" : "s"))
+        case .ask:
+            // Set before the call: asking appends and publishes synchronously, so the
+            // render that runs inside it must already know to follow.
+            scrollToNewest = true
+            if active.ask(question, mode: nil, attachments: []) != .started {
+                scrollToNewest = false
             }
-            return
         }
-        // Set before the call: asking appends and publishes synchronously, so the
-        // render that runs inside it must already know to follow.
-        scrollToNewest = true
-        if active.ask(question, mode: nil, attachments: []) != .started {
-            scrollToNewest = false
-        }
+        focusComposerAfterFollowup()
+    }
+
+    enum FollowupAction: Equatable {
+        case keepDraft
+        case loadWithAttachments
+        case ask
+    }
+
+    static func followupAction(hasDraft: Bool, hasAttachments: Bool) -> FollowupAction {
+        if hasDraft { return .keepDraft }
+        return hasAttachments ? .loadWithAttachments : .ask
+    }
+
+    /// A link click leaves focus on its selectable label. One idle hop after the render
+    /// puts the insertion cursor back where the reader can keep typing.
+    private func focusComposerAfterFollowup() {
+        let composer = composer
+        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
     }
 
     private static func emptyStateMarkup(environment: LinuxEnvironment) -> String {

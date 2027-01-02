@@ -72,5 +72,16 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testSuggestedFollowupNeverReplacesATypedDraft() {
+        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: true, hasAttachments: false),
+                       .keepDraft)
+        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: true, hasAttachments: true),
+                       .keepDraft)
+        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: false, hasAttachments: true),
+                       .loadWithAttachments)
+        XCTAssertEqual(LinuxPanel.followupAction(hasDraft: false, hasAttachments: false),
+                       .ask)
+    }
 }
 #endif
