@@ -32,6 +32,7 @@ final class PangoMarkupTests: XCTestCase {
     }
 
     func testSourceRowsSayWhetherThePageWasRead() {
+        // `wasRead` is derived from `fullText`; these fixtures exercise both derived states.
         let read = Source(number: 2, url: "https://two.example.com", title: "Two",
                           snippet: "", fullText: "The page.")
         let markup = PangoMarkup.sources([sources[0], read], cited: [])!
@@ -39,6 +40,12 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.contains("one.example.com · search summary"), markup)
         XCTAssertTrue(markup.contains("two.example.com · page read"), markup)
         XCTAssertFalse(markup.contains("two.example.com · search summary"), markup)
+
+        let excerpt = Source(number: 3, url: "", title: "Excerpt", snippet: "",
+                             fullText: "Read text")
+        let withoutDomain = PangoMarkup.sources([excerpt], cited: [])!
+        XCTAssertTrue(withoutDomain.contains("page read"), withoutDomain)
+        XCTAssertFalse(withoutDomain.contains(" · page read"), withoutDomain)
     }
 
     func testRendersACitationAsALink() {
