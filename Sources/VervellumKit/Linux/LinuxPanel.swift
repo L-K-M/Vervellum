@@ -383,6 +383,7 @@ final class LinuxPanel {
     }
 
     private func wireHistorySearch() {
+        gtk_widget_set_margin_top(historySearch, 10)
         gtk_widget_set_margin_start(historySearch, 16)
         gtk_widget_set_margin_end(historySearch, 16)
         gtk_widget_set_visible(historySearch, 0)
