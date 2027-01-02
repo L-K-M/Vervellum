@@ -454,15 +454,29 @@ enum GTK {
     /// Whether the scroller is at (or within a few pixels of) the end of its content.
     static func isScrolledToBottom(_ scroller: Widget) -> Bool {
         guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return true }
-        let value = gtk_adjustment_get_value(adjustment)
-        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
-        return value >= end - 8
+        return isAtEnd(adjustment)
     }
 
-    /// Scrolls to the end of the content. Call from an idle after a rebuild, once
-    /// the adjustment's upper bound reflects the new children.
+    /// Scrolls to the end of the content as last laid out. Content changed since then
+    /// has no height yet, which is why `ScrollFollower` does this after the layout.
     static func scrollToBottom(_ scroller: Widget) {
         guard let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller)) else { return }
+        moveToEnd(adjustment)
+    }
+
+    /// How far down `container` a child of it starts, as last laid out.
+    static func top(of child: Widget, in container: Widget) -> Double {
+        var bounds = graphene_rect_t()
+        guard gtk_widget_compute_bounds(child, container, &bounds) != 0 else { return 0 }
+        return Double(bounds.origin.y)
+    }
+
+    static func isAtEnd(_ adjustment: UnsafeMutablePointer<GtkAdjustment>) -> Bool {
+        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+        return gtk_adjustment_get_value(adjustment) >= end - 8
+    }
+
+    static func moveToEnd(_ adjustment: UnsafeMutablePointer<GtkAdjustment>) {
         gtk_adjustment_set_value(adjustment,
                                  gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment))
     }

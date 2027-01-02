@@ -30,6 +30,8 @@ final class LinuxPanel {
     /// Storage failures sit outside the transcript: they describe the archive, not the
     /// research, and must never become context sent to the model on the next turn.
     private let storageBox: GTK.Widget
+    /// Keeps a growing answer in view while the reader is at its end.
+    private let follower: ScrollFollower
     private let composer: GTK.Widget
     private let sendButton: GTK.Widget
     private let statusLabel: GTK.Widget
@@ -126,6 +128,7 @@ final class LinuxPanel {
         sendButton = gtk_button_new_with_label("Ask")!
 
         threadScroller = GTK.scrolled(threadBox)
+        follower = ScrollFollower(threadScroller, turns: threadBox)
 
         gtk_window_set_child(vv_window(window), root)
         GTK.append(root, header())
@@ -857,25 +860,21 @@ final class LinuxPanel {
            Self.isAnswerGrowth(old, live),
            let label = turnAnswerLabels[live.id] {
             lastRenderedTurns = turns
-            // The same scroll contract as a full render, sampled before the label's
-            // height changes: follow the growth only from the bottom.
-            let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+            // `follower` keeps the end in view once the taller label is laid out.
+            if scrollToNewest { follower.isFollowing = true }
             scrollToNewest = false
             gtk_label_set_markup(vv_label(label),
                                  PangoMarkup.answer(live.answer, sources: live.sources))
-            if follow {
-                let scroller = threadScroller
-                GTK.onMainLoop { GTK.scrollToBottom(scroller) }
-            }
             return
         }
 
-        // Sampled before the rebuild, which resets the content height: a reader who
-        // had scrolled up to re-read is left where they were; one who was at the end
-        // follows the answer as it grows. The rebuild keeps the scroller's value, so
-        // without this a new question and its answer landed below the fold.
-        let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
+        // A reader who had scrolled up to re-read is left where they were; one who was
+        // at the end follows the answer as it grows, and a question just asked is always
+        // followed. The rebuild keeps the scroller's value, so without this a new
+        // question and its answer landed below the fold.
+        if scrollToNewest { follower.isFollowing = true }
         scrollToNewest = false
+        follower.isPaused = showsHistory
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
@@ -906,9 +905,9 @@ final class LinuxPanel {
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
 
-        if follow, !showsHistory {
-            // One idle hop later, after the new children have been laid out and the
-            // adjustment's upper bound reflects them.
+        if follower.isFollowing, !showsHistory {
+            // For a rebuild that leaves the height as it was, which `follower` is never
+            // told about. Every other one is handled there, after the layout.
             let scroller = threadScroller
             GTK.onMainLoop { GTK.scrollToBottom(scroller) }
         }
@@ -1015,6 +1014,12 @@ final class LinuxPanel {
             activate(existing)
         } else {
             activate(makeSession(thread: thread))
+        }
+        // After `activate`, which draws it. One still being answered is followed instead.
+        if active.isRunning {
+            follower.isFollowing = true
+        } else {
+            follower.openAtLastTurn()
         }
     }
 
