@@ -57,10 +57,14 @@ final class LinuxEnvironment {
         // every attachment while the file — and its `.bak` — still name them. Deleting
         // is the one thing here that cannot be undone.
         if corePreferences.historyEnabled, threadArchive.libraryIsTrustworthy {
-            attachmentStore.sweep(keeping: Set(threadArchive.library.threads
-                .flatMap { $0.turns }
-                .flatMap { $0.attachments }
-                .map { $0.id }))
+            // Not while the file still holds threads the list leaves out: raising the
+            // limit brings them back, and their pictures have to be there then.
+            if !threadArchive.hidesStoredThreads {
+                attachmentStore.sweep(keeping: Set(threadArchive.library.threads
+                    .flatMap { $0.turns }
+                    .flatMap { $0.attachments }
+                    .map { $0.id }))
+            }
         } else if corePreferences.historyEnabled {
             // The library could not be read, so nothing here can say what a thread still
             // names and the sweep above was skipped. Said out loud, because this front

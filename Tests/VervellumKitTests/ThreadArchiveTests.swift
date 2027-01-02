@@ -1288,6 +1288,29 @@ final class ThreadArchiveTests: XCTestCase {
                        "the load-time trim must be recoverable by raising the limit")
     }
 
+    /// Whatever deletes things the list does not mention has to know that the file
+    /// mentions more, for exactly as long as it does.
+    func testThreadsHiddenAtLoadAreReportedUntilASave() throws {
+        let writer = ThreadArchive(fileURL: fileURL,
+                                   keptThreads: ThreadLibrary.keptThreadsRange.upperBound,
+                                   debounce: 0)
+        for index in 0..<40 { writer.save(thread("q\(index)")) }
+        writer.flush()
+        XCTAssertFalse(writer.hidesStoredThreads)
+
+        let narrowed = ThreadArchive(fileURL: fileURL, keptThreads: 12, debounce: 0)
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+        // A higher limit alone writes nothing, so the file is still ahead of the list.
+        narrowed.keptThreads = ThreadLibrary.keptThreadsRange.upperBound
+        XCTAssertTrue(narrowed.hidesStoredThreads)
+        narrowed.save(thread("one more"))
+        XCTAssertFalse(narrowed.hidesStoredThreads)
+
+        let erased = ThreadArchive(fileURL: fileURL, keptThreads: 12, debounce: 0)
+        erased.deleteAll()
+        XCTAssertFalse(erased.hidesStoredThreads)
+    }
+
     /// Changing the limit with history off must change nothing, and must still be
     /// remembered for whenever history comes back on.
     ///

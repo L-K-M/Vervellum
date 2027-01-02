@@ -367,6 +367,65 @@ final class AttachmentFlowTests: XCTestCase {
                         "unreferenced too, and written seconds ago")
     }
 
+    /// A limit that went down while the app was closed hides the older threads but leaves
+    /// them in the file, so that raising it again brings them back. Their pictures have
+    /// to come back with them.
+    func testThreadsHiddenAtLaunchKeepTheirAttachments() throws {
+        let file = directory.appendingPathComponent("threads.json")
+        let (hidden, picture) = try storeMoreThreadsThanTheLowestLimit(in: file)
+        let attachments = AttachmentStore(
+            directory: AttachmentStore.directory(besideThreadFile: file))
+
+        let narrowed = ThreadStore(fileURL: file, keptThreads: Self.lowestLimit, debounce: 0)
+        XCTAssertFalse(narrowed.library.threads.contains { $0.id == hidden.id })
+        XCTAssertNotNil(attachments.data(for: picture), "the launch deleted it")
+        narrowed.keptThreads = Self.highestLimit
+        XCTAssertNotNil(attachments.data(for: picture), "raising the limit deleted it")
+
+        let restored = ThreadStore(fileURL: file, keptThreads: Self.highestLimit, debounce: 0)
+        XCTAssertTrue(restored.library.threads.contains { $0.id == hidden.id })
+        XCTAssertNotNil(restored.attachmentData(for: picture))
+    }
+
+    /// Once something is saved under the lower limit, the hidden threads leave the file
+    /// too, and nothing names their pictures any more.
+    func testASaveUnderTheLowerLimitLetsTheirAttachmentsGo() throws {
+        let file = directory.appendingPathComponent("threads.json")
+        let (_, picture) = try storeMoreThreadsThanTheLowestLimit(in: file)
+
+        let narrowed = ThreadStore(fileURL: file, keptThreads: Self.lowestLimit, debounce: 0)
+        narrowed.delete(id: try XCTUnwrap(narrowed.library.threads.first).id)
+
+        XCTAssertNil(narrowed.attachmentData(for: picture))
+    }
+
+    private static let lowestLimit = ThreadLibrary.keptThreadsRange.lowerBound
+    private static let highestLimit = ThreadLibrary.keptThreadsRange.upperBound
+
+    /// Stores one thread with a picture and enough newer ones to push it past the lowest
+    /// limit. The picture is old enough for a sweep.
+    private func storeMoreThreadsThanTheLowestLimit(
+        in file: URL) throws -> (oldest: ResearchThread, picture: Attachment) {
+        // The store first: its own launch would sweep a picture no thread names yet.
+        let store = ThreadStore(fileURL: file, keptThreads: Self.highestLimit, debounce: 0)
+        let pending = try pendingImage()
+        try AttachmentStore(directory: AttachmentStore.directory(besideThreadFile: file))
+            .write(pending.data, for: pending.attachment)
+        try age(pending.attachment, in: file)
+
+        var oldest = ResearchThread()
+        oldest.turns = [turn(with: pending.attachment)]
+        store.save(oldest)
+        for _ in 0..<Self.lowestLimit {
+            var newer = ResearchThread()
+            newer.turns = [ResearchTurn(question: "Q")]
+            store.save(newer)
+        }
+        store.flush()
+        XCTAssertNotNil(store.attachmentData(for: pending.attachment), "there to begin with")
+        return (oldest, pending.attachment)
+    }
+
     /// A launch with history off erases the thread file — and when that erase fails, the
     /// file is still there with every thread in it, still naming these bytes. The
     /// library that launch emptied is not what may decide their fate.

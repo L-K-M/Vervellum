@@ -364,6 +364,10 @@ final class ThreadStore: ObservableObject {
         // The `isReadOnly` half is belt-and-braces: a newer-version document already
         // fails `libraryIsTrustworthy` above, so the sweep never reached here for it.
         guard !archive.isReadOnly, archive.eraseFailure == nil else { return }
+        // Never while the file still holds threads the list leaves out. Raising the limit
+        // brings them back, which is what the archive's own warning advises, and doing
+        // that in Settings ends up here as well.
+        guard !archive.hidesStoredThreads else { return }
         // `archive.library`, not the published mirror beside it. `onChange` hops to the
         // main thread when it is not on it, so the copy this object publishes can be one
         // delivery behind the archive that a delete has already changed — and a sweep
