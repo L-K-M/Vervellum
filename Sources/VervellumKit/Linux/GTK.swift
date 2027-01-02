@@ -763,6 +763,69 @@ enum GTK {
         gtk_toggle_button_set_active(vv_toggle(choice), 1)
     }
 
+    static func icon(_ name: String) -> Widget {
+        gtk_image_new_from_icon_name(name)!
+    }
+
+    static func iconButton(_ icon: String, label: String, tooltip: String? = nil,
+                           _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_button_new_from_icon_name(icon)!
+        // Centred in a tall row rather than stretched to it: a remove button
+        // beside a two-line label is an icon at the row's side, not a frame
+        // around the row.
+        gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
+        setAccessibleLabel(label, on: button)
+        gtk_widget_set_tooltip_text(button, tooltip ?? label)
+        onSignal(UnsafeMutableRawPointer(button), "clicked", action)
+        return button
+    }
+
+    static func flowBox(spacing: UInt32) -> Widget {
+        let flow = gtk_flow_box_new()!
+        gtk_flow_box_set_selection_mode(vv_flow_box(flow), GTK_SELECTION_NONE)
+        gtk_flow_box_set_column_spacing(vv_flow_box(flow), spacing)
+        gtk_flow_box_set_row_spacing(vv_flow_box(flow), spacing)
+        return flow
+    }
+
+    static func appendFlow(_ flow: Widget, _ child: Widget) {
+        gtk_flow_box_append(vv_flow_box(flow), child)
+    }
+
+    static func setAccessibleDescription(_ description: String, on widget: Widget) {
+        vv_accessible_set_description(widget, description)
+    }
+
+    static func scrollToRow(_ index: Int,
+                            count: Int,
+                            spacing: Int32,
+                            in scroller: Widget) {
+        guard count > 0, (0..<count).contains(index),
+              let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller))
+        else { return }
+        let lower = gtk_adjustment_get_lower(adjustment)
+        let upper = gtk_adjustment_get_upper(adjustment)
+        let page = gtk_adjustment_get_page_size(adjustment)
+        let maximum = max(lower, upper - page)
+        let totalSpacing = Double(spacing) * Double(max(0, count - 1))
+        let contentHeight = max(0, upper - lower)
+        let averageRow = contentHeight > totalSpacing
+            ? (contentHeight - totalSpacing) / Double(count) : 0
+        guard averageRow > 0 else { return }
+        let center = Double(index) * (averageRow + Double(spacing)) + averageRow / 2
+        let desired = center - page / 2
+        gtk_adjustment_set_value(adjustment, min(maximum, max(lower, desired)))
+    }
+
+    static func setTextAndPlaceCursorAtEnd(_ view: Widget, _ value: String) {
+        guard let buffer = gtk_text_view_get_buffer(vv_text_view(view)) else { return }
+        gtk_text_buffer_set_text(buffer, value, -1)
+        var end = GtkTextIter()
+        gtk_text_buffer_get_end_iter(buffer, &end)
+        gtk_text_buffer_place_cursor(buffer, &end)
+        gtk_widget_grab_focus(view)
+    }
+
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
     }

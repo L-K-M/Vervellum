@@ -35,6 +35,7 @@
 
 static inline GtkWindow          *vv_window(GtkWidget *w)     { return GTK_WINDOW(w); }
 static inline GtkBox             *vv_box(GtkWidget *w)        { return GTK_BOX(w); }
+static inline GtkFlowBox *vv_flow_box(GtkWidget *w) { return GTK_FLOW_BOX(w); }
 static inline GtkLabel           *vv_label(GtkWidget *w)      { return GTK_LABEL(w); }
 static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTON(w); }
 static inline GtkToggleButton    *vv_toggle(GtkWidget *w)     { return GTK_TOGGLE_BUTTON(w); }
@@ -138,6 +139,13 @@ static inline void vv_accessible_set_label(GtkWidget *widget, const char *label)
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
 }
 
+static inline void vv_accessible_set_description(GtkWidget *widget,
+                                                 const char *description) {
+    gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
+                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                   description, -1);
+}
+
 /*
  * Exact-value accessibility assertion for the Linux GTK smoke test. The public GTK
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
@@ -157,6 +165,16 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
 /* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
 static inline void vv_test_emit_preedit(GtkWidget *view, const char *text) {
     g_signal_emit_by_name(view, "preedit-changed", text);
+    }
+
+static inline int vv_test_accessible_description_matches(GtkWidget *widget,
+                                                         const char *expected) {
+    char *actual = gtk_test_accessible_check_property(
+        GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, expected);
+    if (actual == NULL) return 1;
+    g_printerr("vv_test_accessible_description_matches: %s\n", actual);
+    g_free(actual);
+    return 0;
 }
 
 /* Keyvals are macros in gdk/gdkkeysyms.h. */

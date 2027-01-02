@@ -46,6 +46,8 @@ final class LinuxPanel {
     private let queueBox: GTK.Widget
     /// The commands that match a `/` being typed, directly above the composer.
     private let suggestionBox = GTK.verticalBox()
+    private lazy var suggestionScroller = GTK.scrolled(suggestionBox, maxHeight: 152)
+    private var historyButton: GTK.Widget?
     /// The suggestion the arrow keys chose, or nil while none has been.
     private var chosenSuggestion: Int?
     /// Whether Escape closed the list. Typing opens it again.
@@ -143,7 +145,7 @@ final class LinuxPanel {
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         redactionLabel = GTK.markupLabel("")
-        levelBox = GTK.horizontalBox(spacing: 4)
+        levelBox = GTK.flowBox(spacing: 4)
         levelSummary = GTK.interfaceLabel("")
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
@@ -243,12 +245,11 @@ final class LinuxPanel {
         // hides the panel (`hideOnClose`). A row of our own repeated both underneath it.
         let bar = gtk_header_bar_new()!
 
-        let history = GTK.button("History") { [weak self] in
-            self?.toggleHistory()
-        }
-        GTK.addStyle(history, "level")
-        let new = GTK.button("New") { [weak self] in self?.newThread() }
-        GTK.addStyle(new, "level")
+        let history = GTK.button("History") { [weak self] in self?.toggleHistory() }
+        historyButton = history
+        gtk_widget_set_tooltip_text(history, "Show or leave History (Ctrl-H)")
+        let new = GTK.iconButton("document-new-symbolic", label: "New thread",
+                                 tooltip: "New thread (Ctrl-N)") { [weak self] in self?.newThread() }
         gtk_header_bar_pack_start(vv_header_bar(bar), new)
         gtk_header_bar_pack_end(vv_header_bar(bar), history)
         return bar
@@ -268,7 +269,7 @@ final class LinuxPanel {
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
-        GTK.append(footer, suggestionBox)
+        GTK.append(footer, suggestionScroller)
 
         let row = GTK.horizontalBox(spacing: 8)
         // The composer grows with its content and then scrolls. Those two scrolled-window
@@ -289,8 +290,13 @@ final class LinuxPanel {
     /// The separators are where `ResearchLevel.beginsGroup` says the scale stops — see
     /// that type for why those two places and not others.
     private func buildLevelSelector() {
+        var linked = GTK.horizontalBox(spacing: 0)
         for level in ResearchLevel.ordered {
-            if level.beginsGroup { GTK.append(levelBox, GTK.verticalSeparator()) }
+            if level.beginsGroup || levelButtons.isEmpty {
+                if !levelButtons.isEmpty { linked = GTK.horizontalBox(spacing: 0) }
+                GTK.addStyle(linked, "linked")
+                GTK.appendFlow(levelBox, linked)
+            }
             let button = GTK.choice(level.displayName, in: levelButtons.first?.button) { [weak self] in
                 guard let self, self.environment.preferences.researchLevel != level else { return }
                 self.environment.preferences.researchLevel = level
@@ -300,7 +306,8 @@ final class LinuxPanel {
                 if self.active.thread.turns.isEmpty { self.render() }
             }
             GTK.addStyle(button, "level")
-            GTK.append(levelBox, button)
+            gtk_widget_set_tooltip_text(button, level.summary)
+            GTK.append(linked, button)
             levelButtons.append((level, button))
         }
         markSelectedLevel()
@@ -318,7 +325,10 @@ final class LinuxPanel {
             if level == selected { GTK.choose(button) }
         }
         let settings = environment.preferences.providerSettings
-        GTK.setMarkup(levelSummary, GTK.escape(selected.summary + ". " + selected.cost(settings)))
+        GTK.setMarkup(levelSummary, GTK.escape(Self.levelSummaryText(selected, settings: settings)))
+        GTK.setAccessibleLabel("Question", on: composer)
+        GTK.setAccessibleDescription(Self.composerDescription(
+            submitOnReturn: environment.preferences.submitOnReturn), on: composer)
     }
 
     private func wireComposer() {
@@ -895,14 +905,14 @@ final class LinuxPanel {
 
     /// Writes the command out and leaves the cursor where its question or name goes.
     private func accept(_ entry: ComposerCommand.Entry) {
-        GTK.setText(composer, "/\(entry.name) ")
+        GTK.setTextAndPlaceCursorAtEnd(composer, "/\(entry.name) ")
         gtk_widget_grab_focus(composer)
     }
 
     private func renderSuggestions() {
         let entries = visibleSuggestions
         GTK.removeAllChildren(of: suggestionBox)
-        gtk_widget_set_visible(suggestionBox, entries.isEmpty ? 0 : 1)
+        gtk_widget_set_visible(suggestionScroller, entries.isEmpty ? 0 : 1)
         let offered = offeredSuggestion(among: entries)
         for (index, entry) in entries.enumerated() {
             let label = GTK.markupLabel("<b>/\(GTK.escape(entry.name))</b>  "
@@ -918,7 +928,14 @@ final class LinuxPanel {
             GTK.addStyle(row, "flat")
             GTK.addStyle(row, "suggestion")
             if index == offered { GTK.addStyle(row, "suggestion-offered") }
+            GTK.setAccessibleLabel("/\(entry.name), \(entry.summary)" + (index == offered ? ", selected" : ""), on: row)
             GTK.append(suggestionBox, row)
+        }
+        if let offered {
+            GTK.onMainLoop { [weak self] in
+                guard let self else { return }
+                GTK.scrollToRow(offered, count: entries.count, spacing: 0, in: self.suggestionScroller)
+            }
         }
     }
 
@@ -951,7 +968,9 @@ final class LinuxPanel {
         gtk_widget_set_visible(attachmentBox, pendingAttachments.isEmpty ? 0 : 1)
         for pending in pendingAttachments {
             let row = GTK.horizontalBox(spacing: 8)
-            let glyph = pending.attachment.kind == .image ? "🖼" : "📄"
+            let image = pending.attachment.kind == .image
+            GTK.append(row, GTK.icon(image ? "image-x-generic-symbolic" : "text-x-generic-symbolic"))
+            let glyph = image ? "Image" : "Text"
             let label = GTK.markupLabel(
                 "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
@@ -999,25 +1018,24 @@ final class LinuxPanel {
         // Questions only append or leave, so the surviving children already have the
         // right order. Appending new rows preserves both that order and widget identity.
         for item in queued {
-            let detail = item.mode.displayName
-                + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
-            let markup =
-                "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
-                + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>"
+            let count = item.attachments.count
+            let detail = item.mode.displayName + (count == 0 ? "" : " · \(count) attached")
+            let question = PangoMarkup.truncated(Self.flattened(item.question), to: 90)
+            let markup = "Queued · \(GTK.escape(question))  <small>\(GTK.escape(detail))</small>"
             if let cached = queueRows[item.id] {
                 GTK.setMarkup(cached.label, markup)
             } else {
                 let row = GTK.horizontalBox(spacing: 8)
-                let label = GTK.markupLabel(markup)
+                let label = GTK.interfaceLabel(markup)
+                gtk_widget_set_tooltip_text(label, item.question)
                 gtk_widget_set_hexpand(label, 1)
                 gtk_label_set_xalign(vv_label(label), 0)
                 GTK.append(row, label)
                 let id = item.id
-                let remove = GTK.button("✕") { [weak self] in
+                let remove = GTK.iconButton("window-close-symbolic",
+                                            label: Self.queuedQuestionRemovalLabel(for: item.question)) { [weak self] in
                     self?.removeQueued(id)
                 }
-                GTK.setAccessibleLabel("Remove queued question: \(String(item.question.prefix(90)))",
-                                       on: remove)
                 GTK.append(row, remove)
                 GTK.append(queueBox, row)
                 queueRows[item.id] = (row, label, remove)
@@ -1054,9 +1072,51 @@ final class LinuxPanel {
     /// Internal so the Linux GTK smoke test exercises the exact control the row uses.
     static func attachmentRemovalButton(named name: String,
                                         action: @escaping () -> Void) -> GTK.Widget {
-        let button = GTK.button("✕", action)
-        GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
-        return button
+        GTK.iconButton("window-close-symbolic", label: attachmentRemovalLabel(for: name), action)
+    }
+
+    struct RetryControlState: Equatable {
+        var sensitive: Bool
+        var tooltip: String
+    }
+
+    static func retryControlState(isRunning: Bool) -> RetryControlState {
+        RetryControlState(
+            sensitive: !isRunning,
+            tooltip: isRunning
+                ? "Wait for the current question to finish or stop it before retrying."
+                : "Ask this question again")
+    }
+
+    private static func flattened(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    static func attachmentRemovalLabel(for name: String) -> String {
+        "Remove \(flattened(name)) attachment"
+    }
+
+    static func queuedQuestionRemovalLabel(for question: String) -> String {
+        let text = flattened(question)
+        return text.isEmpty
+            ? "Remove queued question"
+            : "Remove queued question: \(String(text.prefix(80)))"
+    }
+
+    static func historyDeletionLabel(for title: String) -> String {
+        let text = flattened(title)
+        return text.isEmpty ? "Delete thread" : "Delete thread: \(text)"
+    }
+
+    static func composerDescription(submitOnReturn: Bool) -> String {
+        submitOnReturn
+            ? "Press Return to ask. Shift-Return or Alt-Return adds a line. "
+                + "Ctrl-Return always asks."
+            : "Press Ctrl-Return to ask. Return, Shift-Return and Alt-Return add a line."
+    }
+
+    static func levelSummaryText(_ level: ResearchLevel, settings: ProviderSettings) -> String {
+        level.summary + ". " + level.cost(settings)
     }
 
     /// The exact sentence beside the composer after a paste removed credentials.
@@ -1214,6 +1274,12 @@ final class LinuxPanel {
                              showsHistory
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
+        if let historyButton { GTK.setButtonTitle(historyButton, showsHistory ? "Back" : "History") }
+        if active.isRunning {
+            GTK.removeStyle(sendButton, "suggested-action")
+        } else {
+            GTK.addStyle(sendButton, "suggested-action")
+        }
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
 
@@ -1436,6 +1502,9 @@ final class LinuxPanel {
                 self.active.retry(turn.id)
             }
             gtk_widget_set_halign(retry, GTK_ALIGN_START)
+            let state = Self.retryControlState(isRunning: active.isRunning)
+            gtk_widget_set_sensitive(retry, state.sensitive ? 1 : 0)
+            gtk_widget_set_tooltip_text(retry, state.tooltip)
             GTK.append(box, retry)
         }
         if let findings = PangoMarkup.findings(turn.findings) {
@@ -1635,6 +1704,9 @@ final class LinuxPanel {
             .thread { font-size: \(String(format: "%.2fem", textScale)); }
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
+            .composer:focus-within { border-color: @theme_selected_bg_color; }
+            .composer textview { min-height: 3.2em; }
+            .level:checked { font-weight: bold; }
             .answer-code { background: alpha(currentColor, 0.07); border-radius: 6px; padding: 8px 10px; }
             .answer-quote { border-left: 3px solid alpha(currentColor, 0.25); padding-left: 10px; }
             .status { opacity: 0.7; }

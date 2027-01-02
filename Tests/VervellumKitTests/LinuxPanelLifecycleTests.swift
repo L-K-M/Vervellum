@@ -13,8 +13,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         _ = g_object_ref_sink(button)
         defer { g_object_unref(button) }
 
-        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(button))), "✕",
-                       "the compact visual treatment should stay unchanged")
+        XCTAssertEqual(String(cString: gtk_button_get_icon_name(vv_button(button))), "window-close-symbolic")
         XCTAssertEqual(vv_test_accessible_label_matches(button, "Remove report.pdf attachment"), 1,
                        "the ✕ button should announce which file it removes")
     }
@@ -108,6 +107,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         let panel = LinuxPanel(application: application, environment: environment)
         panel.show()
         let window = try XCTUnwrap(gtk_application_get_active_window(application))
+        XCTAssertNotNil(gtk_window_get_titlebar(window))
         // Hold the object through the failing baseline's destruction, so this test
         // detects lost application ownership instead of dereferencing freed memory.
         _ = g_object_ref(window)

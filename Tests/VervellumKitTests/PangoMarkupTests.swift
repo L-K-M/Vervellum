@@ -160,6 +160,17 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertLessThan(preview.count, 120, preview)
     }
 
+    /// A cut queue question says that it was cut, within the same visible budget.
+    func testTruncationEarnsItsEllipsis() {
+        let exact = String(repeating: "x", count: 90)
+        XCTAssertEqual(PangoMarkup.truncated(exact, to: 90), exact)
+
+        let long = exact + " ask the rest"
+        let shown = PangoMarkup.truncated(long, to: 90)
+        XCTAssertTrue(shown.hasSuffix("…"), shown)
+        XCTAssertEqual(shown.count, 90)
+    }
+
     /// The cap counts what the reader will be shown, not what the page's markup held.
     ///
     /// The two halves of one bug. A `<title>` is usually a line break and the
