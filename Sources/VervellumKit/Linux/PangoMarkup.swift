@@ -95,7 +95,10 @@ enum PangoMarkup {
     /// writes — with its opening marker in one piece and its closing marker in
     /// another, and both would be printed as literal asterisks.
     static func inline(_ text: String, sources: [Source]) -> String {
-        let mask = CitationMask(text, sourceCount: sources.count)
+        // Pango must display whatever private-use characters the model wrote. Choose a
+        // collision-free sentinel for this block instead of the shared default one.
+        let mask = CitationMask(text, sourceCount: sources.count,
+                                preservingRawPlaceholders: true)
         let citations = mask.sourceIndices.map { indices -> String in
             let cited = indices.map { sources[$0] }
             // A grouped marker links and describes its *first* source, the same rule the
@@ -112,7 +115,7 @@ enum PangoMarkup {
 
         var result = ""
         var pending = citations.makeIterator()
-        for piece in emphasis(mask.text).split(separator: mask.placeholder, omittingEmptySubsequences: false) {
+        for piece in emphasis(mask.text).split(separator: mask.sentinel, omittingEmptySubsequences: false) {
             result += piece
             if let citation = pending.next() { result += citation }
         }

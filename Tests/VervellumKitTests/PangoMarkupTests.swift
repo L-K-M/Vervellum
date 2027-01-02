@@ -232,11 +232,13 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasSuffix("</a> &amp; c &gt; d"), markup)
     }
 
-    /// A private-use character in the answer is content, not a citation sentinel.
-    func testAPrivateUseCharacterInTheAnswerIsPreserved() {
-        let markup = PangoMarkup.inline("odd \u{E000} text [1]", sources: sources)
+    /// A private-use character before a citation is content, not a citation sentinel.
+    func testAPrivateUseCharacterBeforeACitationIsPreserved() {
+        let markup = PangoMarkup.inline("odd \u{E000} text [1].", sources: sources)
         XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 1)
-        XCTAssertTrue(markup.hasPrefix("odd \u{E000} text "), markup)
+        XCTAssertEqual(markup.components(separatedBy: "\u{E000}").count - 1, 1)
+        XCTAssertTrue(markup.hasPrefix("odd \u{E000} text <a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a>."), markup)
     }
 
     /// An out-of-range citation stays as the model wrote it, without a link.
