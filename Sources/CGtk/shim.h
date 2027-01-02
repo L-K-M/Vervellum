@@ -156,6 +156,11 @@ static inline int vv_value_is_texture(const GValue *value) {
     return G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE);
 }
 
+/* Borrowed from the GValue for the duration of its callback. */
+static inline const char *vv_value_string(const GValue *value) {
+    return G_VALUE_HOLDS(value, G_TYPE_STRING) ? g_value_get_string(value) : NULL;
+}
+
 /*
  * A file's local path, or its URI when it has none.
  *
@@ -285,6 +290,13 @@ static inline void vv_clipboard_read_file(GdkClipboard *clipboard,
                                           GAsyncReadyCallback callback,
                                           gpointer user_data) {
     gdk_clipboard_read_value_async(clipboard, G_TYPE_FILE, G_PRIORITY_DEFAULT,
+                                   NULL, callback, user_data);
+}
+
+static inline void vv_clipboard_read_text(GdkClipboard *clipboard,
+                                          GAsyncReadyCallback callback,
+                                          gpointer user_data) {
+    gdk_clipboard_read_value_async(clipboard, G_TYPE_STRING, G_PRIORITY_DEFAULT,
                                    NULL, callback, user_data);
 }
 

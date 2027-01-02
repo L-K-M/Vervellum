@@ -72,5 +72,21 @@ final class LinuxPanelTests: XCTestCase {
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
     }
+
+    func testPreparedPasteUsesTheSharedRedactorOnlyWhenEnabled() {
+        let secret = "API_KEY=syntheticvalue123456"
+        let redacted = LinuxPanel.preparedPaste(secret, redact: true)
+        XCTAssertEqual(redacted.redactionCount, 1)
+        XCTAssertFalse(redacted.text.contains("syntheticvalue123456"))
+        XCTAssertTrue(redacted.text.contains(SecretRedactor.placeholder))
+
+        let plain = LinuxPanel.preparedPaste(secret, redact: false)
+        XCTAssertEqual(plain.redactionCount, 0)
+        XCTAssertEqual(plain.text, secret)
+
+        let prose = "Why does the tide rise?"
+        XCTAssertEqual(LinuxPanel.preparedPaste(prose, redact: true),
+                       SecretRedactor.Result(text: prose, redactionCount: 0))
+    }
 }
 #endif

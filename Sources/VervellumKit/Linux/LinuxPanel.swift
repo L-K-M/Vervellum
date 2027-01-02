@@ -324,9 +324,9 @@ final class LinuxPanel {
                 }
                 return true
             }
-            // Control-V, but only when the clipboard is carrying something a text view
-            // cannot show. `readClipboard` answers false for text, and the key then goes
-            // to GTK, which pastes it exactly as it always did.
+            // Control-V intercepts attachments and, when secret redaction is on, plain
+            // text. With redaction off `readClipboard` answers false for text and the key
+            // goes to GTK's normal paste path.
             //
             // Text wins outright, which is a decision and not an oversight. Browsers and
             // office suites put a text or HTML flavour on the clipboard *beside* a copied
@@ -337,7 +337,10 @@ final class LinuxPanel {
             if GTK.shouldInterceptPaste(shortcutMatches: pasteShortcutMatches,
                                         controlPressed: GTK.hasControl(modifiers),
                                         shiftPressed: GTK.hasShift(modifiers)) {
-                return GTK.readClipboard(self.composer) { [weak self] dropped in
+                return GTK.readClipboard(
+                    self.composer,
+                    includeText: self.environment.preferences.redactSecrets
+                ) { [weak self] dropped in
                     guard let self else { return }
                     guard let dropped else {
                         // The key was taken — the clipboard said it was holding a file
@@ -349,7 +352,12 @@ final class LinuxPanel {
                                           + "Try copying it again.")
                         return
                     }
-                    self.receive(dropped)
+                    switch dropped {
+                    case .text(let text):
+                        self.pasteText(text)
+                    case .files, .image:
+                        self.receive(dropped)
+                    }
                 }
             }
             guard GTK.isReturn(keyval) else { return false }
@@ -607,6 +615,8 @@ final class LinuxPanel {
             outcome = AttachmentIntake.outcome(
                 from: [AttachmentIntake.Candidate(data, name: AttachmentIntake.pastedImageName)],
                 existing: existing)
+        case .text:
+            return false
         }
         pendingAttachments.append(contentsOf: outcome.accepted)
         renderAttachments()
@@ -614,6 +624,26 @@ final class LinuxPanel {
             appendNotice(outcome.refusals.joined(separator: "\n\n"))
         }
         return !outcome.accepted.isEmpty
+    }
+
+    /// Text pasted with Ctrl-V goes through the same redactor as macOS. The insertion
+    /// happens at the caret as one undoable edit, then a visible notice names the count
+    /// removed without ever putting the original secret in the thread or logs.
+    private func pasteText(_ text: String) {
+        guard !text.isEmpty else { return }
+        let result = Self.preparedPaste(text, redact: environment.preferences.redactSecrets)
+        GTK.insertText(result.text, into: composer)
+        guard result.didRedact else { return }
+        appendNotice("\(result.redactionCount) credential-shaped value"
+                     + (result.redactionCount == 1 ? "" : "s")
+                     + " removed from the text.")
+        let composer = composer
+        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
+    }
+
+    static func preparedPaste(_ text: String, redact: Bool) -> SecretRedactor.Result {
+        redact ? SecretRedactor.redact(text)
+            : SecretRedactor.Result(text: text, redactionCount: 0)
     }
 
     /// Hands over what the composer is holding and lets go of it, which is what makes

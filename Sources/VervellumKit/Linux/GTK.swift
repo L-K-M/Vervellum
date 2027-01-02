@@ -117,6 +117,7 @@ enum GTK {
     enum Dropped: Equatable {
         case files([String])
         case image(Data)
+        case text(String)
     }
 
     /// Makes `widget` accept a drop of files or an image.
@@ -156,9 +157,11 @@ enum GTK {
     /// Files win, then words, then pictures — the order the pasteboard uses, decided
     /// here for the same reasons.
     ///
-    /// Text is answered by returning false *without calling the handler*: the caller
-    /// reads that as "not mine" and lets GTK paste the words itself. A clipboard
-    /// carrying a web page's words *and* its picture is a copy of the words.
+    /// Unless `includeText` is set, text is answered by returning false *without
+    /// calling the handler*: the caller reads that as "not mine" and lets GTK paste the
+    /// words itself. When redaction is on, the caller includes text so the words can be
+    /// scanned before insertion. A clipboard carrying a web page's words *and* its
+    /// picture is always a copy of the words.
     ///
     /// But not when it is carrying a file. A file manager offers the copied file as
     /// `text/uri-list` *and* as text — GDK will serialise a file list into a string for
@@ -171,12 +174,17 @@ enum GTK {
     /// Otherwise exactly one asynchronous read is started, because the formats on the
     /// clipboard are known up front and trying all three in turn would mean two
     /// failures per paste.
-    static func readClipboard(_ widget: Widget, _ handler: @escaping (Dropped?) -> Void) -> Bool {
+    static func readClipboard(_ widget: Widget, includeText: Bool = false,
+                              _ handler: @escaping (Dropped?) -> Void) -> Bool {
         guard let clipboard = vv_widget_clipboard(widget) else { return false }
 
         let wantsFiles = vv_clipboard_has_files(clipboard) != 0
-        guard wantsFiles || vv_clipboard_has_text(clipboard) == 0 else { return false }
-        guard wantsFiles || vv_clipboard_has_texture(clipboard) != 0 else { return false }
+        let wantsText = vv_clipboard_has_text(clipboard) != 0
+        let wantsTexture = vv_clipboard_has_texture(clipboard) != 0
+        guard wantsFiles || wantsText || wantsTexture else { return false }
+        // Text wins over a picture, but when redaction is off the text view's own paste
+        // remains the better path and must not be intercepted.
+        if wantsText, !wantsFiles, !includeText { return false }
         // A read has to ask for the type the clipboard advertises. Most apps put a file
         // *list* on it even for one file, but an app that put a single `G_TYPE_FILE`
         // there answers "type not contained" to a request for a list — and the paste
@@ -199,17 +207,16 @@ enum GTK {
             else { return handler(nil) }
             handler(GTK.dropped(from: value))
         }
-        switch (wantsFiles, wantsList) {
-        case (true, true): vv_clipboard_read_files(clipboard, callback, box)
-        case (true, false): vv_clipboard_read_file(clipboard, callback, box)
-        // Spelled out rather than `default`, and `(false, true)` is unreachable — but
-        // by the shim, not by anything here: `vv_clipboard_has_files` is
-        // `can_provide(GDK_TYPE_FILE_LIST) || can_provide(G_TYPE_FILE)` (shim.h:235), so
-        // a clipboard holding a list always answers yes to both. Naming the pair that
-        // way keeps the compiler honest if the tuple grows, and says where to look if
-        // the two shim predicates ever stop nesting — the fix would be there, as it is
-        // for the callback contract above, rather than a defensive branch here.
-        case (false, _): vv_clipboard_read_texture(clipboard, callback, box)
+        if wantsFiles {
+            if wantsList {
+                vv_clipboard_read_files(clipboard, callback, box)
+            } else {
+                vv_clipboard_read_file(clipboard, callback, box)
+            }
+        } else if wantsText {
+            vv_clipboard_read_text(clipboard, callback, box)
+        } else {
+            vv_clipboard_read_texture(clipboard, callback, box)
         }
         return true
     }
@@ -221,6 +228,9 @@ enum GTK {
     /// documented `transfer none` — "the returned data is owned by the instance". A
     /// `g_value_unset` on either would be a free of something still in use.
     private static func dropped(from value: UnsafePointer<GValue>) -> Dropped? {
+        if let raw = vv_value_string(value) {
+            return .text(String(cString: raw))
+        }
         if vv_value_is_texture(value) != 0 {
             guard let bytes = vv_texture_png(value) else { return nil }
             // Transfer full, unlike the `GValue` this came out of: `vv_texture_png` ends
@@ -451,6 +461,22 @@ enum GTK {
 
     static func setText(_ view: Widget, _ value: String) {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
+    }
+
+    /// Inserts pasted text at the current caret, replacing any selection as one undo
+    /// step. The normal paste path does this inside the text view; scanning a paste
+    /// means we must reproduce the same editing semantics after the asynchronous read.
+    static func insertText(_ text: String, into view: Widget) {
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        gtk_text_buffer_begin_user_action(buffer)
+        _ = gtk_text_buffer_delete_selection(buffer, 1, 1)
+        if !text.isEmpty {
+            gtk_text_buffer_insert_at_cursor(buffer, text, -1)
+            gtk_text_view_scroll_mark_onscreen(vv_text_view(view),
+                                               gtk_text_buffer_get_insert(buffer))
+        }
+        gtk_text_buffer_end_user_action(buffer)
+        gtk_widget_grab_focus(view)
     }
 
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
