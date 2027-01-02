@@ -3939,6 +3939,12 @@ keyring, or user device was available. Completed GoodPrompt findings were addres
 answered with a scoped rationale. Many latest CI and review runs were still queued at
 consolidation, so an open PR is not treated as verified or complete.
 
+The fixed-color review measured secondary at 4.11:1 on `#fafafa`. Against `#242424`,
+secondary measured 3.62:1, accent 3.80:1, supported 2.92:1, contradicted 2.46:1,
+mixed 3.28:1, insufficient 2.81:1, and opinion 2.55:1. These are sRGB calculations
+against assumed surfaces, not rendered theme measurements; A27 still requires actual
+light, dark, and high-contrast samples.
+
 ### Open implementation index
 
 | Existing backlog item | Open PR | Scope and remaining boundary |
@@ -4041,7 +4047,27 @@ Accept: 360- and 560-pixel windows, 200% text, long translations, keyboard focus
 per-question cost remaining visible before Ask. Treat this as source-derived until those
 GTK layouts are rendered.
 
+In the same layout pass, hide empty status/secondary regions and their spacing so idle,
+running, and history transitions do not leave blank gaps or jump the composer.
+
 Where: Sources/VervellumKit/Linux/LinuxPanel.swift and ResearchLevel.swift. Effort: M.
+
+### MF07 · Add live Linux text-zoom shortcuts
+
+Accessibility and convenience — nice-to-have. Not implemented.
+
+The shared `textScale` preference currently requires a settings edit and restart on
+Linux. Add Ctrl-plus, Ctrl-minus, and Ctrl-zero for the thread, apply the existing
+clamped preference live, and keep the system font as the default. Show the current
+percentage only while it changes; do not scale chrome independently of the user's GTK
+text settings.
+
+Accept: keyboard discoverability in `/help`, 0.85–1.4 bounds, focus and scroll position
+preservation, long answers, and compatibility with IME and desktop zoom shortcuts.
+Verify actual GTK rendering at both extremes before claiming readability.
+
+Where: Sources/VervellumKit/Linux/LinuxPanel.swift, GTK.swift, and CorePreferences.swift.
+Effort: M.
 
 ### Remaining work consolidated elsewhere
 
