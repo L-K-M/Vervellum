@@ -47,9 +47,9 @@ final class LinuxSecretStore: SecretStore {
 
     init(service: String = AppIdentity.bundleIdentifier,
          fileURL: URL = LinuxPaths.secretsFile,
-         toolPath: String? = Self.secretToolPath,
+         toolPath: String? = LinuxSecretStore.secretToolPath,
          runCommand: @escaping CommandRunner = { path, arguments, input in
-             Self.run(path, arguments, input: input)
+             LinuxSecretStore.run(path, arguments, input: input)
          }) {
         self.service = service
         self.fileURL = fileURL
