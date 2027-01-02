@@ -919,6 +919,8 @@ final class LinuxPanel {
             let question = GTK.markupLabel(PangoMarkup.question(turn.question))
             GTK.addStyle(question, "question")
             GTK.append(box, question)
+            // Sample existence at render time so external removal is visible. Answer-growth
+            // redraws update only the answer label and do not rebuild these attachment rows.
             if let attachments = PangoMarkup.attachmentRows(
                 turn.attachments,
                 historyEnabled: environment.preferences.historyEnabled,

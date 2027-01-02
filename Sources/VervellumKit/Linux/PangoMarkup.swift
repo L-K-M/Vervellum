@@ -303,10 +303,10 @@ enum PangoMarkup {
             case .other: kind = "File"
             }
             var detail = attachment.sizeDescription
-            if !historyEnabled {
-                detail += " · not stored because history is off"
-            } else if !isStored(attachment) {
-                detail += " · stored file missing"
+            if !isStored(attachment) {
+                detail += historyEnabled
+                    ? " · stored file missing"
+                    : " · not stored because history is off"
             }
             return "<span size=\"small\"><b>" + kind + "</b> "
                 + GTK.escape(attachment.name) + "\n" + GTK.escape(detail) + "</span>"

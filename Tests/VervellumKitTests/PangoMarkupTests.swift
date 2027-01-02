@@ -270,6 +270,7 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(stored.contains("Screen &lt;one&gt;.png"))
         XCTAssertTrue(stored.contains("1.0 MB"))
         XCTAssertTrue(stored.contains("\n"))
+        XCTAssertEqual(stored.components(separatedBy: "\n").count, 2)
         XCTAssertFalse(stored.contains("\\n"))
         XCTAssertFalse(stored.contains("stored file missing"))
 
@@ -281,6 +282,11 @@ final class PangoMarkupTests: XCTestCase {
                                                     isStored: { _ in false })!
         XCTAssertTrue(historyOff.contains("not stored because history is off"))
         XCTAssertFalse(historyOff.contains("stored file missing"))
+
+        let historyOffButStored = PangoMarkup.attachmentRows([image], historyEnabled: false,
+                                                             isStored: { _ in true })!
+        XCTAssertFalse(historyOffButStored.contains("not stored because history is off"))
+        XCTAssertFalse(historyOffButStored.contains("stored file missing"))
         XCTAssertNil(PangoMarkup.attachmentRows([], historyEnabled: true,
                                                 isStored: { _ in true }))
     }
