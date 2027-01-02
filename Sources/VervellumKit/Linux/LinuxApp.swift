@@ -178,7 +178,7 @@ public enum VervellumLinuxApp {
         }
 
         let runner = ResearchRunner(
-            environment: .init(preferences: environment.preferences, secrets: environment.secrets),
+            environment: .init(settings: settings, secrets: environment.secrets),
             trace: ResearchTrace(sink: StandardErrorLog()),
             // A question typed as an argument carries nothing: there is no composer to
             // paste into and no turn on disk to inherit from. Stated rather than
