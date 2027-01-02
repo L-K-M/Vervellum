@@ -94,6 +94,11 @@ final class LinuxPanel {
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
+    /// What the visible history rows last drew. Streaming writes arrive at snapshot
+    /// pace, but most of them change nothing a row displays; comparing this digest is
+    /// what lets a detached run refresh the list without rebuilding it ten times a
+    /// second.
+    private var renderedHistoryRows: [HistoryRowSnapshot] = []
 
     init(application: UnsafeMutablePointer<GtkApplication>,
          environment: LinuxEnvironment = .shared) {
@@ -136,6 +141,22 @@ final class LinuxPanel {
         // property for why it is lazy. Registering is what retains a session after
         // it is detached: the map is the only strong owner of one nobody can see.
         sessions[active.id] = active
+
+        // A detached session saves itself whether or not it is on screen. Until the
+        // archive republishes here, that save is invisible to a history list already
+        // open: the rows were built on entry and nothing else asks for them again.
+        // Hop asynchronously even when the mutation began on this loop — Core does not
+        // promise a caller thread, and `GTK.onMainLoop` is the only main-thread hop a
+        // GLib application can rely on. The digest in the handler keeps the common
+        // streaming save, which changes no row, from becoming a full list rebuild.
+        environment.archive.onChange = { [weak self] in
+            GTK.onMainLoop { [weak self] in
+                guard let self, self.showsHistory else { return }
+                let rows = Self.historyRowSnapshots(self.environment.archive.library.threads)
+                guard rows != self.renderedHistoryRows else { return }
+                self.render()
+            }
+        }
         render()
     }
 
@@ -760,8 +781,8 @@ final class LinuxPanel {
         // The history list replaces the thread rather than covering it: there is one
         // content area, and a list the reader cannot scroll is not a list. While it is
         // up the live thread keeps saving — `onChange` re-renders whatever view is on,
-        // and the rows are rebuilt from the archive on every entry, so a detached
-        // run's updates are there the next time the list opens.
+        // and the archive's own change hook refreshes rows written by detached runs
+        // while the list stays open.
         if showsHistory {
             renderHistory()
         } else {
@@ -853,11 +874,30 @@ final class LinuxPanel {
         return before == after
     }
 
+    /// The fields a history row draws. `updatedAt` is already formatted because the
+    /// comparison answers "would the reader see a different row?", not "did anything in
+    /// the document move?": a streaming save can move the timestamp every tenth of a
+    /// second while the row still reads "just now".
+    struct HistoryRowSnapshot: Equatable {
+        let id: UUID
+        let title: String
+        let turnCount: Int
+        let age: String
+    }
+
+    static func historyRowSnapshots(_ threads: [ResearchThread]) -> [HistoryRowSnapshot] {
+        threads.map {
+            HistoryRowSnapshot(id: $0.id, title: $0.title, turnCount: $0.turns.count,
+                               age: Formatting.relativeDate($0.updatedAt))
+        }
+    }
+
     /// The saved threads, newest first, one row each: title, turn count, age, open,
-    /// delete. Built from the archive on entry (see `render`), so a thread a detached
-    /// run finished a minute ago appears with its final turn count.
+    /// delete. Rebuilt from the archive on entry and when the archive republishes a
+    /// row-visible change underneath the open list.
     private func renderHistory() {
         let threads = environment.archive.library.threads
+        renderedHistoryRows = Self.historyRowSnapshots(threads)
         guard !threads.isEmpty else {
             GTK.append(threadBox, GTK.markupLabel(
                 "<span size=\"small\">No saved threads yet. Ask something.</span>"))

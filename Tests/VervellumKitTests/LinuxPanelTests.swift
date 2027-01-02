@@ -40,6 +40,22 @@ final class LinuxPanelTests: XCTestCase {
                                                 shiftPressed: true))
     }
 
+    /// A running save moves `updatedAt` constantly, but the row still reads the same.
+    /// Only a change the row can show is worth rebuilding a long history list for.
+    func testHistorySnapshotsChangeOnlyWhenARowWould() {
+        var thread = ResearchThread()
+        thread.turns = [ResearchTurn(question: "What changed?")]
+        let before = LinuxPanel.historyRowSnapshots([thread])
+
+        thread.updatedAt = thread.updatedAt.addingTimeInterval(0.2)
+        XCTAssertEqual(LinuxPanel.historyRowSnapshots([thread]), before,
+                       "a streaming save inside the same displayed age is not row-visible")
+
+        thread.turns.append(ResearchTurn(question: "A follow-up"))
+        XCTAssertNotEqual(LinuxPanel.historyRowSnapshots([thread]), before,
+                          "a new turn changes the count the row draws")
+    }
+
     /// The in-place repaint admits exactly one shape of change — the same answer plus
     /// more of it — because everything else rebuilds a widget rather than retitling
     /// one. Pinned so a field added to the turn later cannot quietly widen it.
