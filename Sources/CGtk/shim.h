@@ -155,12 +155,14 @@ static inline gboolean vv_activate_remote_action(GApplication *application,
     }
 
     // Both NULLs create empty containers. This returns a floating variant, which
-    // g_dbus_connection_call_sync consumes; the caller must not unref it.
+    // g_dbus_connection_call_sync consumes; the caller must not unref it. Do not
+    // auto-start an activatable replacement if the owner exits after the remote
+    // check in runQuit().
     GVariant *parameters = g_variant_new("(sava{sv})", name, NULL, NULL);
     GVariant *reply = g_dbus_connection_call_sync(
         connection, g_application_get_application_id(application),
         g_application_get_dbus_object_path(application), "org.gtk.Actions", "Activate",
-        parameters, NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, error);
+        parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, error);
     if (reply == NULL) return FALSE;
     g_variant_unref(reply);
     return TRUE;

@@ -13,6 +13,7 @@ if __name__ == "__main__" and not os.environ.get("VERVELLUM_LINUX_LAUNCH_DBUS_IS
     # Never inherit a desktop session: --quit would terminate a real primary,
     # and the primary-instance test could pass against that instead of its child.
     os.environ["VERVELLUM_LINUX_LAUNCH_DBUS_ISOLATED"] = "1"
+    os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
     os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable, *sys.argv])
 
 
