@@ -346,7 +346,7 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding], sources: [Source]) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source] = []) -> String? {
         guard !findings.isEmpty else { return nil }
         let sourcesByNumber = Dictionary(sources.map { ($0.number, $0) },
                                          uniquingKeysWith: { first, _ in first })

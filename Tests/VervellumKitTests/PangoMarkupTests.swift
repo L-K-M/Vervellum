@@ -301,6 +301,15 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.contains(">2</span></a>"), markup)
         XCTAssertTrue(markup.contains(">9</span>]</span>"), markup)
     }
+
+    func testFindingsWithoutSourcesStayPlainText() {
+        let finding = Finding(claim: "A claim", verdict: .mixed, reasoning: "",
+                              sourceNumbers: [1])
+        let markup = PangoMarkup.findings([finding])!
+
+        XCTAssertFalse(markup.contains("<a href="), markup)
+        XCTAssertTrue(markup.contains(">1</span>]"), markup)
+    }
 }
 #endif
 
