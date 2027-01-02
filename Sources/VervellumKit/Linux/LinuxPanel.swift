@@ -128,8 +128,8 @@ final class LinuxPanel {
 
         gtk_window_set_child(vv_window(window), root)
         GTK.append(root, header())
-        GTK.append(root, historySearch)
         GTK.margins(threadBox, 16)
+        GTK.append(root, historySearch)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
 
