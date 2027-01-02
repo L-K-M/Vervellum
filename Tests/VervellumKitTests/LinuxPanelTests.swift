@@ -28,6 +28,13 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    func testSuggestionsOfferWhatTheHelpTeaches() {
+        XCTAssertEqual(LinuxPanel.suggestions(for: "/mo").map(\.name), ["model"])
+        XCTAssertFalse(LinuxPanel.suggestions(for: "/").map(\.name).contains("settings"))
+        XCTAssertTrue(LinuxPanel.suggestions(for: "/model fast").isEmpty, "an argument closes the list")
+        XCTAssertTrue(LinuxPanel.suggestions(for: "what is /model").isEmpty)
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,

@@ -39,6 +39,12 @@ final class LinuxPanel {
     /// from the reader's point of view except its remove button, which is activated
     /// from outside itself.
     private let queueBox: GTK.Widget
+    /// The commands that match a `/` being typed, directly above the composer.
+    private let suggestionBox = GTK.verticalBox()
+    /// The suggestion the arrow keys chose, or nil while none has been.
+    private var chosenSuggestion: Int?
+    /// Whether Escape closed the list. Typing opens it again.
+    private var suggestionsDismissed = false
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
     /// The buttons themselves, in ladder order, built once and then retitled in place.
@@ -133,6 +139,7 @@ final class LinuxPanel {
         // Draws the (empty) attachment row once, which is what hides it: GTK4 shows a
         // widget by default, and an empty box still takes its spacing.
         renderAttachments()
+        wireSuggestions()
         buildLevelSelector()
         // Forced here, once `init` is done and `environment` exists — see the
         // property for why it is lazy. Registering is what retains a session after
@@ -211,6 +218,7 @@ final class LinuxPanel {
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
+        GTK.append(footer, suggestionBox)
 
         let row = GTK.horizontalBox(spacing: 8)
         // The composer grows with its content and then scrolls. Those two scrolled-window
@@ -621,6 +629,92 @@ final class LinuxPanel {
             appendNotice(outcome.refusals.joined(separator: "\n\n"))
         }
         return !outcome.accepted.isEmpty
+    }
+
+    // MARK: Command suggestions
+
+    /// The commands `draft` could become. `/settings` is left out, as it is in `/help`: it
+    /// works, but there is no settings window here for it to open.
+    static func suggestions(for draft: String) -> [ComposerCommand.Entry] {
+        let hidden = ComposerCommand.KeyLegend.linux(settingsFile: "").hiddenCommands
+        return (ComposerCommand.completions(for: draft) ?? []).filter { !hidden.contains($0.name) }
+    }
+
+    /// Which rows are offered and what Return does with them is decided in
+    /// `ComposerCommand`, as on macOS. This draws the list and passes the keys on.
+    private func wireSuggestions() {
+        GTK.onTextChanged(composer) { [weak self] in
+            guard let self else { return }
+            self.chosenSuggestion = nil
+            self.suggestionsDismissed = false
+            self.renderSuggestions()
+        }
+        // A controller of its own. The newest one on a widget runs first, so the list takes
+        // its keys before the composer reads Return as asking and Escape as clearing.
+        GTK.observeKeys(composer) { [weak self] keyval, _, _ in
+            self?.handleSuggestionKey(keyval) ?? false
+        }
+        renderSuggestions()
+    }
+
+    private var visibleSuggestions: [ComposerCommand.Entry] {
+        suggestionsDismissed ? [] : Self.suggestions(for: GTK.text(of: composer))
+    }
+
+    private func offeredSuggestion(among entries: [ComposerCommand.Entry]) -> Int? {
+        ComposerCommand.offeredRowIndex(explicit: chosenSuggestion, isDismissed: suggestionsDismissed,
+                                        draft: GTK.text(of: composer), completions: entries)
+    }
+
+    private func handleSuggestionKey(_ keyval: UInt32) -> Bool {
+        let entries = visibleSuggestions
+        guard !isComposing, !entries.isEmpty else { return false }
+
+        if GTK.isEscape(keyval) {
+            suggestionsDismissed = true
+            renderSuggestions()
+            return true
+        }
+        if let up = GTK.verticalArrow(keyval) {
+            chosenSuggestion = ComposerCommand.moveSelection(offeredSuggestion(among: entries),
+                                                             up: up, count: entries.count)
+            renderSuggestions()
+            return true
+        }
+        guard GTK.isReturn(keyval) || GTK.isTab(keyval),
+              let index = offeredSuggestion(among: entries), entries.indices.contains(index)
+        else { return false }
+        accept(entries[index])
+        return true
+    }
+
+    /// Writes the command out and leaves the cursor where its question or name goes.
+    private func accept(_ entry: ComposerCommand.Entry) {
+        GTK.setText(composer, "/\(entry.name) ")
+        gtk_widget_grab_focus(composer)
+    }
+
+    private func renderSuggestions() {
+        let entries = visibleSuggestions
+        GTK.removeAllChildren(of: suggestionBox)
+        gtk_widget_set_visible(suggestionBox, entries.isEmpty ? 0 : 1)
+        let offered = offeredSuggestion(among: entries)
+        for (index, entry) in entries.enumerated() {
+            let label = GTK.markupLabel("<b>/\(GTK.escape(entry.name))</b>  "
+                + "<span size=\"small\" alpha=\"70%\">\(GTK.escape(entry.summary))</span>")
+            gtk_label_set_selectable(vv_label(label), 0)
+            // One line each, so the list keeps its height while it narrows.
+            gtk_label_set_wrap(vv_label(label), 0)
+            gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
+            let row = GTK.button(content: label) { [weak self] in self?.accept(entry) }
+            // Reached with the arrow keys from the composer, which keeps the focus.
+            gtk_widget_set_focusable(row, 0)
+            gtk_widget_set_tooltip_text(row, entry.summary)
+            GTK.addStyle(row, "flat")
+            GTK.addStyle(row, "suggestion")
+            if index == offered { GTK.addStyle(row, "suggestion-offered") }
+            GTK.append(suggestionBox, row)
+        }
     }
 
     /// Hands over what the composer is holding and lets go of it, which is what makes
@@ -1109,6 +1203,8 @@ final class LinuxPanel {
             .question { font-size: 1.05em; }
             .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
             .status { opacity: 0.7; }
+            .suggestion { padding: 3px 8px; min-height: 0; font-weight: normal; }
+            .suggestion-offered { background: alpha(currentColor, 0.12); }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
             """
