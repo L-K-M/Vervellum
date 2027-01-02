@@ -338,6 +338,20 @@ enum GTK {
     static func verticalBox(spacing: Int32 = 0) -> Widget { vv_vbox(spacing) }
     static func horizontalBox(spacing: Int32 = 0) -> Widget { vv_hbox(spacing) }
 
+    static func headerBar() -> Widget { vv_header_bar_new()! }
+
+    static func setHeaderTitle(_ title: Widget, on bar: Widget) {
+        vv_header_bar_set_title_widget(bar, title)
+    }
+
+    static func packEnd(_ child: Widget, in bar: Widget) {
+        vv_header_bar_pack_end(bar, child)
+    }
+
+    static func setTitlebar(_ bar: Widget, on window: Widget) {
+        vv_window_set_titlebar(window, bar)
+    }
+
     static func append(_ parent: Widget, _ child: Widget) {
         gtk_box_append(vv_box(parent), child)
     }
@@ -374,6 +388,14 @@ enum GTK {
     }
 
     // MARK: Text
+
+    /// A plain single-line label for native chrome. It is deliberately not selectable:
+    /// chrome text is not content to copy and must not steal a click from its control.
+    static func plainLabel(_ text: String) -> Widget {
+        let label = gtk_label_new(text)!
+        gtk_label_set_xalign(vv_label(label), 0)
+        return label
+    }
 
     /// A wrapping, selectable label carrying Pango markup.
     ///
@@ -459,6 +481,33 @@ enum GTK {
         return button
     }
 
+    static func toggleButton(_ title: String, _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_toggle_button_new_with_label(title)!
+        onSignal(UnsafeMutableRawPointer(button), "clicked", action)
+        return button
+    }
+
+    static func iconButton(icon: String, accessible: String, tooltip: String,
+                           _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_button_new_from_icon_name(icon)!
+        setAccessibleLabel(accessible, on: button)
+        setTooltip(tooltip, on: button)
+        addStyle(button, "flat")
+        onSignal(UnsafeMutableRawPointer(button), "clicked", action)
+        return button
+    }
+
+    static func toggleIconButton(icon: String, accessible: String, tooltip: String,
+                                 _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_toggle_button_new()!
+        gtk_button_set_icon_name(vv_button(button), icon)
+        setAccessibleLabel(accessible, on: button)
+        setTooltip(tooltip, on: button)
+        addStyle(button, "flat")
+        onSignal(UnsafeMutableRawPointer(button), "clicked", action)
+        return button
+    }
+
     /// A button whose face is a widget rather than a string — the history rows are one
     /// big click target with two lines in them, which a string label cannot be.
     static func button(content: Widget, _ action: @escaping () -> Void) -> Widget {
@@ -470,6 +519,26 @@ enum GTK {
 
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
+    }
+
+    static func setTooltip(_ text: String, on widget: Widget) {
+        gtk_widget_set_tooltip_text(widget, text)
+    }
+
+    static func setToggleActive(_ button: Widget, _ active: Bool) {
+        gtk_toggle_button_set_active(vv_toggle(button), active ? 1 : 0)
+    }
+
+    /// Give the one state-changing footer action the native GTK emphasis it earns:
+    /// Ask is suggested, Stop is destructive, and neither is left as a default button.
+    static func setActionStyle(_ button: Widget, running: Bool) {
+        if running {
+            removeStyle(button, "suggested-action")
+            addStyle(button, "destructive-action")
+        } else {
+            removeStyle(button, "destructive-action")
+            addStyle(button, "suggested-action")
+        }
     }
 
     /// Attaches a key controller in the default bubble phase.

@@ -19,6 +19,27 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testToggleButtonsExposeCheckedStateAndIconButtonsAreNamed() throws {
+        guard try requireDisplay() else { return }
+
+        let toggle = GTK.toggleButton("Deep rounds") {}
+        let icon = GTK.iconButton(icon: "list-add-symbolic",
+                                  accessible: "New thread",
+                                  tooltip: "New thread") {}
+        _ = g_object_ref_sink(toggle)
+        _ = g_object_ref_sink(icon)
+        defer {
+            g_object_unref(toggle)
+            g_object_unref(icon)
+        }
+
+        GTK.setToggleActive(toggle, true)
+        XCTAssertEqual(vv_test_accessible_pressed_matches(toggle, 1), 1)
+        GTK.setToggleActive(toggle, false)
+        XCTAssertEqual(vv_test_accessible_pressed_matches(toggle, 0), 1)
+        XCTAssertEqual(vv_test_accessible_label_matches(icon, "New thread"), 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

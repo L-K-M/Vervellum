@@ -37,6 +37,7 @@ static inline GtkWindow          *vv_window(GtkWidget *w)     { return GTK_WINDO
 static inline GtkBox             *vv_box(GtkWidget *w)        { return GTK_BOX(w); }
 static inline GtkLabel           *vv_label(GtkWidget *w)      { return GTK_LABEL(w); }
 static inline GtkButton          *vv_button(GtkWidget *w)     { return GTK_BUTTON(w); }
+static inline GtkToggleButton    *vv_toggle(GtkWidget *w)     { return GTK_TOGGLE_BUTTON(w); }
 static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_VIEW(w); }
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
@@ -95,6 +96,22 @@ static inline void vv_set_margins(GtkWidget *w, int all) {
     gtk_widget_set_margin_end(w, all);
 }
 
+static inline GtkWidget *vv_header_bar_new(void) {
+    return gtk_header_bar_new();
+}
+
+static inline void vv_header_bar_set_title_widget(GtkWidget *bar, GtkWidget *title) {
+    gtk_header_bar_set_title_widget(GTK_HEADER_BAR(bar), title);
+}
+
+static inline void vv_header_bar_pack_end(GtkWidget *bar, GtkWidget *child) {
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(bar), child);
+}
+
+static inline void vv_window_set_titlebar(GtkWidget *window, GtkWidget *bar) {
+    gtk_window_set_titlebar(GTK_WINDOW(window), bar);
+}
+
 /* gtk_accessible_update_property() is variadic, so Swift cannot call it. */
 static inline void vv_accessible_set_label(GtkWidget *widget, const char *label) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget),
@@ -113,6 +130,16 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
     if (actual == NULL) return 1;
     /* GTK's own "expected X, got Y" text: the only clue to what the label was. */
     g_printerr("vv_test_accessible_label_matches: %s\n", actual);
+    g_free(actual);
+    return 0;
+}
+
+static inline int vv_test_accessible_pressed_matches(GtkWidget *widget, int expected) {
+    char *actual = gtk_test_accessible_check_state(
+        GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_STATE_PRESSED,
+        expected ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE);
+    if (actual == NULL) return 1;
+    g_printerr("vv_test_accessible_pressed_matches: %s\n", actual);
     g_free(actual);
     return 0;
 }

@@ -44,6 +44,7 @@ final class LinuxPanel {
     /// The buttons themselves, in ladder order, built once and then retitled in place.
     /// See `markSelectedLevel` for why they are not rebuilt.
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
+    private var historyButton: GTK.Widget?
     /// What the selected level does and what it may spend, under the buttons.
     ///
     /// Always on screen rather than in a tooltip: the GTK panel has no completion list
@@ -120,7 +121,7 @@ final class LinuxPanel {
         threadScroller = GTK.scrolled(threadBox)
 
         gtk_window_set_child(vv_window(window), root)
-        GTK.append(root, header())
+        GTK.setTitlebar(header(), on: window)
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
@@ -176,31 +177,35 @@ final class LinuxPanel {
     // MARK: Chrome
 
     private func header() -> GTK.Widget {
-        let bar = GTK.horizontalBox(spacing: 8)
-        GTK.margins(bar, 10)
+        let bar = GTK.headerBar()
+        let title = GTK.plainLabel("Vervellum")
+        GTK.addStyle(title, "title")
+        GTK.setHeaderTitle(title, on: bar)
 
-        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
-        gtk_widget_set_hexpand(title, 1)
-        GTK.append(bar, title)
-
-        let history = GTK.button("History") { [weak self] in
+        let history = GTK.toggleIconButton(
+            icon: "document-open-recent-symbolic",
+            accessible: "History",
+            tooltip: "Earlier threads") { [weak self] in
             guard let self else { return }
             self.showsHistory.toggle()
             self.render()
         }
-        GTK.addStyle(history, "level")
-        GTK.append(bar, history)
-        GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
-        GTK.append(bar, GTK.button("Close") { [weak self] in
-            guard let self else { return }
-            gtk_widget_set_visible(self.window, 0)
-        })
+        historyButton = history
+        GTK.packEnd(history, in: bar)
+        let newThread = GTK.iconButton(
+            icon: "list-add-symbolic",
+            accessible: "New thread",
+            tooltip: "New thread") { [weak self] in
+                self?.newThread()
+            }
+        GTK.packEnd(newThread, in: bar)
         return bar
     }
 
     private func footer() -> GTK.Widget {
         let footer = GTK.verticalBox(spacing: 4)
-        GTK.margins(footer, 10)
+        GTK.margins(footer, 12)
+        GTK.addStyle(footer, "footer")
 
         GTK.addStyle(statusLabel, "status")
         GTK.append(footer, statusLabel)
@@ -230,7 +235,7 @@ final class LinuxPanel {
     private func buildLevelSelector() {
         for level in ResearchLevel.ordered {
             if level.beginsGroup { GTK.append(levelBox, GTK.verticalSeparator()) }
-            let button = GTK.button(level.displayName) { [weak self] in
+            let button = GTK.toggleButton(level.displayName) { [weak self] in
                 guard let self else { return }
                 self.environment.preferences.researchLevel = level
                 self.markSelectedLevel()
@@ -269,7 +274,8 @@ final class LinuxPanel {
         let selected = environment.preferences.researchLevel
         for (level, button) in levelButtons {
             let isSelected = level == selected
-            GTK.setButtonTitle(button, isSelected ? "• " + level.displayName : level.displayName)
+            GTK.setButtonTitle(button, level.displayName)
+            GTK.setToggleActive(button, isSelected)
             if isSelected {
                 GTK.addStyle(button, "level-selected")
             } else {
@@ -636,9 +642,9 @@ final class LinuxPanel {
         gtk_widget_set_visible(attachmentBox, pendingAttachments.isEmpty ? 0 : 1)
         for pending in pendingAttachments {
             let row = GTK.horizontalBox(spacing: 8)
-            let glyph = pending.attachment.kind == .image ? "🖼" : "📄"
+            let kind = pending.attachment.kind == .image ? "Image" : "File"
             let label = GTK.markupLabel(
-                "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
+                "<span size=\"small\"><b>\(kind)</b> \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
@@ -665,16 +671,17 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\">Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove one below.</span>"))
         }
         for item in queued {
             let row = GTK.horizontalBox(spacing: 8)
             let detail = item.mode.displayName
-                + (item.attachments.isEmpty ? "" : " · \u{1F4CE}\(item.attachments.count)")
+                + (item.attachments.isEmpty ? "" : " · \(item.attachments.count) attachment"
+                    + (item.attachments.count == 1 ? "" : "s"))
             let label = GTK.markupLabel(
-                "<span size=\"small\">⏳ \(GTK.escape(String(item.question.prefix(90)))) "
+                "<span size=\"small\">Waiting · \(GTK.escape(String(item.question.prefix(90)))) "
                 + "<span alpha=\"60%\">\(GTK.escape(detail))</span></span>")
             gtk_widget_set_hexpand(label, 1)
             gtk_label_set_xalign(vv_label(label), 0)
@@ -782,6 +789,10 @@ final class LinuxPanel {
                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
                                 : (runningStatusMarkup() ?? ""))
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
+        GTK.setActionStyle(sendButton, running: active.isRunning)
+        if let historyButton {
+            GTK.setToggleActive(historyButton, showsHistory)
+        }
         renderQueue()
 
         if follow, !showsHistory {
@@ -1100,9 +1111,15 @@ final class LinuxPanel {
         return """
             .thread { font-size: \(String(format: "%.2fem", textScale)); }
             .question { font-size: 1.05em; }
-            .composer { border: 1px solid alpha(currentColor, 0.2); border-radius: 8px; }
-            .status { opacity: 0.7; }
-            .level { padding: 2px 8px; font-size: 0.9em; }
+            .composer {
+                border: 1px solid alpha(currentColor, 0.22);
+                border-radius: 10px;
+                background-color: alpha(currentColor, 0.03);
+            }
+            .composer:focus-within { border-color: alpha(currentColor, 0.65); }
+            .footer { border-top: 1px solid alpha(currentColor, 0.12); }
+            .status { opacity: 0.72; }
+            .level { padding: 4px 10px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
             """
     }
