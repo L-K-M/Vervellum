@@ -87,6 +87,17 @@ final class LinuxPanel {
     /// What the last render drew. The diff against the next snapshot decides between
     /// the in-place answer update and a full rebuild.
     private var lastRenderedTurns: [ResearchTurn] = []
+    /// The row of each thread in the History list, by thread id, while that list
+    /// is on screen and for as long as those rows live.
+    ///
+    /// Cleared at the start of every full rebuild, before a row is destroyed, and
+    /// repopulated by `renderHistory`. Like `turnAnswerLabels`, a pointer kept
+    /// past the rebuild would be a pointer into freed memory; unlike it, this map
+    /// is also read while the rows still exist, to find which one held the
+    /// keyboard focus, so the order of the clear matters. What it is for is the
+    /// keyboard: a list that redraws while the reader is in it (a detached run
+    /// saving) keeps them on the same row.
+    private var historyRows: [UUID: GTK.Widget] = [:]
 
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
@@ -180,13 +191,16 @@ final class LinuxPanel {
         GTK.margins(bar, 10)
 
         let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
+        // Not selectable, which also makes it unfocusable: a selectable label is
+        // a Tab stop and selects its whole text when focus reaches it, so the
+        // window's title rendered highlighted on first show. A title is not text
+        // anybody copies.
+        gtk_label_set_selectable(vv_label(title), 0)
         gtk_widget_set_hexpand(title, 1)
         GTK.append(bar, title)
 
         let history = GTK.button("History") { [weak self] in
-            guard let self else { return }
-            self.showsHistory.toggle()
-            self.render()
+            self?.toggleHistory()
         }
         GTK.addStyle(history, "level")
         GTK.append(bar, history)
@@ -572,6 +586,10 @@ final class LinuxPanel {
         // A session brought back while its run is still going needs the clock too.
         if session.isRunning { startStatusTicker() }
         render()
+        // The reader switched threads to read or to continue them, and either way
+        // the next keystroke belongs in the composer. Whatever had focus (a
+        // history row, the New button) is the wrong place for it.
+        gtk_widget_grab_focus(composer)
     }
 
     /// Keeps only the sessions the reader can still reach: the one on screen, any
@@ -754,6 +772,28 @@ final class LinuxPanel {
         // without this a new question and its answer landed below the fold.
         let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
         scrollToNewest = false
+        // Sampled before the rebuild destroys anything. A widget that held the
+        // keyboard focus and is about to be destroyed takes the focus down with
+        // it, and GTK then picks the first focusable widget it finds, which in
+        // this window is a selectable label: a label selects its whole text when
+        // focus reaches it, so a thread opened from History showed its question
+        // highlighted as if selected, and the composer had no caret. The reader
+        // was typing into a field that no longer had the keyboard.
+        let focused = gtk_window_get_focus(vv_window(window))
+        var focusWasInRebuiltBoxes = false
+        var focusedThreadID: UUID?
+        if let focused {
+            func inside(_ box: GTK.Widget) -> Bool { gtk_widget_is_ancestor(box, focused) != 0 }
+            focusWasInRebuiltBoxes = inside(threadBox) || inside(queueBox) || inside(attachmentBox)
+            // Asked only while the list is up, because only then do its rows exist.
+            if showsHistory {
+                focusedThreadID = historyRows.first {
+                    $0.value == focused || gtk_widget_is_ancestor($0.value, focused) != 0
+                }?.key
+            }
+        }
+        // Before anything below destroys a row: the map must not outlive them.
+        historyRows = [:]
         GTK.removeAllChildren(of: threadBox)
         turnAnswerLabels = [:]
 
@@ -784,6 +824,16 @@ final class LinuxPanel {
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
 
+        if focusWasInRebuiltBoxes {
+            // Back where the hands were, or as near as the rebuild left: the same
+            // History row if it survived, the first row if the list is up, and the
+            // composer in the thread.
+            if showsHistory {
+                focusHistory(kept: focusedThreadID)
+            } else {
+                gtk_widget_grab_focus(composer)
+            }
+        }
         if follow, !showsHistory {
             // One idle hop later, after the new children have been laid out and the
             // adjustment's upper bound reflects them.
@@ -856,6 +906,44 @@ final class LinuxPanel {
     /// The saved threads, newest first, one row each: title, turn count, age, open,
     /// delete. Built from the archive on entry (see `render`), so a thread a detached
     /// run finished a minute ago appears with its final turn count.
+    /// The window, for the GTK lifecycle tests, which have no other way to reach
+    /// the widget a panel owns.
+    var windowForTesting: GTK.Widget { window }
+
+    /// Shows the saved threads in place of the thread on screen, or the thread
+    /// again if they are already showing.
+    ///
+    /// Internal so the GTK lifecycle test can open and close the list repeatedly,
+    /// which is the sequence that once read a row the previous rebuild had
+    /// destroyed.
+    func toggleHistory() {
+        showsHistory.toggle()
+        render()
+        // The keyboard follows the view: into the list when it opens, back to the
+        // composer when it closes. The click that toggles it leaves focus on the
+        // header button, which is no use for either.
+        if showsHistory {
+            focusHistory(kept: nil)
+        } else {
+            gtk_widget_grab_focus(composer)
+        }
+    }
+
+    /// Puts keyboard focus on a History row: the one for `kept` when it is still
+    /// in the list, otherwise the first.
+    private func focusHistory(kept threadID: UUID?) {
+        // Through the row map rather than the box's first child: with no threads
+        // that child is the empty-state label, and focusing a selectable label
+        // selects it.
+        let target = threadID ?? environment.archive.library.threads.first?.id
+        guard let row = target.flatMap({ historyRows[$0] }),
+              // The row's open button rather than the row: a box takes no focus in
+              // GTK4, and a `grab_focus` on one is quietly ignored, which left the
+              // keyboard on the header button that opened the list.
+              let opener = gtk_widget_get_first_child(row) else { return }
+        gtk_widget_grab_focus(opener)
+    }
+
     private func renderHistory() {
         let threads = environment.archive.library.threads
         guard !threads.isEmpty else {
@@ -880,6 +968,7 @@ final class LinuxPanel {
             GTK.append(row, GTK.button("✕") { [weak self] in
                 self?.deleteThread(id: id)
             })
+            historyRows[thread.id] = row
             GTK.append(threadBox, row)
         }
     }

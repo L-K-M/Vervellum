@@ -59,6 +59,40 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         XCTAssertEqual(gtk_application_get_active_window(application), window)
     }
 
+    /// Opening History, closing it and opening it again rebuilt the list over a
+    /// map of the previous rows, and the second opening read a row the first
+    /// closing had destroyed: signal 11 on the second toggle. The rows must not
+    /// be known to the panel once they are gone.
+    func testOpeningAndClosingHistoryRepeatedlySurvivesTheRedraw() throws {
+        guard try requireDisplay() else { return }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VervellumHistoryTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let environment = LinuxEnvironment(
+            settingsFile: directory.appendingPathComponent("settings.json"),
+            threadsFile: directory.appendingPathComponent("threads.json"),
+            secrets: EphemeralSecretStore())
+        var thread = ResearchThread()
+        thread.turns = [ResearchTurn(question: "A saved question")]
+        environment.archive.save(thread)
+        environment.archive.flush()
+
+        // Not registered: a window needs an application, not a bus name, and the
+        // test before this one has one registered under the same (null) id.
+        let application = try XCTUnwrap(gtk_application_new(nil, G_APPLICATION_NON_UNIQUE))
+        defer { g_object_unref(application) }
+        let panel = LinuxPanel(application: application, environment: environment)
+        panel.show()
+
+        panel.toggleHistory()
+        panel.toggleHistory()
+        panel.toggleHistory()
+        // The window is still up, which is all the test can observe: the failure
+        // it guards against took the process.
+        XCTAssertEqual(gtk_widget_get_visible(panel.windowForTesting), 1)
+    }
+
     private func requireDisplay() throws -> Bool {
         guard gtk_init_check() != 0 else {
             if ProcessInfo.processInfo.environment["VERVELLUM_REQUIRE_DISPLAY"] == "1" {
