@@ -9,9 +9,23 @@ final class CitationMaskTests: XCTestCase {
     func testRawPlaceholdersCannotMoveOrCreateCitations() {
         let marker = String(CitationMask.placeholder)
         let mask = CitationMask("\(marker)Wrong. Right [2, 1].\(marker) Last [1]\(marker)", sourceCount: 2)
+        XCTAssertEqual(mask.sentinel, CitationMask.placeholder)
         XCTAssertEqual(mask.text, "Wrong. Right \(marker). Last \(marker)")
         XCTAssertEqual(mask.sourceIndices, [[1, 0], [0]])
         XCTAssertEqual(mask.text.filter { $0 == CitationMask.placeholder }.count, mask.sourceIndices.count)
+    }
+
+    func testLiteralPreservingMaskKeepsRawPlaceholdersAndUsesAnotherSentinel() {
+        let raw = String(CitationMask.placeholder)
+        let mask = CitationMask("\(raw)Wrong. Right [2, 1].\(raw) Last [1]\(raw)", sourceCount: 2,
+                                preservingRawPlaceholders: true)
+        let sentinel = String(mask.sentinel)
+
+        XCTAssertNotEqual(mask.sentinel, CitationMask.placeholder)
+        XCTAssertEqual(mask.text, "\(raw)Wrong. Right \(sentinel).\(raw) Last \(sentinel)\(raw)")
+        XCTAssertEqual(mask.sourceIndices, [[1, 0], [0]])
+        XCTAssertEqual(mask.text.filter { $0 == CitationMask.placeholder }.count, 3)
+        XCTAssertEqual(mask.text.filter { $0 == mask.sentinel }.count, 2)
     }
 
     func testPlaceholderOnlyTextHasNoCitations() {
