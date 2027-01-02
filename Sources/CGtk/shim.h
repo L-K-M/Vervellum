@@ -132,8 +132,9 @@ static inline void vv_confirmation_choose(GtkAlertDialog *dialog,
                                           gpointer user_data) {
     const char *buttons[] = { "Cancel", "Delete", NULL };
     gtk_alert_dialog_set_buttons(dialog, buttons);
-    gtk_alert_dialog_set_default_response(dialog, 0);
-    gtk_alert_dialog_set_cancel_response(dialog, 0);
+    /* GTK 4.10+ names these APIs after the button index, not a response id. */
+    gtk_alert_dialog_set_default_button(dialog, 0);
+    gtk_alert_dialog_set_cancel_button(dialog, 0);
     gtk_alert_dialog_choose(dialog, parent, NULL, callback, user_data);
 }
 
