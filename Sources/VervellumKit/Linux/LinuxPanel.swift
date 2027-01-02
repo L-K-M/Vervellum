@@ -428,7 +428,8 @@ final class LinuxPanel {
     }
 
     private func submit() {
-        let text = GTK.text(of: composer).trimmingCharacters(in: .whitespacesAndNewlines)
+        let draft = GTK.text(of: composer)
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             // A dropped file with nothing asked about it was a Return that did nothing
             // whatsoever — the chip sitting there being, as far as the reader could
@@ -515,7 +516,9 @@ final class LinuxPanel {
             case .queueFull, .ignored:
                 // Words and attachments both go back: the question was not taken, so
                 // nothing about it may be lost on the way to saying so.
-                GTK.setText(composer, question)
+                // Parsing strips the level. Retrying "/direct /help" as "/help"
+                // would run a local command instead of asking the question.
+                GTK.setText(composer, draft)
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
