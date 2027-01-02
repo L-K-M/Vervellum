@@ -97,7 +97,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
             settingsFile: directory.appendingPathComponent("settings.json"),
             threadsFile: directory.appendingPathComponent("threads.json"),
             secrets: EphemeralSecretStore())
-        let application = try XCTUnwrap(gtk_application_new(nil, G_APPLICATION_NON_UNIQUE))
+        let application = try XCTUnwrap(gtk_application_new("ch.lkmc.Vervellum.Test.t\(UUID().uuidString)", G_APPLICATION_NON_UNIQUE))
         defer { g_object_unref(application) }
         guard g_application_register(vv_gapp(application), nil, nil) != 0 else {
             XCTFail("Could not register the isolated test application.")
@@ -139,7 +139,7 @@ final class LinuxPanelLifecycleTests: XCTestCase {
             settingsFile: directory.appendingPathComponent("settings.json"),
             threadsFile: threadsFile,
             secrets: EphemeralSecretStore())
-        let application = try XCTUnwrap(gtk_application_new(nil, G_APPLICATION_NON_UNIQUE))
+        let application = try XCTUnwrap(gtk_application_new("ch.lkmc.Vervellum.Test.t\(UUID().uuidString)", G_APPLICATION_NON_UNIQUE))
         defer { g_object_unref(application) }
         guard g_application_register(vv_gapp(application), nil, nil) != 0 else {
             XCTFail("Could not register the isolated test application.")

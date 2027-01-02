@@ -124,17 +124,10 @@ enum PangoMarkup {
             let cited = indices.map { sources[$0] }
             guard let first = cited.first else { return "" }
             if cited.count == 1 {
-                // Preserve the established single-marker click target. Only a group needs
-                // separate number links, with inert brackets between those targets.
-                return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
-                    + "<span font_family=\"monospace\" foreground=\"\(palette.accent)\">[\(first.number)]</span></a>"
+                return sourceLink(first, markup: "<span font_family=\"monospace\" foreground=\"\(palette.accent)\">[\(first.number)]</span>")
             }
-            // Each visible number owns its destination and its own read-state tooltip.
-            // A single link around the whole group would make clicking the second number
-            // open the first page.
             let links = cited.map { source in
-                "<a href=\"\(GTK.escape(source.url))\" title=\"\(GTK.escape(preview(of: source)))\">"
-                    + "\(source.number)</a>"
+                sourceLink(source, markup: String(source.number))
             }.joined(separator: ",")
             return "<span font_family=\"monospace\" foreground=\"\(palette.accent)\">[\(links)]</span>"
         }
@@ -146,6 +139,14 @@ enum PangoMarkup {
             if let citation = pending.next() { result += citation }
         }
         return result
+    }
+
+    /// Only validated web addresses may become evidence links. The private
+    /// follow-up scheme belongs exclusively to suggestions built by the app.
+    private static func sourceLink(_ source: Source, markup: String) -> String {
+        guard SourceHarvester.openableURL(source.url) != nil else { return markup }
+        return "<a href=\"\(GTK.escape(source.url))\" title=\"\(GTK.escape(preview(of: source)))\">"
+            + markup + "</a>"
     }
 
     /// What hovering a citation says about the source it names.
@@ -459,6 +460,32 @@ enum PangoMarkup {
         }.joined(separator: "\n")
     }
 
+    static func researchDetails(_ turn: ResearchTurn) -> String? {
+        var sections: [String] = []
+        if !turn.reading.isEmpty {
+            sections.append("<span size=\"small\"><b>Plan</b>\n"
+                + GTK.escape(turn.reading) + "</span>")
+        }
+        if !turn.searches.isEmpty {
+            let rows = turn.searches.enumerated().map { index, search in
+                let purpose = search.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+                let query = search.displayQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                var text: String
+                if purpose.isEmpty { text = query }
+                else if query.isEmpty || query == purpose { text = purpose }
+                else { text = purpose + ": " + query }
+                if text.isEmpty { text = "Search" }
+                return "\(index + 1). " + GTK.escape(text)
+            }.joined(separator: "\n")
+            sections.append("<span size=\"small\"><b>Searches</b>\n" + rows + "</span>")
+        }
+        if turn.pagesAttempted > 0 {
+            sections.append("<span size=\"small\"><b>Pages</b>\n"
+                + "\(turn.pagesRead) of \(turn.pagesAttempted) pages read</span>")
+        }
+        return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
+    }
+
     static func trail(_ turn: ResearchTurn, palette: Palette = .light) -> String {
         guard !turn.stage.isTerminal else {
             var parts: [String] = []
@@ -516,17 +543,19 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding], palette: Palette = .light) -> String? {
+    static func findings(_ findings: [Finding], sources: [Source] = [], palette: Palette = .light) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
             let colour = palette.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
-            if !finding.sourceNumbers.isEmpty {
-                let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span font_family=\"monospace\" foreground=\"\(palette.accent)\" foreground=\"\(palette.accent)\">"
-                    + "[\(numbers)]</span>"
+            let links = finding.sourceNumbers.compactMap { number -> String? in
+                guard let source = sources.first(where: { $0.number == number }) else {
+                    return sources.isEmpty ? "[\(number)]" : nil
+                }
+                return sourceLink(source, markup: "[\(number)]")
             }
+            if !links.isEmpty { row += " " + links.joined(separator: " ") }
             row += "\n" + GTK.escape(finding.claim)
             if !finding.reasoning.isEmpty {
                 row += "\n" + small(GTK.escape(finding.reasoning), palette: palette)
@@ -542,19 +571,31 @@ enum PangoMarkup {
             + small(GTK.escape(text), palette: palette)
     }
 
-    static func sources(_ sources: [Source], cited: Set<Int>,
+    /// The sources the answer cites, and the others only on request: a deep turn finds
+    /// dozens, and listing them all buried the follow-up questions underneath.
+    static func sources(_ sources: [Source], cited: Set<Int>, includingUncited: Bool = true,
                         palette: Palette = .light) -> String? {
         guard !sources.isEmpty else { return nil }
-        let rows = sources.map { source -> String in
+        var ordered = sources.filter { cited.contains($0.number) }
+        if includingUncited { ordered += sources.filter { !cited.contains($0.number) } }
+        let rows = ordered.map { source -> String in
             let isCited = cited.contains(source.number)
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? palette.accent : palette.secondary) + "\">[\(source.number)]</span>"
-            let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain), palette: palette)
+            let name = flattened(source.title)
+            let title = sourceLink(source, markup: GTK.escape(name.isEmpty ? "Source \(source.number)" : name))
+            let metadata = [flattened(source.domain), source.wasRead ? "page read" : "search summary"]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return "\(number) \(title)\n" + small(GTK.escape(metadata), palette: palette)
         }
-        let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited",
-                                   palette: palette)
-        return heading + "\n" + rows.joined(separator: "\n")
+        let heading = sectionLabel("Sources · \(cited.count) of \(sources.count) cited", palette: palette)
+        return ([heading] + rows).joined(separator: "\n")
+    }
+
+    /// While the answer is being written: how much there is to cite, in one line that does
+    /// not push the growing text out of view.
+    static func sourceCount(_ count: Int, palette: Palette = .light) -> String {
+        small("\(count) source\(count == 1 ? "" : "s") found", palette: palette)
     }
 
     /// The scheme a follow-up link carries. A private prefix rather than a bare

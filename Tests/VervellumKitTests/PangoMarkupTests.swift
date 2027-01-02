@@ -12,6 +12,21 @@ final class PangoMarkupTests: XCTestCase {
         Source(number: 2, url: "https://two.example.com", title: "Two", snippet: ""),
     ]
 
+    func testResearchDetailsIncludeEscapedPlanSearchesAndPageCounts() {
+        var turn = ResearchTurn(question: "Question")
+        turn.reading = "Check <sources>"
+        turn.searches = [PlannedSearch(purpose: "Verify <claim>",
+                                      argumentsJSON: "{\"query\":\"fixture & evidence\"}")]
+        turn.pagesAttempted = 3
+        turn.pagesRead = 2
+
+        let details = PangoMarkup.researchDetails(turn)!
+        XCTAssertTrue(details.contains("Check &lt;sources&gt;"), details)
+        XCTAssertTrue(details.contains("Verify &lt;claim&gt;: fixture &amp; evidence"), details)
+        XCTAssertTrue(details.contains("2 of 3 pages read"), details)
+        XCTAssertNil(PangoMarkup.researchDetails(ResearchTurn(question: "Empty")))
+    }
+
     func testTablesKeepLongCellsAndActionableCitations() {
         let cell = String(repeating: "evidence ", count: 20) + "[2]"
         let markdown = "| Claim | Detail |\n| --- | --- |\n| <tag> | \(cell) |"
@@ -406,6 +421,34 @@ final class PangoMarkupTests: XCTestCase {
             return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
         }
         return (max(values[0], values[1]) + 0.05) / (min(values[0], values[1]) + 0.05)
+    }
+
+    // MARK: Evidence
+
+    func testEvidenceCannotBecomeAFollowupCommand() throws {
+        let source = Source(number: 1, url: "vervellum-ask:unexpected", title: "Action", snippet: "")
+        let entries = try XCTUnwrap(PangoMarkup.sources([source], cited: [1]))
+        XCTAssertFalse(entries.contains("href="))
+        XCTAssertFalse(PangoMarkup.inline("[1]", sources: [source]).contains("href="))
+    }
+
+    func testAVerdictLinksEachOfItsSources() throws {
+        let finding = Finding(claim: "A claim", verdict: .contradicted, reasoning: "", sourceNumbers: [1, 2, 9])
+        let markup = try XCTUnwrap(PangoMarkup.findings([finding], sources: sources))
+        XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\""))
+        XCTAssertTrue(markup.contains("<a href=\"https://two.example.com\""))
+        XCTAssertFalse(markup.contains("[9]"), "a number with no source has nothing to open")
+    }
+
+    func testUncitedSourcesAreListedOnlyOnRequest() throws {
+        let short = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: false))
+        XCTAssertTrue(short.contains("two.example.com"))
+        XCTAssertFalse(short.contains("one.example.com"))
+        XCTAssertTrue(short.contains("1 of 2 cited"), "the heading still says how many there were")
+
+        let full = try XCTUnwrap(PangoMarkup.sources(sources, cited: [2], includingUncited: true))
+        XCTAssertTrue(full.contains("one.example.com"))
+        XCTAssertTrue(full.contains("search summary"))
     }
 }
 #endif

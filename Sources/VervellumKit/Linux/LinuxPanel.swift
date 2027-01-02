@@ -126,6 +126,9 @@ final class LinuxPanel {
     /// Turns whose first draft is open. The window rebuilds from scratch, so this
     /// cannot live on the widget.
     private var expandedDrafts: Set<UUID> = []
+    /// Turns whose uncited sources are listed too, kept here for the same reason.
+    private var expandedTrails: Set<UUID> = []
+    private var expandedSources: Set<UUID> = []
     /// Whether the thread area is showing the history list rather than the thread.
     /// Left by Escape, by opening a thread, or by asking a question.
     private var showsHistory = false
@@ -1458,6 +1461,20 @@ final class LinuxPanel {
             // Honor the same preference as macOS; the status bar still shows activity.
             if Self.showsTrail(for: turn, preference: environment.preferences.showProcessTrail) {
                 GTK.append(box, GTK.markupLabel(PangoMarkup.trail(turn, palette: palette)))
+                if turn.stage.isTerminal, !turn.searches.isEmpty || turn.pagesAttempted > 0,
+                   let details = PangoMarkup.researchDetails(turn) {
+                    let id = turn.id
+                    let open = expandedTrails.contains(id)
+                    let toggle = GTK.button(open ? "Hide research details" : "Show research details") { [weak self] in
+                        guard let self else { return }
+                        if self.expandedTrails.remove(id) == nil { self.expandedTrails.insert(id) }
+                        self.follower.isFollowing = false
+                        self.render()
+                    }
+                    gtk_widget_set_halign(toggle, GTK_ALIGN_START)
+                    GTK.append(box, toggle)
+                    if open { GTK.append(box, GTK.markupLabel(details)) }
+                }
             }
         }
 
@@ -1524,22 +1541,15 @@ final class LinuxPanel {
             gtk_widget_set_tooltip_text(retry, state.tooltip)
             GTK.append(box, retry)
         }
-        if let findings = PangoMarkup.findings(turn.findings, palette: palette) {
-            GTK.append(box, GTK.markupLabel(findings))
+        if let findings = PangoMarkup.findings(turn.findings, sources: turn.sources, palette: palette) {
+            let label = GTK.markupLabel(findings)
+            GTK.onLinkActivated(label) { GTK.openLink($0); return true }
+            GTK.append(box, label)
         }
         if let limitations = PangoMarkup.limitations(turn.limitations, palette: palette) {
             GTK.append(box, GTK.markupLabel(limitations))
         }
-        if !turn.sources.isEmpty {
-            let validation = CitationValidator.validate(answer: turn.answer,
-                                                        sourceCount: turn.sources.count)
-            let cited = Set(turn.citedSources(using: validation).map(\.number))
-            if let markup = PangoMarkup.sources(turn.sources, cited: cited, palette: palette) {
-                let label = GTK.markupLabel(markup)
-                GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
-                GTK.append(box, label)
-            }
-        }
+        if !turn.sources.isEmpty { appendSources(of: turn, to: box) }
         if let followups = PangoMarkup.followups(turn.followups, palette: palette) {
             let label = GTK.markupLabel(followups)
             GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
@@ -1549,7 +1559,7 @@ final class LinuxPanel {
     }
 
     private func answerView(_ markdown: String, sources: [Source]) -> AnswerView {
-        let view = AnswerView(palette: palette) { [weak self] in self?.handleLink($0) ?? true }
+        let view = AnswerView(palette: palette) { GTK.openLink($0); return true }
         view.show(markdown, sources: sources)
         return view
     }
@@ -1606,6 +1616,37 @@ final class LinuxPanel {
         guard preference else { return false }
         return !turn.stage.isTerminal || !turn.searches.isEmpty || !turn.reading.isEmpty
             || turn.stage == .failed || turn.stage == .cancelled
+    }
+
+    private func appendSources(of turn: ResearchTurn, to box: GTK.Widget) {
+        guard turn.stage.isTerminal else {
+            GTK.append(box, GTK.markupLabel(PangoMarkup.sourceCount(turn.sources.count, palette: palette)))
+            return
+        }
+
+        let validation = CitationValidator.validate(answer: turn.answer, sourceCount: turn.sources.count)
+        // A verdict can cite a source the prose does not, and links to it from above.
+        let cited = Set(turn.citedSources(using: validation).map(\.number))
+            .union(turn.findings.flatMap(\.sourceNumbers))
+            .intersection(turn.sources.map(\.number))
+        let showsAll = expandedSources.contains(turn.id)
+        if let markup = PangoMarkup.sources(turn.sources, cited: cited, includingUncited: showsAll, palette: palette) {
+            let label = GTK.markupLabel(markup)
+            GTK.onLinkActivated(label) { GTK.openLink($0); return true }
+            GTK.append(box, label)
+        }
+
+        let uncited = turn.sources.count - cited.count
+        guard uncited > 0 else { return }
+        let toggle = GTK.button(showsAll ? "Hide uncited sources" : "Show \(uncited) uncited") { [weak self] in
+            guard let self else { return }
+            if self.expandedSources.remove(turn.id) == nil { self.expandedSources.insert(turn.id) }
+            self.follower.isFollowing = false
+            self.render()
+        }
+        gtk_widget_set_halign(toggle, GTK_ALIGN_START)
+        GTK.addStyle(toggle, "level")
+        GTK.append(box, toggle)
     }
 
     /// The turn `/copy` means: the last real question's transcript. A panel notice
