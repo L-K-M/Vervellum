@@ -41,6 +41,10 @@ final class LinuxPanel {
     private let queueBox: GTK.Widget
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
+    /// The title bar's parts that change with the view: the way back from the
+    /// history list, and the thread's title under the app's.
+    private let backButton: GTK.Widget
+    private let subtitleLabel: GTK.Widget
     /// The buttons themselves, in ladder order, built once and then retitled in place.
     /// See `markSelectedLevel` for why they are not rebuilt.
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
@@ -120,8 +124,16 @@ final class LinuxPanel {
         threadScroller = GTK.scrolled(threadBox)
 
         gtk_window_set_child(vv_window(window), root)
-        GTK.append(root, header())
-        GTK.margins(threadBox, 16)
+        let bar = GTK.headerBar()
+        // Built without handlers, which `populate` attaches once `self` exists
+        // (the pattern `sendButton` follows below).
+        backButton = gtk_button_new_with_label("Back")!
+        subtitleLabel = GTK.ellipsizedLabel("")
+        GTK.setTitleBar(window, bar)
+        populate(bar)
+        // One gutter for the whole window: the thread, the footer and the title
+        // bar's contents start at the same x.
+        GTK.margins(threadBox, Self.gutter)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
 
@@ -175,32 +187,70 @@ final class LinuxPanel {
 
     // MARK: Chrome
 
-    private func header() -> GTK.Widget {
-        let bar = GTK.horizontalBox(spacing: 8)
-        GTK.margins(bar, 10)
+    /// Fills the title bar.
+    ///
+    /// A header bar rather than a row of buttons under the compositor's title
+    /// bar: the window used to carry two bars reading "Vervellum", the one GNOME
+    /// draws and this one, and 40 pixels of window went to the repeat. As the
+    /// title bar this row carries GNOME's own window controls at its end, so
+    /// the panel's Close button goes with its bar.
+    ///
+    private func populate(_ bar: GTK.Widget) {
+        gtk_widget_set_visible(backButton, 0)
+        GTK.onSignal(UnsafeMutableRawPointer(backButton), "clicked") { [weak self] in
+            guard let self, self.showsHistory else { return }
+            self.showsHistory = false
+            self.render()
+        }
+        GTK.packStart(bar, backButton)
 
-        let title = GTK.markupLabel("<span weight=\"bold\">Vervellum</span>")
-        gtk_widget_set_hexpand(title, 1)
-        GTK.append(bar, title)
-
-        let history = GTK.button("History") { [weak self] in
+        let history = gtk_button_new_with_label("History")!
+        GTK.onSignal(UnsafeMutableRawPointer(history), "clicked") { [weak self] in
             guard let self else { return }
             self.showsHistory.toggle()
             self.render()
         }
-        GTK.addStyle(history, "level")
-        GTK.append(bar, history)
-        GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
-        GTK.append(bar, GTK.button("Close") { [weak self] in
-            guard let self else { return }
-            gtk_widget_set_visible(self.window, 0)
-        })
-        return bar
+        GTK.packStart(bar, history)
+
+        let new = gtk_button_new_with_label("New")!
+        GTK.onSignal(UnsafeMutableRawPointer(new), "clicked") { [weak self] in self?.newThread() }
+        GTK.packEnd(bar, new)
+
+        // The app's name, and under it the thread's: a research thread is long
+        // and which one is open is the first thing a returning reader looks for.
+        let titles = GTK.verticalBox(spacing: 0)
+        let name = GTK.ellipsizedLabel("<span weight=\"bold\">Vervellum</span>")
+        // A title is not text anybody copies, and a selectable label is a Tab
+        // stop that selects itself when focus reaches it.
+        gtk_label_set_selectable(vv_label(name), 0)
+        gtk_label_set_xalign(vv_label(name), 0)
+        GTK.append(titles, name)
+        // The property, not a label made here: `refreshTitleBar` writes to the
+        // property, and a second label left it updating one with no parent.
+        gtk_label_set_xalign(vv_label(subtitleLabel), 0)
+        gtk_widget_set_visible(subtitleLabel, 0)
+        GTK.append(titles, subtitleLabel)
+        GTK.setTitleWidget(bar, titles)
     }
+
+    /// Keeps the title bar in step with the view: the way back shows only while
+    /// the history list is up, and the thread's title only when there is a thread.
+    private func refreshTitleBar() {
+        gtk_widget_set_visible(backButton, showsHistory ? 1 : 0)
+        let title = active.thread.title
+        let hasThread = !active.thread.turns.isEmpty && !showsHistory
+        gtk_widget_set_visible(subtitleLabel, hasThread ? 1 : 0)
+        gtk_label_set_markup(vv_label(subtitleLabel),
+                             "<span size=\"small\" alpha=\"72%\">" + GTK.escape(title) + "</span>")
+        gtk_window_set_title(vv_window(window), hasThread ? title : "Vervellum")
+    }
+
+    /// The space between the window's edge and anything in it.
+    private static let gutter: Int32 = 16
 
     private func footer() -> GTK.Widget {
         let footer = GTK.verticalBox(spacing: 4)
-        GTK.margins(footer, 10)
+        GTK.margins(footer, Self.gutter)
 
         GTK.addStyle(statusLabel, "status")
         GTK.append(footer, statusLabel)
@@ -784,6 +834,7 @@ final class LinuxPanel {
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
         renderQueue()
 
+        refreshTitleBar()
         if follow, !showsHistory {
             // One idle hop later, after the new children have been laid out and the
             // adjustment's upper bound reflects them.

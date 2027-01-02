@@ -468,6 +468,42 @@ enum GTK {
         return button
     }
 
+    /// Puts a header bar in the window's title-bar position, so the window's
+    /// controls are drawn inside it by GTK and the compositor draws no title
+    /// bar of its own.
+    static func setTitleBar(_ window: Widget, _ bar: Widget) {
+        gtk_window_set_titlebar(vv_window(window), bar)
+    }
+
+    /// A title bar with GNOME's own window controls at its end.
+    static func headerBar() -> Widget {
+        let bar = gtk_header_bar_new()!
+        gtk_header_bar_set_show_title_buttons(vv_header_bar(bar), 1)
+        return bar
+    }
+
+    static func packStart(_ bar: Widget, _ child: Widget) {
+        gtk_header_bar_pack_start(vv_header_bar(bar), child)
+    }
+
+    static func packEnd(_ bar: Widget, _ child: Widget) {
+        gtk_header_bar_pack_end(vv_header_bar(bar), child)
+    }
+
+    static func setTitleWidget(_ bar: Widget, _ widget: Widget?) {
+        gtk_header_bar_set_title_widget(vv_header_bar(bar), widget)
+    }
+
+    /// A label that gives up its end with an ellipsis rather than growing, for
+    /// a title bar that must stay one line.
+    static func ellipsizedLabel(_ markup: String) -> Widget {
+        let label = gtk_label_new(nil)!
+        gtk_label_set_markup(vv_label(label), markup)
+        gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
+        gtk_label_set_width_chars(vv_label(label), 1)
+        return label
+    }
+
     static func setAccessibleLabel(_ label: String, on widget: Widget) {
         vv_accessible_set_label(widget, label)
     }
