@@ -363,7 +363,10 @@ final class ResearchSession {
             // it can make the panel appear hung exactly when the user presses Ask. The
             // settings are the value captured above, so doing the work here changes
             // *where* the wait happens, not *which* credentials the turn uses.
-            let runner = makeRunner(.init(settings: settings, secrets: secrets),
+            guard let environment = Self.uncancelledCredentialEnvironment(settings: settings,
+                                                                           secrets: secrets)
+            else { return }
+            let runner = makeRunner(environment,
                                     ResearchTrace(sink: logSink),
                                     { inFlight[$0.id] })
             // The runner reports from whatever thread it is running on, so every
@@ -377,6 +380,21 @@ final class ResearchSession {
             // the final turn would then be overwritten by an earlier, partial one.
             deliver { self?.finish(id, with: finished) }
         }
+    }
+
+    /// Reads the credentials for one turn, or returns nil when the turn was cancelled
+    /// before that slow synchronous work began or while it was still inside it. Static
+    /// and small because both sides of the read are cancellation boundaries: a task
+    /// cancelled before it first runs must not launch keyring subprocesses at all, and
+    /// one cancelled during them must not continue on to construct and start a runner.
+    static func uncancelledCredentialEnvironment(
+        settings: ProviderSettings,
+        secrets: SecretStore
+    ) -> ResearchRunner.Environment? {
+        guard !Task.isCancelled else { return nil }
+        let environment = ResearchRunner.Environment(settings: settings, secrets: secrets)
+        guard !Task.isCancelled else { return nil }
+        return environment
     }
 
     // MARK: Stopping

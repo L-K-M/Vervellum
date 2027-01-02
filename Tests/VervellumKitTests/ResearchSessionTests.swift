@@ -137,6 +137,48 @@ final class ResearchSessionTests: XCTestCase {
         }
     }
 
+    /// Holds the first credential read until the test lets it continue. The wait is
+    /// synchronous because the production read is too; the point is to put a real
+    /// cancellation boundary inside that blocking work rather than to simulate it
+    /// with a clock.
+    private final class BlockingSecretStore: SecretStore {
+        private let lock = NSLock()
+        private var reads = 0
+        private let started = DispatchSemaphore(value: 0)
+        private let release = DispatchSemaphore(value: 0)
+
+        var backendDescription: String { "test" }
+
+        var readCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return reads
+        }
+
+        func waitForFirstLookup(file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(started.wait(timeout: .now() + 5), .success,
+                           "timed out waiting for the first credential lookup",
+                           file: file, line: line)
+        }
+
+        func releaseFirstLookup() { release.signal() }
+
+        func value(for account: SecretAccount) -> String? {
+            lock.lock()
+            reads += 1
+            let first = reads == 1
+            lock.unlock()
+            if first {
+                started.signal()
+                release.wait()
+            }
+            return nil
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {}
+        func delete(_ account: SecretAccount) throws {}
+    }
+
     /// Records which thread credential reads arrive on. The store itself is locked
     /// because the point of the move under test is that these reads no longer have
     /// the interface thread's implicit confinement.
@@ -296,6 +338,53 @@ final class ResearchSessionTests: XCTestCase {
                           "the first key lookup still happened on the asking thread")
     }
 
+    /// Cancellation before the first keyring read must stop that read from starting.
+    /// The task is parked on a test semaphore first, so cancelling it is deterministic
+    /// rather than a race with the cooperative pool's startup scheduling.
+    func testCredentialEnvironmentDoesNotStartAfterCancellation() async {
+        let secrets = BlockingSecretStore()
+        let started = DispatchSemaphore(value: 0)
+        let proceed = DispatchSemaphore(value: 0)
+        let settings = CorePreferences(store: MemorySettingsStore()).providerSettings
+        let construction: Task<ResearchRunner.Environment?, Never> = Task {
+            started.signal()
+            proceed.wait()
+            return ResearchSession.uncancelledCredentialEnvironment(settings: settings,
+                                                                      secrets: secrets)
+        }
+
+        XCTAssertEqual(started.wait(timeout: .now() + 5), .success,
+                       "timed out waiting for the credential task to start")
+        construction.cancel()
+        proceed.signal()
+
+        let environment = await construction.value
+        XCTAssertNil(environment)
+        XCTAssertEqual(secrets.readCount, 0,
+                       "a cancelled task still launched a credential lookup")
+    }
+
+    /// Cancellation cannot interrupt the synchronous read itself, but it must bound
+    /// what happens next: once the read returns, the cancelled turn does not continue
+    /// into runner construction.
+    func testCredentialEnvironmentStopsAfterCancellationDuringLookup() async {
+        let secrets = BlockingSecretStore()
+        let settings = CorePreferences(store: MemorySettingsStore()).providerSettings
+        let construction: Task<ResearchRunner.Environment?, Never> = Task {
+            ResearchSession.uncancelledCredentialEnvironment(settings: settings,
+                                                             secrets: secrets)
+        }
+
+        secrets.waitForFirstLookup()
+        construction.cancel()
+        secrets.releaseFirstLookup()
+
+        let environment = await construction.value
+        XCTAssertNil(environment)
+        XCTAssertGreaterThanOrEqual(secrets.readCount, 1,
+                                    "the blocking credential lookup never ran")
+    }
+
     func testACompletedRunSettlesTheSession() {
         let hops = HopQueue()
         let session = makeSession(runner: StubRunner(), deliver: hops.deliver)
@@ -330,14 +419,14 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertEqual(session.ask("second"), .queued)
         XCTAssertEqual(session.queue.count, 1)
         XCTAssertEqual(session.queue.first?.question, "second")
+        hops.expect(1)   // the snapshot proves the runner is started and parked on the gate
         session.discard()
         // `Gate.wait` is not cancellation-aware: the cancelled task stays parked on
-        // the gate unless it is released. The release has to come first — the
-        // callbacks `expect` waits on are produced only once the gate opens, so
-        // waiting first would deadlock. HopQueue's semaphore counts arrivals
-        // whenever they land, so an early delivery is never missed.
+        // the gate unless it is released. The first callback is already counted above;
+        // after the gate opens only the finish is still due. HopQueue's semaphore
+        // counts arrivals whenever they land, so an early delivery is never missed.
         gate.release()
-        hops.expect(2)   // the snapshot and the finish, both dropped by the seal
+        hops.expect(1)   // the finish, dropped by the seal like the snapshot
         hops.drain()
     }
 
@@ -353,11 +442,12 @@ final class ResearchSessionTests: XCTestCase {
         }
         XCTAssertEqual(session.ask("one too many"), .queueFull)
         XCTAssertEqual(session.queue.count, ResearchSession.maxQueued)
+        hops.expect(1)   // as above, prove the runner is started before discarding it
         session.discard()
-        // Release before waiting, as above — the runner's callbacks arrive only
-        // after the gate opens.
+        // Release before waiting for the finish, as above — it arrives only after
+        // the gate opens.
         gate.release()   // let the cancelled run finish rather than leak a parked task
-        hops.expect(2)
+        hops.expect(1)
         hops.drain()
     }
 
@@ -412,6 +502,7 @@ final class ResearchSessionTests: XCTestCase {
 
         session.ask("first")
         session.ask("second")
+        hops.expect(1)   // the runner is parked behind the gate before Stop races it
         session.cancel()
 
         XCTAssertEqual(returned.map(\.question), ["second"])
@@ -419,9 +510,10 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertFalse(session.isRunning)
         XCTAssertEqual(session.thread.turns.first?.stage, .cancelled)
 
-        // The cancelled run still reports back; its landing changes nothing.
+        // The cancelled run still reports back; its landing changes nothing. The
+        // snapshot was already counted before Stop, so only the finish is due here.
         gate.release()
-        hops.expect(2)
+        hops.expect(1)
         hops.drain()
         XCTAssertEqual(session.thread.turns.first?.stage, .cancelled)
         XCTAssertFalse(session.isRunning)
@@ -494,6 +586,7 @@ final class ResearchSessionTests: XCTestCase {
 
         session.ask("first")
         session.ask("second")
+        hops.expect(1)   // prove the runner is started before discarding its session
         session.discard()
 
         XCTAssertTrue(session.isDiscarded)
@@ -507,7 +600,7 @@ final class ResearchSessionTests: XCTestCase {
         // `.queued` stage it was appended with, which is why a deleted thread cannot
         // be re-saved with its late answer attached.
         gate.release()
-        hops.expect(2)
+        hops.expect(1)
         hops.drain()
         XCTAssertEqual(session.thread.turns.first?.stage, .queued)
     }
@@ -559,10 +652,10 @@ final class ResearchSessionTests: XCTestCase {
         XCTAssertFalse(restored.session.thread.turns.last?.notices.contains(.attachmentMissing)
                        ?? true)
         restored.capture.expectRead()
-        XCTAssertEqual(restored.capture.readCount, 1)
         XCTAssertEqual(restored.capture.value, png)
         validHops.expect(2)
         validHops.drain()
+        XCTAssertEqual(restored.capture.readCount, 1)
 
         let mismatches: [(String, Attachment)] = [
             ("size", Attachment(kind: .image, name: "shot.png", mediaType: "image/png",
@@ -582,10 +675,10 @@ final class ResearchSessionTests: XCTestCase {
             XCTAssertTrue(setup.session.thread.turns.last?.notices.contains(.attachmentMissing)
                           == true, label)
             setup.capture.expectRead()
-            XCTAssertEqual(setup.capture.readCount, 1, label)
             XCTAssertNil(setup.capture.value, label)
             hops.expect(2)
             hops.drain()
+            XCTAssertEqual(setup.capture.readCount, 1, label)
         }
     }
 
