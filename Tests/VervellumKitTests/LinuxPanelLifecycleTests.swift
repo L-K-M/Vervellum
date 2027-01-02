@@ -19,6 +19,20 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testRemovalButtonsAnnounceWhatTheyRemove() throws {
+        guard try requireDisplay() else { return }
+
+        let queued = LinuxPanel.queuedQuestionRemovalButton {}
+        _ = g_object_ref_sink(queued)
+        defer { g_object_unref(queued) }
+        XCTAssertEqual(vv_test_accessible_label_matches(queued, "Remove the waiting question"), 1)
+
+        let thread = LinuxPanel.threadDeletionButton(named: "Font rendering") {}
+        _ = g_object_ref_sink(thread)
+        defer { g_object_unref(thread) }
+        XCTAssertEqual(vv_test_accessible_label_matches(thread, "Delete thread: Font rendering"), 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 
