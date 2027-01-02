@@ -9,6 +9,12 @@ import Foundation
 /// interchangeable.
 protocol SecretStore: AnyObject {
     /// The stored secret, or nil when absent or unreadable.
+    ///
+    /// Reads may happen on a research task rather than the interface thread — that is
+    /// what keeps a slow Linux keyring from freezing the panel — so an implementation
+    /// may not assume UI-thread confinement. Both production backends are suitable:
+    /// Keychain reads are internally locked, and Linux secret-tool/file reads share no
+    /// mutable state with the process that spawned them.
     func value(for account: SecretAccount) -> String?
     /// Stores `secret`, replacing any existing value. An empty or whitespace-only
     /// secret deletes the item — "clear the field and save" is how a user removes a

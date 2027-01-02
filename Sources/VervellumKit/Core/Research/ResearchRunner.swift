@@ -139,21 +139,26 @@ final class ResearchRunner: ResearchRunning {
             }
         }
 
-        /// Reads the current settings and secrets. Called at the start of a turn.
+        /// Reads the secrets belonging to an already-captured settings value. Called at
+        /// the start of a turn, on the turn's task rather than the caller's thread: on
+        /// Linux each account can mean a synchronous `secret-tool` process, and a locked
+        /// or slow keyring must not freeze the interface that just accepted the question.
         ///
         /// The model key comes from the *selected* provider's own account, not from a
         /// fixed one: each configured provider has a slot of its own, and reading the
         /// wrong one would send a working key to a second provider that has never seen
-        /// it. Capturing it here — with the rest of the environment, once — is also what
-        /// makes switching providers mid-run impossible.
-        init(preferences: CorePreferences, secrets: SecretStore) {
-            let settings = preferences.providerSettings
+        /// it. It is taken back out of the chain dictionary rather than read a second
+        /// time — the chain always begins with the selection, and a second lookup is a
+        /// second keyring round trip that cannot return a different correct answer.
+        init(settings: ProviderSettings, secrets: SecretStore) {
+            let modelKeys = secrets.modelKeys(for: settings)
+            let searchKeys = secrets.searchKeys(for: settings)
             self.init(settings: settings,
-                      modelKey: secrets.modelKey(for: settings),
-                      searchKey: secrets.searchKey(for: settings),
+                      modelKey: settings.selectedModel.flatMap { modelKeys[$0.id] },
+                      searchKey: settings.selectedSearch.flatMap { searchKeys[$0.id] },
                       readerKey: secrets.value(for: .readerAPIKey),
-                      modelKeys: secrets.modelKeys(for: settings),
-                      searchKeys: secrets.searchKeys(for: settings))
+                      modelKeys: modelKeys,
+                      searchKeys: searchKeys)
         }
     }
 

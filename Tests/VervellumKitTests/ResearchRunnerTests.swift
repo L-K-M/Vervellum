@@ -24,6 +24,27 @@ final class ResearchRunnerTests: XCTestCase {
 
     // MARK: Fixtures
 
+    /// Counts account reads, so the environment constructor cannot quietly go back to
+    /// probing the selected provider once for its scalar key and again for its chain.
+    private final class CountingSecretStore: SecretStore {
+        private var values: [SecretAccount: String] = [:]
+        private(set) var reads: [SecretAccount: Int] = [:]
+        var backendDescription: String { "test" }
+
+        func value(for account: SecretAccount) -> String? {
+            reads[account, default: 0] += 1
+            return values[account]
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {
+            values[account] = secret
+        }
+
+        func delete(_ account: SecretAccount) throws {
+            values.removeValue(forKey: account)
+        }
+    }
+
     private static let modelEndpoint = "https://model.test/v1"
     private static let modelURL = "https://model.test/v1/chat/completions"
     private static let searchEndpoint = "https://search.test"
@@ -226,6 +247,25 @@ final class ResearchRunnerTests: XCTestCase {
             defer { lock.unlock() }
             lines.append(message)
         }
+    }
+
+    /// The scalar selected keys and the fallback-chain dictionaries describe the same
+    /// accounts. Reading them separately costs a second keyring round trip per selected
+    /// provider on Linux and can never produce a different correct answer.
+    func testEnvironmentReadsEachSelectedCredentialOnce() throws {
+        let configured = settings()
+        let secrets = CountingSecretStore()
+        let model = try XCTUnwrap(configured.selectedModel)
+        let search = try XCTUnwrap(configured.selectedSearch)
+        try secrets.set("model-key", for: model.secretAccount)
+        try secrets.set("search-key", for: search.secretAccount)
+
+        let environment = ResearchRunner.Environment(settings: configured, secrets: secrets)
+
+        XCTAssertEqual(environment.modelKey, "model-key")
+        XCTAssertEqual(environment.searchKey, "search-key")
+        XCTAssertEqual(secrets.reads[model.secretAccount], 1)
+        XCTAssertEqual(secrets.reads[search.secretAccount], 1)
     }
 
     func testDirectAnswerKeepsItsContextProgressWarningsAndTraceLabel() async throws {

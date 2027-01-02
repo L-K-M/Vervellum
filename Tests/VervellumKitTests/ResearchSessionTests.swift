@@ -104,6 +104,32 @@ final class ResearchSessionTests: XCTestCase {
         }
     }
 
+    /// Records which thread credential reads arrive on. The store itself is locked
+    /// because the point of the move under test is that these reads no longer have
+    /// the interface thread's implicit confinement.
+    private final class ThreadRecordingSecretStore: SecretStore {
+        private let lock = NSLock()
+        private var firstLookup: ObjectIdentifier?
+
+        var backendDescription: String { "test" }
+
+        var firstLookupThread: ObjectIdentifier? {
+            lock.lock()
+            defer { lock.unlock() }
+            return firstLookup
+        }
+
+        func value(for account: SecretAccount) -> String? {
+            lock.lock()
+            if firstLookup == nil { firstLookup = ObjectIdentifier(Thread.current) }
+            lock.unlock()
+            return nil
+        }
+
+        func set(_ secret: String, for account: SecretAccount) throws {}
+        func delete(_ account: SecretAccount) throws {}
+    }
+
     /// A `deliver` that enqueues callbacks rather than running them. The semaphore
     /// signals each enqueue, so a test can wait until the runner has reported and
     /// then deliver the callbacks by hand.
@@ -207,6 +233,33 @@ final class ResearchSessionTests: XCTestCase {
     }
 
     // MARK: Tests
+
+    /// Linux keyring reads are synchronous child processes. They belong to the
+    /// research task: pressing Ask must not donate the interface thread to them.
+    func testCredentialLookupRunsOffTheAskingThread() {
+        let hops = HopQueue()
+        let secrets = ThreadRecordingSecretStore()
+        let runner = StubRunner()
+        let session = ResearchSession(
+            thread: ResearchThread(),
+            preferences: CorePreferences(store: MemorySettingsStore()),
+            secrets: secrets,
+            logSink: SilentLog(),
+            attachmentStore: AttachmentStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)),
+            makeRunner: { _, _, _ in runner },
+            deliver: hops.deliver,
+            after: immediateAfter)
+        let askingThread = ObjectIdentifier(Thread.current)
+
+        XCTAssertEqual(session.ask("question"), .started)
+        hops.expect(2)
+        hops.drain()
+
+        XCTAssertNotEqual(secrets.firstLookupThread, askingThread,
+                          "the first key lookup still happened on the asking thread")
+    }
 
     func testACompletedRunSettlesTheSession() {
         let hops = HopQueue()

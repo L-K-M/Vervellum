@@ -270,8 +270,14 @@ final class ResearchSession {
         // and a turn with an empty one would be researched, persisted and sent as
         // history to every later turn in the thread.
         guard !trimmed.isEmpty else { return }
+        // Captured before anything is appended or a task is queued. The credential
+        // lookup itself happens inside the task below, but it must describe the
+        // providers as they were when the question was accepted — a settings edit in
+        // the milliseconds before the cooperative pool starts the task is still a
+        // mid-run edit as far as this turn is concerned.
+        let settings = preferences.providerSettings
         var turn = ResearchTurn(question: trimmed)
-        turn.model = preferences.providerSettings.modelName
+        turn.model = settings.modelName
         turn.level = mode
         // Through `addNotice` like every other notice on this turn, rather than an
         // assignment that happens to be first. `addNotice` appends *and* refuses a
@@ -343,12 +349,23 @@ final class ResearchSession {
         // turn's picture away from it half-way through.
         let inFlight = Dictionary(attachments.map { ($0.id, $0.data) },
                                   uniquingKeysWith: { first, _ in first })
-        let runner = makeRunner(.init(preferences: preferences, secrets: secrets),
-                                ResearchTrace(sink: logSink),
-                                { inFlight[$0.id] })
-
         let deliver = self.deliver
+        // Copied out rather than reaching through `self` in the task: the run may
+        // outlive the session object after a discard, but it must not keep the session
+        // itself alive merely to finish reading its credentials.
+        let makeRunner = self.makeRunner
+        let secrets = self.secrets
+        let logSink = self.logSink
         task = Task { [weak self] in
+            // Key acquisition belongs to the turn, not to the thread that asked for it.
+            // On Linux a Secret Service lookup is a child process with a bounded but
+            // multi-second worst case; multiplied across every model and search profile
+            // it can make the panel appear hung exactly when the user presses Ask. The
+            // settings are the value captured above, so doing the work here changes
+            // *where* the wait happens, not *which* credentials the turn uses.
+            let runner = makeRunner(.init(settings: settings, secrets: secrets),
+                                    ResearchTrace(sink: logSink),
+                                    { inFlight[$0.id] })
             // The runner reports from whatever thread it is running on, so every
             // snapshot is hopped onto the front end's queue in order. `async` is FIFO,
             // so the streamed chunks arrive in the order they were produced.
