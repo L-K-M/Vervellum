@@ -7,6 +7,7 @@ final class LinuxSecretStoreTests: XCTestCase {
     private var directory: URL!
     private var file: URL { directory.appendingPathComponent("secrets.json") }
     private let account = SecretAccount.derived(from: .modelAPIKey, for: UUID())
+    private let unrelatedAccount = SecretAccount.derived(from: .searchAPIKey, for: UUID())
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory
@@ -52,14 +53,37 @@ final class LinuxSecretStoreTests: XCTestCase {
         XCTAssertNil(store.value(for: account))
     }
 
-    func testDeleteWithoutSecretToolIsIdempotent() throws {
+    func testDeleteWithoutSecretToolIsIdempotentAndPreservesOtherAccounts() throws {
         let store = LinuxSecretStore(fileURL: file, toolPath: nil) { _, _, _ in nil }
         try store.set("synthetic-file-secret", for: account)
+        try store.set("synthetic-unrelated-secret", for: unrelatedAccount)
 
         try store.delete(account)
 
         XCTAssertNil(store.value(for: account))
+        XCTAssertEqual(store.value(for: unrelatedAccount), "synthetic-unrelated-secret")
         XCTAssertNoThrow(try store.delete(account))
+        XCTAssertEqual(store.value(for: unrelatedAccount), "synthetic-unrelated-secret")
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? NSNumber, 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path),
+                       ["secrets.json"])
+    }
+
+    func testFailedReplacementPreservesPriorFileAndOtherAccounts() throws {
+        let working = LinuxSecretStore(fileURL: file, toolPath: nil) { _, _, _ in nil }
+        try working.set("synthetic-file-secret", for: account)
+        try working.set("synthetic-unrelated-secret", for: unrelatedAccount)
+        let failing = LinuxSecretStore(fileURL: file, toolPath: nil,
+                                       renameFile: { _, _ in -1 }) { _, _, _ in nil }
+
+        XCTAssertThrowsError(try failing.delete(account))
+
+        let reloaded = LinuxSecretStore(fileURL: file, toolPath: nil) { _, _, _ in nil }
+        XCTAssertEqual(reloaded.value(for: account), "synthetic-file-secret")
+        XCTAssertEqual(reloaded.value(for: unrelatedAccount), "synthetic-unrelated-secret")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path),
+                       ["secrets.json"])
     }
 }
 #endif

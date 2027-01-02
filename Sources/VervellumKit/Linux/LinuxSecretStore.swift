@@ -1,5 +1,6 @@
 #if os(Linux)
 import Foundation
+import Glibc
 
 /// Stores API keys on Linux, using the best backend actually available.
 ///
@@ -33,10 +34,12 @@ final class LinuxSecretStore: SecretStore {
     }
 
     typealias CommandRunner = (String?, [String], String?) -> String?
+    typealias RenameCommand = (String, String) -> Int32
 
     private let service: String
     private let fileURL: URL
     private let toolPath: String?
+    private let renameFile: RenameCommand
     private let runCommand: CommandRunner
 
     /// What the last successful write actually used. There is no reliable way to *probe*
@@ -48,12 +51,14 @@ final class LinuxSecretStore: SecretStore {
     init(service: String = AppIdentity.bundleIdentifier,
          fileURL: URL = LinuxPaths.secretsFile,
          toolPath: String? = LinuxSecretStore.secretToolPath,
+         renameFile: @escaping RenameCommand = LinuxSecretStore.rename,
          runCommand: @escaping CommandRunner = { path, arguments, input in
              LinuxSecretStore.run(path, arguments, input: input)
          }) {
         self.service = service
         self.fileURL = fileURL
         self.toolPath = toolPath
+        self.renameFile = renameFile
         self.runCommand = runCommand
     }
 
@@ -172,10 +177,12 @@ final class LinuxSecretStore: SecretStore {
         }
         do {
             try data.write(to: temporary)
-            if manager.fileExists(atPath: fileURL.path) {
-                _ = try manager.replaceItemAt(fileURL, withItemAt: temporary)
-            } else {
-                try manager.moveItem(at: temporary, to: fileURL)
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+            // POSIX rename replaces the destination atomically within this directory.
+            // Unlike replaceItemAt on corelibs-foundation, it needs no destination unlink;
+            // a failure leaves the prior secrets file and its other accounts untouched.
+            guard renameFile(temporary.path, fileURL.path) == 0 else {
+                throw ResearchError("Vervellum could not replace \(fileURL.path) atomically.")
             }
         } catch {
             try? manager.removeItem(at: temporary)
@@ -199,6 +206,12 @@ final class LinuxSecretStore: SecretStore {
         case SecretAccount.searchAPIKey.rawValue: return "VERVELLUM_SEARCH_KEY"
         case SecretAccount.readerAPIKey.rawValue: return "VERVELLUM_READER_KEY"
         default: return nil
+        }
+    }
+
+    private static func rename(_ oldPath: String, _ newPath: String) -> Int32 {
+        oldPath.withCString { old in
+            newPath.withCString { new in Glibc.rename(old, new) }
         }
     }
 
