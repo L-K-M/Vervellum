@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0
+
+- On Linux, search History by question, answer or source. Open a source
+  directly from its citation number and expand the research details to
+  inspect the plan and searches.
+- Use slash commands and keyboard shortcuts in the Linux panel. Closing
+  the window keeps research running. Use `vervellum --quit` to stop it.
+  The new manual page lists the command-line options.
+- The Linux panel reloads provider settings before the next question.
+  An invalid edit leaves the last valid settings in effect.
+- Ordinary text pastes on Linux now redact likely credentials by default.
+  Review the text before sending it. Middle-click pastes and dropped text
+  can bypass the check.
+- The Agent loop can use attached images on each of up to 16 steps.
+  Each step can incur charges. Turn off **Send attached images** for a
+  provider to withhold images.
+- Improved draft recovery and attachment cleanup. Linux now asks for
+  confirmation before deleting saved threads.
+
 ## 0.5.0
 
 - Releases include an `.rpm` for Fedora and openSUSE. It installs the same files
