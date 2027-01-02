@@ -240,6 +240,9 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         panel.show()
         let window = try XCTUnwrap(gtk_application_get_active_window(application))
         XCTAssertNotNil(gtk_window_get_titlebar(window))
+        let composer = try XCTUnwrap(gtk_window_get_focus(window))
+        XCTAssertEqual(vv_test_accessible_label_matches(composer, "Question"), 1)
+        XCTAssertEqual(gtk_text_view_get_accepts_tab(vv_text_view(composer)), 0)
         // Hold the object through the failing baseline's destruction, so this test
         // detects lost application ownership instead of dereferencing freed memory.
         _ = g_object_ref(window)
