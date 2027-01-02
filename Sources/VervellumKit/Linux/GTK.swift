@@ -459,6 +459,37 @@ enum GTK {
         return button
     }
 
+    /// A themed icon, by the freedesktop icon-name it is known by.
+    ///
+    /// An icon rather than a character standing in for one ("🖼", "📄",
+    /// "⏳"): a colour-emoji font draws those as full-colour pictures in an
+    /// otherwise monochrome window, a system without one draws boxes, and
+    /// neither follows the theme's icons, size or contrast. A named icon does
+    /// all three, because the icon theme draws it.
+    static func icon(_ name: String) -> Widget {
+        gtk_image_new_from_icon_name(name)!
+    }
+
+    /// A button whose face is a themed icon, for a row action whose label would
+    /// only repeat the row's: removing one attachment, deleting one thread.
+    ///
+    /// `label` is the accessible name, since the face has no words for a screen
+    /// reader to say; `tooltip` is the same name for a pointer, and defaults to
+    /// it. Both are set here rather than at the call sites so no icon button
+    /// can be added without them.
+    static func iconButton(_ icon: String, label: String, tooltip: String? = nil,
+                           _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_button_new_from_icon_name(icon)!
+        // Centred in a tall row rather than stretched to it: a remove button
+        // beside a two-line label is an icon at the row's side, not a frame
+        // around the row.
+        gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
+        setAccessibleLabel(label, on: button)
+        gtk_widget_set_tooltip_text(button, tooltip ?? label)
+        onSignal(UnsafeMutableRawPointer(button), "clicked", action)
+        return button
+    }
+
     /// A button whose face is a widget rather than a string — the history rows are one
     /// big click target with two lines in them, which a string label cannot be.
     static func button(content: Widget, _ action: @escaping () -> Void) -> Widget {

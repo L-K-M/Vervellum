@@ -13,10 +13,12 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         _ = g_object_ref_sink(button)
         defer { g_object_unref(button) }
 
-        XCTAssertEqual(String(cString: gtk_button_get_label(vv_button(button))), "✕",
-                       "the compact visual treatment should stay unchanged")
+        // The face is the theme's icon, not a character: no label to carry across
+        // fonts, and nothing a screen reader could mistake for a word.
+        XCTAssertNil(gtk_button_get_label(vv_button(button)))
+        XCTAssertEqual(String(cString: gtk_button_get_icon_name(vv_button(button))), "list-remove")
         XCTAssertEqual(vv_test_accessible_label_matches(button, "Remove report.pdf attachment"), 1,
-                       "the ✕ button should announce which file it removes")
+                       "the icon button should announce which file it removes")
     }
 
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
