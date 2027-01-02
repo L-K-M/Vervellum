@@ -209,7 +209,7 @@ Both files use the same JSON shape:
 ```
 
 The behaviour toggles are the same keys the macOS Settings window writes:
-`historyEnabled`, `showProcessTrail`, `submitOnReturn` (booleans) and `textScale`
+`historyEnabled`, `showProcessTrail`, `submitOnReturn`, `redactSecrets` (booleans) and `textScale`
 (0.85–1.4). Provider and behavior settings are reloaded before the next question, so
 an endpoint or model fix does not require a relaunch. Restart Vervellum to apply a new
 `textScale`. A malformed edit leaves the last valid settings in use.
@@ -365,10 +365,11 @@ page reading also contacts up to three pages for One pass, or eight shared
 between pasted links and search results for Deep rounds and Agent loop; reader-service
 mode sends those URLs to the configured reader instead. Threads and preferences stay
 on your machine. API keys live in the Keychain on macOS. Linux reads explicit
-environment keys first, then the keyring, then an unencrypted mode-0600 file. On macOS,
-text captured by the selection shortcut or pasted into the composer is scanned for
-credential-shaped values before it reaches the composer, and you're told how many were
-removed. See [PRIVACY.md](PRIVACY.md) for the complete per-stage account.
+environment keys first, then the keyring, then an unencrypted mode-0600 file. Text
+pasted into the composer is scanned for credential-shaped values before it reaches the
+composer, and you're told how many were removed; on macOS the same scan covers text
+captured by the selection shortcut. See [PRIVACY.md](PRIVACY.md) for the complete
+per-stage account.
 
 ## Distribution
 

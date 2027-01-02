@@ -19,6 +19,75 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testInsertedPasteReplacesTheSelectionAtTheCaret() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+
+        gtk_text_buffer_set_text(buffer, "abcdef", -1)
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 4)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+
+        GTK.insertText(view, "X")
+        XCTAssertEqual(GTK.text(of: view), "aXef",
+                       "a paste replaces the selection rather than bracketing it")
+
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 3)
+        gtk_text_buffer_place_cursor(buffer, &end)
+        GTK.insertText(view, "Y")
+        XCTAssertEqual(GTK.text(of: view), "aXeYf",
+                       "with no selection a paste lands at the caret")
+    }
+
+    /// A clipboard answer can arrive after the reader has typed or selected something
+    /// else. The guard must then lose the paste, never the newer composer state.
+    func testDelayedPasteGuardRefusesChangedComposer() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+
+        gtk_text_buffer_set_text(buffer, "abcdef", -1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 4)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+        let unchanged = GTK.composerSnapshot(view)
+        XCTAssertTrue(GTK.insertTextIfUnchanged(view, "X", expected: unchanged))
+        XCTAssertEqual(GTK.text(of: view), "aXef",
+                       "an unchanged composer is the paste's original target")
+
+        gtk_text_buffer_set_text(buffer, "abcdef", -1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 4)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+        let beforeSelectionChange = GTK.composerSnapshot(view)
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 2)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 5)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+        XCTAssertFalse(GTK.insertTextIfUnchanged(view, "X", expected: beforeSelectionChange))
+        XCTAssertEqual(GTK.text(of: view), "abcdef",
+                       "a newer selection must not be deleted by the older paste")
+
+        gtk_text_buffer_get_iter_at_offset(buffer, &start, 1)
+        gtk_text_buffer_get_iter_at_offset(buffer, &end, 4)
+        gtk_text_buffer_select_range(buffer, &start, &end)
+        let beforeEdit = GTK.composerSnapshot(view)
+        gtk_text_buffer_set_text(buffer, "abcxef", -1)
+        XCTAssertFalse(GTK.insertTextIfUnchanged(view, "X", expected: beforeEdit))
+        XCTAssertEqual(GTK.text(of: view), "abcxef",
+                       "even a same-length edit makes the delayed paste stale")
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

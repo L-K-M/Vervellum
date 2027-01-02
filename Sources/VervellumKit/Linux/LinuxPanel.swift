@@ -50,6 +50,10 @@ final class LinuxPanel {
     private var chosenSuggestion: Int?
     /// Whether Escape closed the list. Typing opens it again.
     private var suggestionsDismissed = false
+    /// The paste-redaction count, above the composer while the words it belongs to
+    /// are still there. Hidden when there is nothing to say: an always-visible empty
+    /// label still takes vertical space in GTK.
+    private let redactionLabel: GTK.Widget
     /// The row the four level buttons live in.
     private let levelBox: GTK.Widget
     /// The buttons themselves, in ladder order, built once and then retitled in place.
@@ -79,11 +83,20 @@ final class LinuxPanel {
     /// turn to refer to it, and the store is swept by reachability — see
     /// `PendingAttachment`. `ask` writes them at the moment a turn exists.
     private var pendingAttachments: [PendingAttachment] = []
+    /// A generation count for the composer state those attachments belong to. The
+    /// clipboard answers asynchronously, and an exact list snapshot cannot be the
+    /// guard: two image pastes started back-to-back would otherwise invalidate each
+    /// other when the first one landed. This advances only when the user or the
+    /// session edits that state — not when an in-flight paste is applied — so those
+    /// pastes can land in order while a removal, submit, clear, or drop makes the
+    /// rest stale.
+    private var pendingAttachmentRevision = 0
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
     /// Whether an input method is holding text in the composer that is not committed yet.
     private var isComposing = false
+    private var draftRevision = 0
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
     /// Avoid repeating the same malformed-settings notice for every question.
@@ -125,6 +138,7 @@ final class LinuxPanel {
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
+        redactionLabel = GTK.markupLabel("")
         levelBox = GTK.horizontalBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
         // Created without a handler: `wireComposer` attaches the real one once `self`
@@ -249,6 +263,9 @@ final class LinuxPanel {
         GTK.append(footer, statusLabel)
         GTK.append(footer, queueBox)
         GTK.append(footer, attachmentBox)
+        gtk_widget_set_visible(redactionLabel, 0)
+        gtk_label_set_xalign(vv_label(redactionLabel), 0)
+        GTK.append(footer, redactionLabel)
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
@@ -342,13 +359,23 @@ final class LinuxPanel {
             // should not have said otherwise on the way in.
             return self.receive(dropped)
         }
+        // The text view's keybinding signal is the paste boundary, not Ctrl-V itself:
+        // it also covers Shift-Insert, a context-menu paste and a programmatic emission,
+        // and stopping it before the default handler is what prevents an unredacted
+        // copy from racing the asynchronous read below.
         GTK.onPreeditChanged(composer) { [weak self] text in self?.isComposing = !text.isEmpty }
-        GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
+        GTK.onPasteClipboard(composer) { [weak self] in
+            guard let self else { return false }
+            return self.interceptClipboardPaste()
+        }
+        GTK.observeKeys(composer) { [weak self] keyval, modifiers in
             guard let self else { return false }
             // This handler sees a key before the input method does. While one is composing,
             // Return accepts a candidate and Escape drops it. Taking either here sent the
             // question without the word being written, or cleared the draft around it.
             guard !self.isComposing else { return false }
+            if !GTK.hasControl(modifiers), !GTK.hasShift(modifiers), !GTK.hasAlt(modifiers),
+               self.handleSuggestionKey(keyval) { return true }
             if GTK.isEscape(keyval) {
                 // The order a user expects to be able to undo things: leave the
                 // history list, then clear a draft and whatever is attached to it,
@@ -368,38 +395,12 @@ final class LinuxPanel {
                     // With the draft, because they are one composer: an Escape that
                     // emptied the field and left a screenshot attached would send it
                     // with the next question.
+                    self.notePendingAttachmentTargetEdited()
                     self.pendingAttachments = []
+                    self.clearRedactionNotice()
                     self.renderAttachments()
                 }
                 return true
-            }
-            // Control-V, but only when the clipboard is carrying something a text view
-            // cannot show. `readClipboard` answers false for text, and the key then goes
-            // to GTK, which pastes it exactly as it always did.
-            //
-            // Text wins outright, which is a decision and not an oversight. Browsers and
-            // office suites put a text or HTML flavour on the clipboard *beside* a copied
-            // picture, so preferring the image would turn "copy this paragraph" into "attach
-            // a screenshot of it" — a paste that silently does something else is worse than
-            // one that cannot reach a flavour. Dragging the image instead is unaffected: a
-            // drop offers files and textures alone.
-            if GTK.shouldInterceptPaste(shortcutMatches: pasteShortcutMatches,
-                                        controlPressed: GTK.hasControl(modifiers),
-                                        shiftPressed: GTK.hasShift(modifiers)) {
-                return GTK.readClipboard(self.composer) { [weak self] dropped in
-                    guard let self else { return }
-                    guard let dropped else {
-                        // The key was taken — the clipboard said it was holding a file
-                        // or a picture — and then the read produced nothing: it changed
-                        // under us, or what it held could not be encoded. Said out loud,
-                        // because a Ctrl-V that does nothing at all is the worst of the
-                        // three outcomes.
-                        self.appendNotice("The clipboard's contents could not be read. "
-                                          + "Try copying it again.")
-                        return
-                    }
-                    self.receive(dropped)
-                }
             }
             guard GTK.isReturn(keyval) else { return false }
             // Shift- and Alt-Return always break a line, whichever way the
@@ -422,6 +423,114 @@ final class LinuxPanel {
         }
     }
 
+    /// Claims one paste-clipboard emission when the clipboard's offer makes it ours.
+    ///
+    /// The route has to be chosen synchronously: claiming the signal is what suppresses
+    /// GTK's own paste, while the contents themselves are read asynchronously afterwards.
+    /// If the clipboard changes underneath that read, the paste is refused rather than
+    /// handed back to GTK. That is deliberately stricter for text: the signal is already
+    /// stopped, and a native retry of it would insert the words without the redactor.
+    private func interceptClipboardPaste() -> Bool {
+        switch Self.pasteRoute(files: GTK.clipboardHasFiles(composer),
+                               text: GTK.clipboardHasText(composer),
+                               image: GTK.clipboardHasTexture(composer),
+                               redactText: environment.preferences.redactSecrets) {
+        case .attachment:
+            let expectedThread = active.id
+            let expectedRevision = pendingAttachmentRevision
+            return GTK.readClipboard(composer) { [weak self] dropped in
+                guard let self else { return }
+                // The target check comes before even a failure notice: notices are
+                // turns in the active conversation, so a delayed one would otherwise
+                // be written into whichever thread happens to be on screen. A changed
+                // attachment state is likewise a newer user action; the old paste is
+                // dropped rather than reordered after it.
+                guard Self.delayedAttachmentPasteApplies(
+                    expectedThread: expectedThread,
+                    currentThread: self.active.id,
+                    expectedRevision: expectedRevision,
+                    currentRevision: self.pendingAttachmentRevision)
+                else { return }
+                guard let dropped else {
+                    // The paste was taken — the clipboard said it was holding a file
+                    // or a picture — and then the read produced nothing: it changed
+                    // under us, or what it held could not be encoded. Said out loud,
+                    // because a paste that does nothing at all is the worst outcome.
+                    self.appendNotice("The clipboard's contents could not be read. "
+                                      + "Try copying it again.")
+                    return
+                }
+                self.receive(dropped, countsAsTargetEdit: false)
+            }
+        case .text:
+            let revision = draftRevision
+            let expectedComposer = GTK.composerSnapshot(composer)
+            let expectedThread = active.id
+            return GTK.readClipboardText(composer) { [weak self] pasted in
+                guard let self else { return }
+                // Identical drafts — two empty composers especially — make the buffer
+                // snapshot insufficient on its own. A paste belongs to the thread whose
+                // draft was showing when the keybinding fired; after a switch there is
+                // no correct place even for its failure notice, so it is dropped.
+                guard revision == self.draftRevision, Self.delayedPasteApplies(expectedThread: expectedThread,
+                                               currentThread: self.active.id)
+                else { return }
+                guard let pasted else {
+                    self.appendNotice("The clipboard's text could not be read. "
+                                      + "Try copying it again.")
+                    return
+                }
+                // Redact before insertion, not before sending: the reader has to be
+                // able to see what will leave the machine and correct a false positive.
+                let result = SecretRedactor.redact(pasted)
+                guard GTK.insertTextIfUnchanged(self.composer, result.text,
+                                                expected: expectedComposer)
+                else {
+                    self.appendNotice("The composer changed before the paste arrived, "
+                                      + "so nothing was inserted.")
+                    return
+                }
+                if result.didRedact { self.showRedactionNotice(count: result.redactionCount) }
+            }
+        case .none:
+            return false
+        }
+    }
+
+    /// Which half of the clipboard a paste intercepts. Kept pure because the precedence
+    /// is a privacy boundary as well as a usability rule: text can be redacted only if
+    /// the text route wins over an accompanying image, and a copied file must never be
+    /// mistaken for its `file://` serialization.
+    enum PasteRoute {
+        case attachment
+        case text
+        case none
+    }
+
+    /// Thread identity is part of a delayed paste's target because the composer is one
+    /// shared widget: unlike the buffer snapshot, it cannot be coincidentally equal in
+    /// two empty or identical drafts. Kept pure so that boundary stays testable.
+    static func delayedPasteApplies(expectedThread: UUID, currentThread: UUID) -> Bool {
+        expectedThread == currentThread
+    }
+
+    /// The target of an attachment paste is both the conversation and the composer
+    /// state its count was read against. The revision rather than the attachment
+    /// array itself leaves consecutive clipboard pastes composable — see the property
+    /// above — while still making edits between offer and answer invalidate it.
+    static func delayedAttachmentPasteApplies(expectedThread: UUID, currentThread: UUID,
+                                              expectedRevision: Int, currentRevision: Int) -> Bool {
+        delayedPasteApplies(expectedThread: expectedThread, currentThread: currentThread)
+            && expectedRevision == currentRevision
+    }
+
+    static func pasteRoute(files: Bool, text: Bool, image: Bool, redactText: Bool) -> PasteRoute {
+        if files { return .attachment }
+        if text { return redactText ? .text : .none }
+        if image { return .attachment }
+        return .none
+    }
+
     // MARK: Actions
 
     private func newThread() {
@@ -430,8 +539,15 @@ final class LinuxPanel {
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
         activate(makeSession(thread: ResearchThread()))
+        clearComposerAndAttachments()
+        gtk_widget_grab_focus(composer)
+    }
+
+    private func clearComposerAndAttachments() {
         GTK.setText(composer, "")
+        notePendingAttachmentTargetEdited()
         pendingAttachments = []
+        clearRedactionNotice()
         renderAttachments()
     }
 
@@ -466,26 +582,30 @@ final class LinuxPanel {
             return
         }
 
+        // The words are leaving the composer now, so the caution that belonged to
+        // typing them has done its job — whatever happens next, it must not follow
+        // the next draft.
+        clearRedactionNotice()
         switch ComposerCommand.parse(text) {
         case .none:
             return
         case .newThread:
             newThread()
         case .showHelp:
-            GTK.setText(composer, "")
+            clearComposerAndAttachments()
             appendNotice(ComposerCommand.helpText(
                 legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
         case .openSettings:
-            GTK.setText(composer, "")
+            clearComposerAndAttachments()
             appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
                          + "Edit it and the next question reloads provider and behavior settings. "
                          + "Restart Vervellum to apply a new text size.")
         case .openHistory:
-            GTK.setText(composer, "")
+            clearComposerAndAttachments()
             showsHistory = true
             render()
         case .copyLastAnswer:
-            GTK.setText(composer, "")
+            clearComposerAndAttachments()
             // The same text macOS puts on the pasteboard: the last turn's plain-text
             // transcript, not a selection the reader has no practical way to make in
             // a GTK label.
@@ -496,7 +616,7 @@ final class LinuxPanel {
             GTK.setClipboardText(composer, last.transcript)
             appendNotice("Copied the answer.")
         case .selectModel(let name):
-            GTK.setText(composer, "")
+            clearComposerAndAttachments()
             selectModel(named: name)
         case .ask(let question, let level):
             if let message = AttachmentIntake.submissionNotice(for: pendingAttachments) {
@@ -522,6 +642,7 @@ final class LinuxPanel {
             scrollToNewest = true
             // A question asked from the history view is the reader leaving it — the
             // thread they were reading stays in the archive unchanged.
+            let wasShowingHistory = showsHistory
             showsHistory = false
             let attachments = takePendingAttachments()
             GTK.setText(composer, "")
@@ -536,9 +657,14 @@ final class LinuxPanel {
                 // Parsing strips the level. Retrying "/direct /help" as "/help"
                 // would run a local command instead of asking the question.
                 GTK.setText(composer, draft)
+                notePendingAttachmentTargetEdited()
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
+                if wasShowingHistory {
+                    showsHistory = true
+                    render()
+                }
             }
         }
     }
@@ -627,6 +753,7 @@ final class LinuxPanel {
             let returned = questions.map(\.question).joined(separator: "\n\n")
             let typed = GTK.text(of: self.composer).trimmingCharacters(in: .whitespacesAndNewlines)
             GTK.setText(self.composer, typed.isEmpty ? returned : typed + "\n\n" + returned)
+            self.notePendingAttachmentTargetEdited()
             self.pendingAttachments.append(contentsOf: questions.flatMap(\.attachments))
             self.renderAttachments()
         }
@@ -668,7 +795,8 @@ final class LinuxPanel {
     /// - Returns: whether anything was attached, which a drop answers to its source and
     ///   a paste has no use for.
     @discardableResult
-    private func receive(_ dropped: GTK.Dropped) -> Bool {
+    private func receive(_ dropped: GTK.Dropped, countsAsTargetEdit: Bool = true) -> Bool {
+        if countsAsTargetEdit { notePendingAttachmentTargetEdited() }
         let existing = pendingAttachments.count
         let outcome: AttachmentIntake.Outcome
         switch dropped {
@@ -704,14 +832,10 @@ final class LinuxPanel {
     private func wireSuggestions() {
         GTK.onTextChanged(composer) { [weak self] in
             guard let self else { return }
+            self.draftRevision &+= 1
             self.chosenSuggestion = nil
             self.suggestionsDismissed = false
             self.renderSuggestions()
-        }
-        // A controller of its own. The newest one on a widget runs first, so the list takes
-        // its keys before the composer reads Return as asking and Escape as clearing.
-        GTK.observeKeys(composer) { [weak self] keyval, _, _ in
-            self?.handleSuggestionKey(keyval) ?? false
         }
         renderSuggestions()
     }
@@ -780,11 +904,20 @@ final class LinuxPanel {
     /// sending and retrying different: a sent question takes the files with it, a retried
     /// one brings its own and leaves these where they are.
     private func takePendingAttachments() -> [PendingAttachment] {
+        notePendingAttachmentTargetEdited()
         defer {
             pendingAttachments = []
             renderAttachments()
         }
         return pendingAttachments
+    }
+
+    /// Marks user-visible attachment state as newer than any clipboard read already
+    /// in flight. Centralised because the counter means nothing if one mutation path
+    /// forgets it; a delayed paste deliberately does not call this, or two pastes
+    /// started together would cancel each other.
+    private func notePendingAttachmentTargetEdited() {
+        pendingAttachmentRevision += 1
     }
 
     /// Draws one row per attached file, with a way to take each one off again.
@@ -806,6 +939,7 @@ final class LinuxPanel {
             let id = pending.id
             GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
                 guard let self else { return }
+                self.notePendingAttachmentTargetEdited()
                 self.pendingAttachments.removeAll { $0.id == id }
                 self.renderAttachments()
             })
@@ -854,6 +988,23 @@ final class LinuxPanel {
         let button = GTK.button("✕", action)
         GTK.setAccessibleLabel("Remove \(name) attachment", on: button)
         return button
+    }
+
+    /// The exact sentence beside the composer after a paste removed credentials.
+    /// Separate so pluralisation is testable without standing up a GTK clipboard.
+    static func redactionNotice(count: Int) -> String {
+        "\(count) credential-shaped value\(count == 1 ? "" : "s") removed from the text."
+    }
+
+    private func showRedactionNotice(count: Int) {
+        GTK.setMarkup(redactionLabel,
+                      "<span size=\"small\" foreground=\"#9a6a10\">"
+                      + Self.redactionNotice(count: count) + "</span>")
+        gtk_widget_set_visible(redactionLabel, 1)
+    }
+
+    private func clearRedactionNotice() {
+        gtk_widget_set_visible(redactionLabel, 0)
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —

@@ -73,19 +73,35 @@ enum GTK {
     /// `true` stops the key reaching the widget underneath, which is how Return sends a
     /// question instead of also inserting a newline.
     static func onKeyPressed(_ controller: UnsafeMutableRawPointer,
-                             _ handler: @escaping (_ keyval: UInt32, _ modifiers: UInt32,
-                                                   _ pasteShortcutMatches: Bool) -> Bool) {
+                             _ handler: @escaping (_ keyval: UInt32, _ modifiers: UInt32) -> Bool) {
         let box = Unmanaged.passRetained(KeyBox(handler)).toOpaque()
         let trampoline: @convention(c) (UnsafeMutableRawPointer?, guint, guint, GdkModifierType,
-                                        UnsafeMutableRawPointer?) -> gboolean = { controller, keyval, _, state, data in
-            guard let controller, let data else { return 0 }
-            let pasteShortcutMatches = vv_key_controller_matches_paste(controller) != 0
+                                        UnsafeMutableRawPointer?) -> gboolean = { _, keyval, _, state, data in
+            guard let data else { return 0 }
             let handled = Unmanaged<KeyBox>.fromOpaque(data).takeUnretainedValue()
-                .call(UInt32(keyval), UInt32(state.rawValue), pasteShortcutMatches)
+                .call(UInt32(keyval), UInt32(state.rawValue))
             return handled ? 1 : 0
         }
         vv_connect(controller, "key-pressed",
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseKeyBox)
+    }
+
+    /// Connects `GtkTextView`'s "paste-clipboard" keybinding signal.
+    ///
+    /// The handler answers whether it claimed the paste. A yes stops the signal before
+    /// GTK's default handler — which documentation guarantees runs after handlers added
+    /// with `g_signal_connect` — so the asynchronous clipboard read does not race a
+    /// second, unredacted insertion. A no leaves the default paste untouched, which is
+    /// what the redaction preference's off state requires.
+    static func onPasteClipboard(_ widget: Widget, _ handler: @escaping () -> Bool) {
+        let box = Unmanaged.passRetained(PasteBox(handler)).toOpaque()
+        let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void = { instance, data in
+            guard let instance, let data else { return }
+            let claimed = Unmanaged<PasteBox>.fromOpaque(data).takeUnretainedValue().call()
+            if claimed { vv_stop_emission(instance, "paste-clipboard") }
+        }
+        vv_connect(UnsafeMutableRawPointer(widget), "paste-clipboard",
+                   unsafeBitCast(trampoline, to: GCallback.self), box, releasePasteBox)
     }
 
     /// Connects a `GSimpleAction`'s "activate".
@@ -181,19 +197,35 @@ enum GTK {
         gdk_clipboard_set_text(clipboard, text)
     }
 
+    static func clipboardHasFiles(_ widget: Widget) -> Bool {
+        guard let clipboard = vv_widget_clipboard(widget) else { return false }
+        return vv_clipboard_has_files(clipboard) != 0
+    }
+
+    static func clipboardHasText(_ widget: Widget) -> Bool {
+        guard let clipboard = vv_widget_clipboard(widget) else { return false }
+        return vv_clipboard_has_text(clipboard) != 0
+    }
+
+    static func clipboardHasTexture(_ widget: Widget) -> Bool {
+        guard let clipboard = vv_widget_clipboard(widget) else { return false }
+        return vv_clipboard_has_texture(clipboard) != 0
+    }
+
     /// Reads the clipboard for something to attach, and calls back on the main loop.
     ///
     /// Files win, then words, then pictures — the order the pasteboard uses, decided
     /// here for the same reasons.
     ///
     /// Text is answered by returning false *without calling the handler*: the caller
-    /// reads that as "not mine" and lets GTK paste the words itself. A clipboard
+    /// reads that as "not mine" and either lets GTK paste the words itself or sends
+    /// them down the explicit redacting text read below. A clipboard
     /// carrying a web page's words *and* its picture is a copy of the words.
     ///
     /// But not when it is carrying a file. A file manager offers the copied file as
     /// `text/uri-list` *and* as text — GDK will serialise a file list into a string for
     /// anyone who asks for one, which is what `has_text` asks — so a text-first guard
-    /// answers yes for the commonest way there is to paste a file, and Ctrl-V drops
+    /// answers yes for the commonest way there is to paste a file, and the paste drops
     /// `file:///home/…` into the question instead of attaching anything. Nothing about
     /// the words-over-picture rule argues for words over a file, and the macOS side has
     /// always read it the other way round.
@@ -241,6 +273,33 @@ enum GTK {
         // for the callback contract above, rather than a defensive branch here.
         case (false, _): vv_clipboard_read_texture(clipboard, callback, box)
         }
+        return true
+    }
+
+    /// Reads plain text from the clipboard, and calls back on the main loop.
+    ///
+    /// This is separate from `readClipboard` because that function deliberately leaves
+    /// text to the text view. Paste redaction cannot work after the fact — the words
+    /// have to be scanned before they enter the composer — so a clipboard whose winning
+    /// flavour is text is read explicitly when the caller has decided to intercept it.
+    /// False means there was no text to claim and GTK's default paste should run.
+    static func readClipboardText(_ widget: Widget, _ handler: @escaping (String?) -> Void) -> Bool {
+        guard let clipboard = vv_widget_clipboard(widget),
+              vv_clipboard_has_text(clipboard) != 0
+        else { return false }
+
+        // The same once-only asynchronous contract as `readClipboard`: the box is
+        // retained exactly until GLib's guaranteed single callback consumes it.
+        let box = Unmanaged.passRetained(ClipboardTextBox(handler)).toOpaque()
+        let callback: GAsyncReadyCallback = { source, result, data in
+            guard let data else { return }
+            let handler = Unmanaged<ClipboardTextBox>.fromOpaque(data).takeRetainedValue().call
+            guard let source, let result, let raw = vv_clipboard_read_text_finish(source, result)
+            else { return handler(nil) }
+            defer { g_free(raw) }
+            handler(String(cString: raw))
+        }
+        vv_clipboard_read_text(clipboard, callback, box)
         return true
     }
 
@@ -307,8 +366,8 @@ enum GTK {
     }
 
     private final class KeyBox {
-        let call: (UInt32, UInt32, Bool) -> Bool
-        init(_ call: @escaping (UInt32, UInt32, Bool) -> Bool) { self.call = call }
+        let call: (UInt32, UInt32) -> Bool
+        init(_ call: @escaping (UInt32, UInt32) -> Bool) { self.call = call }
     }
     private static let releaseKeyBox: GClosureNotify = { data, _ in
         guard let data else { return }
@@ -322,6 +381,20 @@ enum GTK {
     private static let releaseTextBox: GClosureNotify = { data, _ in
         guard let data else { return }
         Unmanaged<TextBox>.fromOpaque(data).release()
+    }
+
+    private final class PasteBox {
+        let call: () -> Bool
+        init(_ call: @escaping () -> Bool) { self.call = call }
+    }
+    private static let releasePasteBox: GClosureNotify = { data, _ in
+        guard let data else { return }
+        Unmanaged<PasteBox>.fromOpaque(data).release()
+    }
+
+    private final class ClipboardTextBox {
+        let call: (String?) -> Void
+        init(_ call: @escaping (String?) -> Void) { self.call = call }
     }
 
     private final class LinkBox {
@@ -551,6 +624,69 @@ enum GTK {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
     }
 
+    /// The composer state a delayed paste is allowed to land in.
+    ///
+    /// GTK's clipboard answer is asynchronous, so the text and selection at callback
+    /// time may no longer be the ones the paste was aimed at. The whole text is part of
+    /// the snapshot because the buffer exposes no revision counter; a same-length edit
+    /// is still an edit, and a paste may not delete or displace it.
+    struct ComposerSnapshot: Equatable {
+        let text: String
+        let insertionOffset: Int
+        let selectionStart: Int?
+        let selectionEnd: Int?
+    }
+
+    static func composerSnapshot(_ view: Widget) -> ComposerSnapshot {
+        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        var insertion = GtkTextIter()
+        if let mark = gtk_text_buffer_get_insert(buffer) {
+            gtk_text_buffer_get_iter_at_mark(buffer, &insertion, mark)
+        }
+        var start = GtkTextIter()
+        var end = GtkTextIter()
+        let hasSelection = gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0
+        return ComposerSnapshot(
+            text: text(of: view),
+            insertionOffset: Int(gtk_text_iter_get_offset(&insertion)),
+            selectionStart: hasSelection ? Int(gtk_text_iter_get_offset(&start)) : nil,
+            selectionEnd: hasSelection ? Int(gtk_text_iter_get_offset(&end)) : nil)
+    }
+
+    /// Inserts only if the composer is exactly as it was when the paste began.
+    ///
+    /// Restoring an old selection instead would be worse: typing that happened while the
+    /// clipboard answered is the user's newest edit, and moving the caret back across it
+    /// can still delete or displace work. A stale paste is refused; the clipboard is
+    /// intact and the reader can paste again deliberately.
+    static func insertTextIfUnchanged(_ view: Widget, _ value: String,
+                                      expected: ComposerSnapshot) -> Bool {
+        guard composerSnapshot(view) == expected else { return false }
+        insertText(view, value)
+        return true
+    }
+
+    /// Inserts text as a paste would: replacing any selection, at the caret, with the
+    /// caret left after it and scrolled into view.
+    ///
+    /// Needed only because a redacted paste cannot be handed back to GTK — the text
+    /// view has no hook that lets the words be changed on the way in. It is kept as
+    /// close to the widget's own paste as GTK exposes, rather than becoming a second
+    /// editing implementation.
+    static func insertText(_ view: Widget, _ value: String) {
+        let textView = vv_text_view(view)
+        let buffer = gtk_text_view_get_buffer(textView)
+        let editable = gtk_text_view_get_editable(textView)
+        // One user action: replacing a selection is otherwise half a paste to undo.
+        gtk_text_buffer_begin_user_action(buffer)
+        gtk_text_buffer_delete_selection(buffer, 1, editable)
+        gtk_text_buffer_insert_interactive_at_cursor(buffer, value, -1, editable)
+        gtk_text_buffer_end_user_action(buffer)
+        if let insertion = gtk_text_buffer_get_insert(buffer) {
+            gtk_text_view_scroll_mark_onscreen(textView, insertion)
+        }
+    }
+
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new_with_label(title)!
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
@@ -572,7 +708,7 @@ enum GTK {
 
     /// Attaches a key controller in the default bubble phase.
     static func observeKeys(_ widget: Widget,
-                            _ handler: @escaping (UInt32, UInt32, Bool) -> Bool) {
+                            _ handler: @escaping (UInt32, UInt32) -> Bool) {
         let controller = gtk_event_controller_key_new()!
         onKeyPressed(UnsafeMutableRawPointer(controller), handler)
         gtk_widget_add_controller(widget, controller)
@@ -595,14 +731,6 @@ enum GTK {
         case GDK_KEY_Down, GDK_KEY_KP_Down: return false
         default: return nil
         }
-    }
-    /// Intercepts plain Control-V only. `shortcutMatches` comes from GDK's event matcher,
-    /// which understands keyboard groups; the explicit modifier checks preserve
-    /// Control-Shift-V as a distinct gesture even when Caps Lock changes the keyval.
-    static func shouldInterceptPaste(shortcutMatches: Bool,
-                                     controlPressed: Bool,
-                                     shiftPressed: Bool) -> Bool {
-        shortcutMatches && controlPressed && !shiftPressed
     }
     static func hasShift(_ modifiers: UInt32) -> Bool { modifiers & vv_mask_shift() != 0 }
     static func hasControl(_ modifiers: UInt32) -> Bool { modifiers & vv_mask_control() != 0 }
