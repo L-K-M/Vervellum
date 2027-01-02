@@ -701,16 +701,23 @@ final class LinuxPanel {
     }
 
     static func attachmentRemovalLabel(for name: String) -> String {
-        "Remove \(name) attachment"
+        "Remove \(flattened(name)) attachment"
     }
 
     static func queuedQuestionRemovalLabel(for question: String) -> String {
-        let flattened = question.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return "Remove queued question: \(String(flattened.prefix(80)))"
+        let text = flattened(question)
+        return text.isEmpty
+            ? "Remove queued question"
+            : "Remove queued question: \(String(text.prefix(80)))"
     }
 
     static func historyDeletionLabel(for title: String) -> String {
-        "Delete thread \(title)"
+        let text = flattened(title)
+        return text.isEmpty ? "Delete thread" : "Delete thread: \(text)"
+    }
+
+    private static func flattened(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
     /// The attachment-named facade kept for the lifecycle test and existing callers.
@@ -718,6 +725,19 @@ final class LinuxPanel {
     static func attachmentRemovalButton(named name: String,
                                         action: @escaping () -> Void) -> GTK.Widget {
         removalButton(accessibleName: attachmentRemovalLabel(for: name), action: action)
+    }
+
+    struct RetryControlState: Equatable {
+        var sensitive: Bool
+        var tooltip: String
+    }
+
+    static func retryControlState(isRunning: Bool) -> RetryControlState {
+        RetryControlState(
+            sensitive: !isRunning,
+            tooltip: isRunning
+                ? "Wait for the current question to finish or stop it before retrying."
+                : "Ask this question again")
     }
 
     /// A message from the panel itself — `/help`, or a command this platform lacks —
@@ -974,10 +994,9 @@ final class LinuxPanel {
                 self.active.retry(turn.id)
             }
             gtk_widget_set_halign(retry, GTK_ALIGN_START)
-            gtk_widget_set_sensitive(retry, active.isRunning ? 0 : 1)
-            gtk_widget_set_tooltip_text(retry, active.isRunning
-                ? "Wait for the current question to finish or stop it before retrying."
-                : "Ask this question again")
+            let retryState = Self.retryControlState(isRunning: active.isRunning)
+            gtk_widget_set_sensitive(retry, retryState.sensitive ? 1 : 0)
+            gtk_widget_set_tooltip_text(retry, retryState.tooltip)
             GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {

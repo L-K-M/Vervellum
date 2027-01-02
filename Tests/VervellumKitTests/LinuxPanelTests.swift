@@ -42,11 +42,25 @@ final class LinuxPanelTests: XCTestCase {
 
     func testIconOnlyRemoveActionsNameTheirTarget() {
         XCTAssertEqual(LinuxPanel.historyDeletionLabel(for: "What changed?"),
-                       "Delete thread What changed?")
+                       "Delete thread: What changed?")
+        XCTAssertEqual(LinuxPanel.historyDeletionLabel(for: "  First\nsecond  "),
+                       "Delete thread: First second")
+        XCTAssertEqual(LinuxPanel.historyDeletionLabel(for: " \n "), "Delete thread")
         XCTAssertEqual(LinuxPanel.queuedQuestionRemovalLabel(for: "First line\nsecond   line"),
                        "Remove queued question: First line second line")
+        XCTAssertEqual(LinuxPanel.queuedQuestionRemovalLabel(for: " \n "),
+                       "Remove queued question")
         XCTAssertEqual(LinuxPanel.attachmentRemovalLabel(for: "report.pdf"),
                        "Remove report.pdf attachment")
+    }
+
+    func testRetryControlTracksRunningState() {
+        XCTAssertEqual(LinuxPanel.retryControlState(isRunning: false),
+                       LinuxPanel.RetryControlState(sensitive: true,
+                                                    tooltip: "Ask this question again"))
+        let busy = LinuxPanel.retryControlState(isRunning: true)
+        XCTAssertFalse(busy.sensitive)
+        XCTAssertTrue(busy.tooltip.contains("current question"))
     }
 
     /// The in-place repaint admits exactly one shape of change — the same answer plus
