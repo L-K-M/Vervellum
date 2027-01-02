@@ -280,7 +280,44 @@ final class LinuxPanel {
         GTK.setMarkup(levelSummary, GTK.escape(selected.summary + " " + selected.cost(settings)))
     }
 
+    /// The panel-wide Escape: leave the history list, then clear a draft and
+    /// whatever is attached to it, then close.
+    ///
+    /// A user expects the order: first back out of the list they were reading,
+    /// then clear a draft, then close. Closing on the first press would throw
+    /// away both a half-typed question and the list they were reading.
+    private func handleEscape() -> Bool {
+        if self.showsHistory {
+            self.showsHistory = false
+            self.render()
+            return true
+        }
+        // Escape clears a draft first and only then closes, so a half-typed
+        // question is never thrown away by a reflex key press.
+        if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
+            gtk_widget_set_visible(self.window, 0)
+        } else {
+            GTK.setText(self.composer, "")
+            // With the draft, because they are one composer: an Escape that
+            // emptied the field and left a screenshot attached would send it
+            // with the next question.
+            self.pendingAttachments = []
+            self.renderAttachments()
+        }
+        return true
+    }
+
     private func wireComposer() {
+        // Escape is handled at the window level, so it works from any widget,
+        // not only when the composer has focus.
+        GTK.observeKeys(window) { [weak self] keyval, _, _ in
+            guard let self else { return false }
+            if GTK.isEscape(keyval) {
+                _ = self.handleEscape()
+                return true
+            }
+            return false
+        }
         GTK.onSignal(UnsafeMutableRawPointer(sendButton), "clicked") { [weak self] in
             self?.submitOrStop()
         }
@@ -300,30 +337,9 @@ final class LinuxPanel {
         }
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
-            if GTK.isEscape(keyval) {
-                // The order a user expects to be able to undo things: leave the
-                // history list, then clear a draft and whatever is attached to it,
-                // then close. Closing on the first press would throw away both a
-                // half-typed question and the list they were reading.
-                if self.showsHistory {
-                    self.showsHistory = false
-                    self.render()
-                    return true
-                }
-                // Escape clears a draft first and only then closes, so a half-typed
-                // question is never thrown away by a reflex key press.
-                if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
-                    gtk_widget_set_visible(self.window, 0)
-                } else {
-                    GTK.setText(self.composer, "")
-                    // With the draft, because they are one composer: an Escape that
-                    // emptied the field and left a screenshot attached would send it
-                    // with the next question.
-                    self.pendingAttachments = []
-                    self.renderAttachments()
-                }
-                return true
-            }
+            // Escape is handled at the window level, so it works from any widget;
+            // here only the composer's own keys are claimed.
+            if GTK.isEscape(keyval) { return false }
             // Control-V, but only when the clipboard is carrying something a text view
             // cannot show. `readClipboard` answers false for text, and the key then goes
             // to GTK, which pastes it exactly as it always did.
