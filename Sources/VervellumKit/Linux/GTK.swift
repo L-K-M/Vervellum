@@ -493,7 +493,9 @@ enum GTK {
     /// Inserts pasted text at the current caret, replacing any selection as one undo
     /// step. The normal paste path does this inside the text view; scanning a paste
     /// means we must reproduce the same editing semantics after the asynchronous read.
-    /// Returning false leaves a newer selection or draft untouched.
+    /// Returning false leaves a newer selection or draft untouched. A successful
+    /// insertion does not grab focus; the panel's paste-destination guard decides
+    /// whether the composer still owns focus before calling this.
     @discardableResult
     static func insertText(_ text: String, into view: Widget,
                            ifUnchangedSince expected: TextState) -> Bool {
@@ -507,7 +509,6 @@ enum GTK {
                                                gtk_text_buffer_get_insert(buffer))
         }
         gtk_text_buffer_end_user_action(buffer)
-        gtk_widget_grab_focus(view)
         return true
     }
 

@@ -348,22 +348,9 @@ final class LinuxPanel {
                     redactSecrets: redactSecrets
                 ) { [weak self] dropped, redactSecrets in
                     guard let self else { return }
-                    guard let dropped else {
-                        // The key was taken — the clipboard said it was holding a file
-                        // or a picture — and then the read produced nothing: it changed
-                        // under us, or what it held could not be encoded. Said out loud,
-                        // because a Ctrl-V that does nothing at all is the worst of the
-                        // three outcomes.
-                        self.appendNotice("The clipboard's contents could not be read. "
-                                          + "Try copying it again.")
-                        return
-                    }
-                    switch dropped {
-                    case .text(let text):
-                        self.pasteText(text, redact: redactSecrets, target: target)
-                    case .files, .image:
-                        self.receive(dropped)
-                    }
+                    self.finishPaste(dropped,
+                                     redactSecrets: redactSecrets,
+                                     target: target)
                 }
             }
             guard GTK.isReturn(keyval) else { return false }
@@ -652,17 +639,75 @@ final class LinuxPanel {
         appendNotice("\(result.redactionCount) credential-shaped value"
                      + (result.redactionCount == 1 ? "" : "s")
                      + " removed from the text.")
-        let composer = composer
-        GTK.onMainLoop { gtk_widget_grab_focus(composer) }
     }
 
     /// What Ctrl-V was acting on when the asynchronous clipboard read began. A
     /// delayed answer may not delete a newer selection, append to a changed draft, or
-    /// cross into another thread or attachment set.
+    /// cross into another thread, attachment set, or focus owner.
     struct PasteTarget {
         let threadID: UUID
         let attachmentIDs: [UUID]
         let textState: GTK.TextState
+    }
+
+    /// What a current clipboard reply is allowed to do. A stale reply produces no
+    /// completion at all, so its payload and any notice it would have shown both stop
+    /// at the destination check.
+    enum PasteCompletion: Equatable {
+        case text(String, redactSecrets: Bool)
+        case attachment(GTK.Dropped)
+        case unreadable
+    }
+
+    /// Decides a clipboard reply before anything in the panel changes. Focus is part
+    /// of the destination: the composer was focused when Ctrl-V began, and if it lost
+    /// focus while another app answered, applying the reply would either paste into
+    /// the background or pull focus back from where the reader moved it.
+    static func pasteCompletion(
+        _ dropped: GTK.Dropped?,
+        redactSecrets: Bool,
+        target: PasteTarget,
+        threadID: UUID,
+        attachmentIDs: [UUID],
+        composerFocused: Bool
+    ) -> PasteCompletion? {
+        guard composerFocused,
+              threadID == target.threadID,
+              attachmentIDs == target.attachmentIDs else { return nil }
+        guard let dropped else { return .unreadable }
+        switch dropped {
+        case .text(let text):
+            return .text(text, redactSecrets: redactSecrets)
+        case .files, .image:
+            return .attachment(dropped)
+        }
+    }
+
+    private func finishPaste(_ dropped: GTK.Dropped?,
+                             redactSecrets: Bool,
+                             target: PasteTarget) {
+        guard let completion = Self.pasteCompletion(
+            dropped,
+            redactSecrets: redactSecrets,
+            target: target,
+            threadID: active.id,
+            attachmentIDs: pendingAttachments.map(\.id),
+            composerFocused: gtk_widget_has_focus(composer) != 0
+        ) else { return }
+
+        switch completion {
+        case .text(let text, let redactSecrets):
+            pasteText(text, redact: redactSecrets, target: target)
+        case .attachment(let dropped):
+            receive(dropped)
+        case .unreadable:
+            // The key was taken — the clipboard said it was holding a file or a
+            // picture — and then the read produced nothing: it changed under us, or
+            // what it held could not be encoded. Said out loud, because a Ctrl-V that
+            // does nothing at all is the worst of the three outcomes.
+            appendNotice("The clipboard's contents could not be read. "
+                         + "Try copying it again.")
+        }
     }
 
     static func insertPastedText(

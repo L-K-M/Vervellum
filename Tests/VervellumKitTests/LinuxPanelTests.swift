@@ -88,5 +88,100 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertEqual(LinuxPanel.preparedPaste(prose, redact: true),
                        SecretRedactor.Result(text: prose, redactionCount: 0))
     }
+
+    /// A delayed clipboard reply belongs to the thread, attachment row, and focused
+    /// composer that existed when Ctrl-V was pressed. Every payload type, including a
+    /// failed read that would otherwise produce a notice, stops at that guard.
+    func testDelayedPasteCompletionRequiresTheOriginalDestination() {
+        let threadID = UUID()
+        let attachmentID = UUID()
+        let state = GTK.TextState(text: "synthetic draft", selectionStart: 0,
+                                  selectionEnd: 0, cursor: 15)
+        let target = LinuxPanel.PasteTarget(
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            textState: state
+        )
+        let text = GTK.Dropped.text("API_KEY=syntheticvalue123456")
+        let files = GTK.Dropped.files(["/tmp/synthetic-evidence.txt"])
+        let image = GTK.Dropped.image(Data([0x89, 0x50, 0x4E, 0x47]))
+        let replies: [GTK.Dropped?] = [text, files, image, nil]
+
+        for reply in replies {
+            XCTAssertNil(LinuxPanel.pasteCompletion(
+                reply,
+                redactSecrets: true,
+                target: target,
+                threadID: UUID(),
+                attachmentIDs: [attachmentID],
+                composerFocused: true
+            ), "a reply must not cross into another thread")
+            XCTAssertNil(LinuxPanel.pasteCompletion(
+                reply,
+                redactSecrets: true,
+                target: target,
+                threadID: threadID,
+                attachmentIDs: [],
+                composerFocused: true
+            ), "a reply must not attach to a changed draft")
+            XCTAssertNil(LinuxPanel.pasteCompletion(
+                reply,
+                redactSecrets: true,
+                target: target,
+                threadID: threadID,
+                attachmentIDs: [attachmentID, UUID()],
+                composerFocused: true
+            ), "a reply must not attach to an expanded attachment list")
+            XCTAssertNil(LinuxPanel.pasteCompletion(
+                reply,
+                redactSecrets: true,
+                target: target,
+                threadID: threadID,
+                attachmentIDs: [attachmentID],
+                composerFocused: false
+            ), "a reply must not paste in the background or reclaim focus")
+        }
+
+        XCTAssertEqual(LinuxPanel.pasteCompletion(
+            text,
+            redactSecrets: true,
+            target: target,
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            composerFocused: true
+        ), .text("API_KEY=syntheticvalue123456", redactSecrets: true))
+        XCTAssertEqual(LinuxPanel.pasteCompletion(
+            text,
+            redactSecrets: false,
+            target: target,
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            composerFocused: true
+        ), .text("API_KEY=syntheticvalue123456", redactSecrets: false))
+        XCTAssertEqual(LinuxPanel.pasteCompletion(
+            files,
+            redactSecrets: true,
+            target: target,
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            composerFocused: true
+        ), .attachment(files))
+        XCTAssertEqual(LinuxPanel.pasteCompletion(
+            image,
+            redactSecrets: true,
+            target: target,
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            composerFocused: true
+        ), .attachment(image))
+        XCTAssertEqual(LinuxPanel.pasteCompletion(
+            nil,
+            redactSecrets: true,
+            target: target,
+            threadID: threadID,
+            attachmentIDs: [attachmentID],
+            composerFocused: true
+        ), .unreadable)
+    }
 }
 #endif
