@@ -270,7 +270,7 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.contains("href=\"https://one.example.com\""), markup)
         XCTAssertTrue(markup.contains("href=\"https://two.example.com\""), markup)
         XCTAssertTrue(markup.contains(">1</a>,<a href="), markup)
-        XCTAssertTrue(markup.contains(">2</a>,7</span>"), markup)
+        XCTAssertTrue(markup.contains(">2</a>,7]</span>"), markup)
         XCTAssertNil(PangoMarkup.findings([], sources: sources))
     }
 
