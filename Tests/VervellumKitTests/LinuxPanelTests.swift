@@ -28,6 +28,24 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
     }
 
+    /// A stopped turn that searched nothing and wrote no reading still draws its
+    /// trail, because the trail is where "Stopped" is said; its partial paragraph
+    /// otherwise reads as a complete answer that ended mid-sentence.
+    func testAStoppedTurnAlwaysShowsItsTrail() {
+        var stopped = ResearchTurn(question: "Stopped early")
+        stopped.stage = .cancelled
+        stopped.answer = "The Schmidt Pain Index was developed by"
+        XCTAssertTrue(LinuxPanel.showsTrail(for: stopped, preference: true))
+
+        var finished = ResearchTurn(question: "Answered directly")
+        finished.stage = .complete
+        finished.answer = "No search was needed."
+        XCTAssertFalse(LinuxPanel.showsTrail(for: finished, preference: true),
+                       "a finished turn with nothing to say says nothing")
+        XCTAssertFalse(LinuxPanel.showsTrail(for: stopped, preference: false),
+                       "the preference is honoured for every stage")
+    }
+
     func testPasteInterceptionUsesTheLayoutNeutralShortcutMatch() {
         XCTAssertTrue(GTK.shouldInterceptPaste(shortcutMatches: true,
                                                controlPressed: true,
