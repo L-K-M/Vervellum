@@ -38,6 +38,21 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(markup.hasPrefix("As shown "))
     }
 
+    /// Source rows carry the same read-versus-summary fact the citation tooltips do,
+    /// so the README's "each source row says which it was" holds on Linux too.
+    func testSourceRowsStateWhetherEachSourceWasRead() {
+        let read = Source(number: 1, url: "https://one.example.com", title: "One",
+                          snippet: "", fullText: "The page says.")
+        let summaryOnly = Source(number: 2, url: "https://two.example.com", title: "Two",
+                                  snippet: "Only a snippet")
+        let markup = PangoMarkup.sources([read, summaryOnly], cited: [])
+
+        XCTAssertTrue(markup!.contains("one.example.com · page read"), "\(markup!)")
+        XCTAssertTrue(markup!.contains("two.example.com · search summary"), "\(markup!)")
+        XCTAssertTrue(markup!.contains("title=\"[1] One · one.example.com · page read\""),
+                       "\(markup!)")
+    }
+
     /// Hovering a citation says what it cites, which on GTK is one attribute rather than
     /// a hit test: `title` on an `<a>` is the link tooltip a `GtkLabel` already draws.
     func testACitationCarriesItsSourceAsATooltip() {

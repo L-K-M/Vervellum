@@ -375,8 +375,14 @@ enum PangoMarkup {
             let isCited = cited.contains(source.number)
             let number = "<span font_family=\"monospace\" foreground=\""
                 + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
-            let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            // The row says what the source was, the same fact the citation tooltips
+            // carry, so the README's "each source row says which it was" holds on
+            // Linux too.
+            let title = "<a href=\"\(GTK.escape(source.url))\" "
+                + "title=\"\(GTK.escape(preview(of: source)))\">" + GTK.escape(source.title) + "</a>"
+            let caveat = source.wasRead ? "page read" : "search summary"
+            return "\(number) \(title)\n"
+                + small(GTK.escape(source.domain + " · " + caveat))
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
         return heading + "\n" + rows.joined(separator: "\n")
