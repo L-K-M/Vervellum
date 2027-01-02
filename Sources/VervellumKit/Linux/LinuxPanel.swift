@@ -71,7 +71,9 @@ final class LinuxPanel {
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
-    // Empty-state redraws must not repeatedly launch keyring processes.
+    /// Empty-state redraws must not repeatedly launch keyring processes. This is
+    /// invalidated only when an input to readiness changes, not when the window is
+    /// shown again: summoning an empty panel is the most frequent redraw of all.
     private var cachedEmptyState: String?
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
@@ -158,7 +160,6 @@ final class LinuxPanel {
     }
 
     func show() {
-        cachedEmptyState = nil
         if active.thread.turns.isEmpty { render() }
         gtk_window_present(vv_window(window))
         gtk_widget_grab_focus(composer)
@@ -376,7 +377,6 @@ final class LinuxPanel {
     // MARK: Actions
 
     private func newThread() {
-        cachedEmptyState = nil
         // Detached, not cancelled: a run in flight on the old session keeps going —
         // the map holds it, and its finished thread is still saved to the archive.
         showsHistory = false
@@ -501,6 +501,9 @@ final class LinuxPanel {
             return
         }
         environment.preferences.providerSettings = settings
+        // Selecting a different provider can change the readiness line and its
+        // displayed model, even though the settings file itself was read at launch.
+        cachedEmptyState = nil
         appendNotice(ComposerCommand.modelListing(settings))
     }
 
