@@ -87,6 +87,42 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "even a same-length edit makes the delayed paste stale")
     }
 
+    func testHistoryKeepsKeyboardFocusWhenABackgroundTurnReordersRows() throws {
+        guard try requireDisplay() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let archive = ThreadArchive(fileURL: directory.appendingPathComponent("threads.json"))
+        var first = ResearchThread()
+        first.turns = [ResearchTurn(question: "Tides")]
+        var second = ResearchThread()
+        second.turns = [ResearchTurn(question: "Clouds")]
+        archive.save(first)
+        archive.save(second)
+        defer { archive.flush() }
+        let history = LinuxHistoryView(archive: archive, onOpen: { _ in XCTFail() },
+                                       onDelete: { _ in XCTFail() }, onDeleteAll: {}, onBack: {})
+        let window = try XCTUnwrap(gtk_window_new())
+        gtk_window_set_child(vv_window(window), history.widget)
+        defer { gtk_window_destroy(vv_window(window)) }
+        history.show()
+        XCTAssertEqual(vv_test_accessible_label_matches(history.search, "Search questions, answers and sources"), 1)
+        let row = try XCTUnwrap(gtk_widget_get_first_child(history.rows))
+        let delete = try XCTUnwrap(gtk_widget_get_last_child(row))
+        XCTAssertEqual(vv_test_accessible_label_matches(delete, "Delete thread: Clouds"), 1)
+        gtk_widget_grab_focus(delete)
+        XCTAssertEqual(gtk_window_get_focus(vv_window(window)), delete)
+
+        // While the window is inactive has_focus is false even for the
+        // control GTK intends to focus when the reader comes back.
+        first.turns.append(ResearchTurn(question: "New turn"))
+        archive.save(first)
+        history.refresh()
+        let updated = try XCTUnwrap(gtk_widget_get_last_child(history.rows))
+        let restored = try XCTUnwrap(gtk_widget_get_last_child(updated))
+        XCTAssertEqual(vv_test_accessible_label_matches(restored, "Delete thread: Clouds"), 1)
+        XCTAssertEqual(gtk_window_get_focus(vv_window(window)), restored)
+    }
+
     func testHistoryUsesTheCurrentFilteredThreadAndAsksBeforeDeletion() throws {
         guard try requireDisplay() else { return }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -127,6 +163,98 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         archive.flush()
     }
 
+    private func withPanel(_ body: (LinuxPanel, LinuxEnvironment, UnsafeMutablePointer<GtkWindow>) throws -> Void) throws {
+        guard try requireDisplay() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let environment = LinuxEnvironment(
+            settingsFile: directory.appendingPathComponent("settings.json"),
+            threadsFile: directory.appendingPathComponent("threads.json"),
+            secrets: EphemeralSecretStore())
+        let application = try XCTUnwrap(gtk_application_new("ch.lkmc.Vervellum.Test.t\(UUID().uuidString)", G_APPLICATION_NON_UNIQUE))
+        defer { g_object_unref(application) }
+        guard g_application_register(vv_gapp(application), nil, nil) != 0 else {
+            return XCTFail("Could not register the isolated test application.")
+        }
+        let panel = LinuxPanel(application: application, environment: environment)
+        panel.show()
+        let window = try XCTUnwrap(gtk_application_get_active_window(application))
+        defer { gtk_window_destroy(window) }
+        try body(panel, environment, window)
+    }
+
+    func testCommandRowsKeepTheirIdentityAndAcceptArguments() throws {
+        func suggestion(in widget: GTK.Widget) -> GTK.Widget? {
+            if gtk_widget_has_css_class(widget, "suggestion") != 0 { return widget }
+            var next = gtk_widget_get_first_child(widget)
+            while let child = next {
+                if let match = suggestion(in: child) { return match }
+                next = gtk_widget_get_next_sibling(child)
+            }
+            return nil
+        }
+
+        try withPanel { _, _, window in
+            let composer = try XCTUnwrap(gtk_window_get_focus(window))
+            let root = try XCTUnwrap(gtk_window_get_child(window))
+            GTK.setTextAndPlaceCursorAtEnd(composer, "/mo")
+            let row = try XCTUnwrap(suggestion(in: root))
+            _ = g_object_ref(row)
+            defer { g_object_unref(row) }
+            let entry = try XCTUnwrap(LinuxPanel.suggestions(for: "/mo").first)
+            XCTAssertEqual(vv_test_accessible_label_matches(row, "/model, \(entry.summary), selected"), 1)
+            gtk_text_buffer_insert_at_cursor(gtk_text_view_get_buffer(vv_text_view(composer)), "d", -1)
+            let after = try XCTUnwrap(suggestion(in: root))
+            XCTAssertEqual(row, after, "typing within the same match should retain the control")
+            vv_test_click(after)
+            XCTAssertEqual(GTK.text(of: composer), "/model ")
+            XCTAssertNil(suggestion(in: root))
+            XCTAssertEqual(gtk_window_get_focus(window), composer)
+        }
+    }
+
+    func testClipboardReplyCannotFollowTheUserOutOfTheComposer() throws {
+        // Never replace the desktop clipboard during an ordinary local test run.
+        guard ProcessInfo.processInfo.environment["VERVELLUM_TEST_CLIPBOARD"] == "1" else {
+            throw XCTSkip("Requires a private clipboard under Xvfb.")
+        }
+        try withPanel { panel, environment, window in
+            let composer = try XCTUnwrap(gtk_window_get_focus(window))
+            let clipboard = try XCTUnwrap(vv_widget_clipboard(composer))
+            let text = "api_key=fakeexamplecredential"
+            gdk_clipboard_set_text(clipboard, text)
+            let redacted = SecretRedactor.redact(text)
+            XCTAssertTrue(redacted.didRedact)
+            func drainPaste() {
+                // The local offer completes at default priority before idle work.
+                var done = false
+                GTK.onMainLoop { done = true }
+                let deadline = Date().addingTimeInterval(2)
+                while !done && Date() < deadline {
+                    _ = g_main_context_iteration(nil, 0)
+                }
+                XCTAssertTrue(done)
+            }
+
+            vv_test_paste(composer)
+            gtk_window_close(window)
+            panel.show()
+            drainPaste()
+            XCTAssertEqual(GTK.text(of: composer), "", "a hidden panel lost its paste destination")
+            GTK.setText(composer, "")
+            vv_test_paste(composer)
+            gtk_window_set_focus(window, nil)
+            drainPaste()
+            XCTAssertEqual(GTK.text(of: composer), "", "moving focus cancels a pending paste")
+            gtk_widget_grab_focus(composer)
+            GTK.setText(composer, "")
+            vv_test_paste(composer)
+            environment.preferences.redactSecrets = false
+            drainPaste()
+            XCTAssertEqual(GTK.text(of: composer), redacted.text, "the original privacy choice still applies")
+        }
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 
@@ -148,6 +276,9 @@ final class LinuxPanelLifecycleTests: XCTestCase {
         panel.show()
         let window = try XCTUnwrap(gtk_application_get_active_window(application))
         XCTAssertNotNil(gtk_window_get_titlebar(window))
+        let composer = try XCTUnwrap(gtk_window_get_focus(window))
+        XCTAssertEqual(vv_test_accessible_label_matches(composer, "Question"), 1)
+        XCTAssertEqual(gtk_text_view_get_accepts_tab(vv_text_view(composer)), 0)
         // Hold the object through the failing baseline's destruction, so this test
         // detects lost application ownership instead of dereferencing freed memory.
         _ = g_object_ref(window)

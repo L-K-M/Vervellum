@@ -265,6 +265,17 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
     }
 
+    func testATurnThatNeverStartedDoesNotShowZeroSeconds() {
+        var turn = ResearchTurn(question: "What changed?")
+        turn.stage = .complete
+        for duration in [0.0, 0.032] {
+            turn.duration = duration
+            XCTAssertFalse(PangoMarkup.trail(turn).contains("0.0s"))
+        }
+        turn.duration = 0.3
+        XCTAssertTrue(PangoMarkup.trail(turn).contains("0.3s"))
+    }
+
     func testIncompleteTripleDelimiterStaysLiteral() {
         XCTAssertEqual(PangoMarkup.emphasis("***bold**"), "***bold**")
         XCTAssertEqual(PangoMarkup.emphasis("***bold****"), "***bold****")
@@ -424,6 +435,28 @@ final class PangoMarkupTests: XCTestCase {
     }
 
     // MARK: Evidence
+
+    func testSourceRowsDistinguishPageTextFromSnippetsEvenWithoutAHost() throws {
+        let read = Source(number: 1, url: "https://one.example.com", title: "One",
+                          snippet: "", fullText: "Read this page.")
+        let blank = Source(number: 3, url: "  ", title: "Missing <host>", snippet: "")
+        let markup = try XCTUnwrap(PangoMarkup.sources([read, sources[1], blank], cited: [1]))
+        XCTAssertTrue(markup.contains("one.example.com · page read"))
+        XCTAssertTrue(markup.contains("two.example.com · search summary"))
+        let missing = try XCTUnwrap(markup.components(separatedBy: "Missing &lt;host&gt;").last)
+        XCTAssertTrue(missing.contains("search summary"))
+        XCTAssertFalse(missing.contains("· search summary"))
+        XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2)
+    }
+
+    func testFindingsResolveBySourceNumberAndRefuseCommands() throws {
+        let unsafe = Source(number: 3, url: "vervellum-ask:unexpected", title: "Action", snippet: "")
+        let finding = Finding(claim: "Claim", verdict: .mixed, reasoning: "", sourceNumbers: [2, 3])
+        let markup = try XCTUnwrap(PangoMarkup.findings([finding], sources: [sources[1], unsafe]))
+        XCTAssertTrue(markup.contains("href=\"https://two.example.com\""))
+        XCTAssertFalse(markup.contains("vervellum-ask:"))
+        XCTAssertTrue(markup.contains("[3]"))
+    }
 
     func testEvidenceCannotBecomeAFollowupCommand() throws {
         let source = Source(number: 1, url: "vervellum-ask:unexpected", title: "Action", snippet: "")

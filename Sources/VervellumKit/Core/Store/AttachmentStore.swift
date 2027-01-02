@@ -180,11 +180,19 @@ final class AttachmentStore {
         var failure: Error?
         for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
             do {
-                try fileManager.removeItem(at: url(for: id))
+                let file = url(for: id)
+                // removeItem recursively deletes directories. A directory or
+                // link at an attachment path is never one of our byte files.
+                let attributes = try fileManager.attributesOfItem(atPath: file.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try fileManager.removeItem(at: file)
             } catch {
                 let nsError = error as NSError
                 if nsError.domain == NSCocoaErrorDomain
-                    && nsError.code == NSFileNoSuchFileError { continue }
+                    && (nsError.code == NSFileNoSuchFileError
+                        || nsError.code == NSFileReadNoSuchFileError) { continue }
                 failure = error
             }
         }
@@ -226,17 +234,12 @@ final class AttachmentStore {
             // another process since `live` was read — the panel writes the bytes before
             // the turn that names them reaches the file this sweep is derived from. Left
             // for the next sweep, which is the direction it is safe to be wrong in.
-            if let written = modified(file), written > cutoff { continue }
+            guard let attributes = try? fileManager.attributesOfItem(atPath: file.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let written = attributes[.modificationDate] as? Date, written <= cutoff else { continue }
             if (try? fileManager.removeItem(at: file)) != nil { removed += 1 }
         }
         return removed
-    }
-
-    /// When a file was last written, or nil when that cannot be read — in which case the
-    /// sweep treats it as old, because a file whose age is unknowable would otherwise be
-    /// immortal.
-    private func modified(_ file: URL) -> Date? {
-        try? fileManager.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
     }
 
     /// Finishes an erase that was asked for at `cutoff` and could not complete then.
@@ -251,10 +254,16 @@ final class AttachmentStore {
         guard fileManager.fileExists(atPath: directory.path) else { return }
         var failure: Error?
         for name in try fileManager.contentsOfDirectory(atPath: directory.path) {
-            if let id = UUID(uuidString: name), live.contains(id) { continue }
+            guard let id = UUID(uuidString: name), !live.contains(id) else { continue }
             let file = directory.appendingPathComponent(name)
-            if let written = modified(file), written > cutoff { continue }
-            do { try fileManager.removeItem(at: file) } catch { failure = error }
+            do {
+                let attributes = try fileManager.attributesOfItem(atPath: file.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else { continue }
+                guard let written = attributes[.modificationDate] as? Date else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                if written <= cutoff { try fileManager.removeItem(at: file) }
+            } catch { failure = error }
         }
         if let failure { throw failure }
     }

@@ -35,6 +35,29 @@ final class AttachmentStoreTests: XCTestCase {
         XCTAssertEqual(store.data(for: attachment), Data([1, 2, 3]))
     }
 
+    func testDeletingStoredAttachmentsNeverRecursesIntoFolders() throws {
+        let store = AttachmentStore(directory: directory)
+        let (old, kept) = (record(), record())
+        for item in [old, kept] { try store.write(Data([1]), for: item) }
+        let unrelated = directory.appendingPathComponent("notes.txt")
+        try Data([2]).write(to: unrelated)
+        let folderID = UUID()
+        let folder = directory.appendingPathComponent(folderID.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let child = folder.appendingPathComponent("notes.txt")
+        try Data([3]).write(to: child)
+
+        XCTAssertThrowsError(try store.removeFiles(for: [folderID]))
+        XCTAssertEqual(try Data(contentsOf: child), Data([3]))
+        try store.removeStored(notNewerThan: .distantFuture, keeping: [kept.id])
+        XCTAssertFalse(store.exists(old))
+        XCTAssertTrue(store.exists(kept))
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data([2]))
+        XCTAssertEqual(try Data(contentsOf: child), Data([3]))
+        XCTAssertEqual(store.sweep(keeping: [kept.id], sparingFilesNewerThan: 0), 0)
+        XCTAssertEqual(try Data(contentsOf: child), Data([3]))
+    }
+
     /// Finishing an old erase takes what was stored then and nothing newer or live.
     func testRemovingWhatWasStoredByACutoffKeepsNewerAndLiveFiles() throws {
         let store = AttachmentStore(directory: directory)

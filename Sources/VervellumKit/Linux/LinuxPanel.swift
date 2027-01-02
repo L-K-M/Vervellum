@@ -49,6 +49,8 @@ final class LinuxPanel {
     private let suggestionBox = GTK.verticalBox()
     private lazy var suggestionScroller = GTK.scrolled(suggestionBox, maxHeight: 152)
     private var historyButton: GTK.Widget?
+    /// Reuse the controls while typing or moving among the same matches.
+    private var suggestionRows: [(entry: ComposerCommand.Entry, button: GTK.Widget)] = []
     /// The suggestion the arrow keys chose, or nil while none has been.
     private var chosenSuggestion: Int?
     /// Whether Escape closed the list. Typing opens it again.
@@ -68,9 +70,7 @@ final class LinuxPanel {
     private var levelButtons: [(level: ResearchLevel, button: GTK.Widget)] = []
     /// What the selected level does and what it may spend, under the buttons.
     ///
-    /// Always on screen rather than in a tooltip: the GTK panel has no completion list
-    /// and no Settings window, so a tooltip would put the only explanation of the only
-    /// research control behind a hover a keyboard never performs.
+    /// Keep the cost visible for keyboard users without requiring a hover.
     private let levelSummary: GTK.Widget
 
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
@@ -90,14 +90,14 @@ final class LinuxPanel {
     /// turn to refer to it, and the store is swept by reachability — see
     /// `PendingAttachment`. `ask` writes them at the moment a turn exists.
     private var pendingAttachments: [PendingAttachment] = []
-    /// A generation count for the composer state those attachments belong to. The
+    /// A generation count shared by text and attachment paste requests. The
     /// clipboard answers asynchronously, and an exact list snapshot cannot be the
     /// guard: two image pastes started back-to-back would otherwise invalidate each
     /// other when the first one landed. This advances only when the user or the
-    /// session edits that state — not when an in-flight paste is applied — so those
+    /// session edits that state or the composer loses focus, so simultaneous
     /// pastes can land in order while a removal, submit, clear, or drop makes the
     /// rest stale.
-    private var pendingAttachmentRevision = 0
+    private var pasteTargetRevision = 0
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
@@ -414,6 +414,9 @@ final class LinuxPanel {
         // and stopping it before the default handler is what prevents an unredacted
         // copy from racing the asynchronous read below.
         GTK.onPreeditChanged(composer) { [weak self] text in self?.isComposing = !text.isEmpty }
+        GTK.onPasteTargetLost(composer, in: window) { [weak self] in
+            self?.notePasteTargetEdited()
+        }
         GTK.onPasteClipboard(composer) { [weak self] in
             guard let self else { return false }
             return self.interceptClipboardPaste()
@@ -462,7 +465,7 @@ final class LinuxPanel {
                                redactText: redact) {
         case .attachment:
             let expectedThread = active.id
-            let expectedRevision = pendingAttachmentRevision
+            let expectedRevision = pasteTargetRevision
             let started = GTK.readClipboard(composer) { [weak self] dropped in
                 guard let self else { return }
                 // The target check comes before even a failure notice: notices are
@@ -474,7 +477,7 @@ final class LinuxPanel {
                     expectedThread: expectedThread,
                     currentThread: self.active.id,
                     expectedRevision: expectedRevision,
-                    currentRevision: self.pendingAttachmentRevision)
+                    currentRevision: self.pasteTargetRevision)
                 else { return }
                 guard let dropped else {
                     // The paste was taken — the clipboard said it was holding a file
@@ -491,7 +494,7 @@ final class LinuxPanel {
             return true
         case .text:
             let revision = draftRevision
-            let attachmentRevision = pendingAttachmentRevision
+            let targetRevision = pasteTargetRevision
             let expectedComposer = GTK.composerSnapshot(composer)
             let expectedThread = active.id
             GTK.readClipboardText(composer) { [weak self] pasted in
@@ -501,7 +504,7 @@ final class LinuxPanel {
                 // draft was showing when the keybinding fired; after a switch there is
                 // no correct place even for its failure notice, so it is dropped.
                 guard revision == self.draftRevision,
-                      attachmentRevision == self.pendingAttachmentRevision,
+                      targetRevision == self.pasteTargetRevision,
                       Self.delayedPasteApplies(expectedThread: expectedThread, currentThread: self.active.id)
                 else { return }
                 guard let pasted else {
@@ -576,7 +579,7 @@ final class LinuxPanel {
 
     private func clearComposerAndAttachments() {
         GTK.setText(composer, "")
-        notePendingAttachmentTargetEdited()
+        notePasteTargetEdited()
         pendingAttachments = []
         clearRedactionNotice()
         renderAttachments()
@@ -628,9 +631,7 @@ final class LinuxPanel {
                 legend: .linux(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile))))
         case .openSettings:
             clearComposerAndAttachments()
-            appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next question reloads provider and behavior settings. "
-                         + "Restart Vervellum to apply a new text size.")
+            appendNotice(Self.settingsNotice(settingsFile: LinuxPaths.display(LinuxPaths.settingsFile)))
         case .openHistory:
             clearComposerAndAttachments()
             showsHistory = true
@@ -688,7 +689,7 @@ final class LinuxPanel {
                 // Parsing strips the level. Retrying "/direct /help" as "/help"
                 // would run a local command instead of asking the question.
                 GTK.setText(composer, draft)
-                notePendingAttachmentTargetEdited()
+                notePasteTargetEdited()
                 pendingAttachments = attachments
                 renderAttachments()
                 scrollToNewest = followWasOn
@@ -718,6 +719,12 @@ final class LinuxPanel {
         environment.preferences.providerSettings = settings
         cachedEmptyState = nil
         appendNotice(ComposerCommand.modelListing(settings))
+    }
+
+    static func settingsNotice(settingsFile: String) -> String {
+        "Settings live in `\(settingsFile)`. "
+            + "Edit it and the next question reloads provider and behavior settings. "
+            + "Restart Vervellum to apply a new text size or saved thread limit."
     }
 
     /// Applies a hand-edited Linux settings file without requiring a relaunch. Appearance
@@ -792,7 +799,7 @@ final class LinuxPanel {
             let returned = questions.map(\.question).joined(separator: "\n\n")
             let typed = GTK.text(of: self.composer).trimmingCharacters(in: .whitespacesAndNewlines)
             GTK.setText(self.composer, typed.isEmpty ? returned : typed + "\n\n" + returned)
-            self.notePendingAttachmentTargetEdited()
+            self.notePasteTargetEdited()
             self.pendingAttachments.append(contentsOf: questions.flatMap(\.attachments))
             self.renderAttachments()
         }
@@ -807,7 +814,7 @@ final class LinuxPanel {
         gtk_widget_grab_focus(composer)
         if active.id != session.id {
             draftRevision &+= 1
-            notePendingAttachmentTargetEdited()
+            notePasteTargetEdited()
         }
         sessions[session.id] = session
         active = session
@@ -905,7 +912,7 @@ final class LinuxPanel {
     ///   a paste has no use for.
     @discardableResult
     private func receive(_ dropped: GTK.Dropped, countsAsTargetEdit: Bool = true) -> Bool {
-        if countsAsTargetEdit { notePendingAttachmentTargetEdited() }
+        if countsAsTargetEdit { notePasteTargetEdited() }
         let existing = pendingAttachments.count
         let outcome: AttachmentIntake.Outcome
         switch dropped {
@@ -984,34 +991,49 @@ final class LinuxPanel {
     /// Writes the command out and leaves the cursor where its question or name goes.
     private func accept(_ entry: ComposerCommand.Entry) {
         GTK.setTextAndPlaceCursorAtEnd(composer, "/\(entry.name) ")
+        // Core trims whitespace, so the inserted space can still match the
+        // completed command. Close the list after the change signal fires.
+        suggestionsDismissed = true
+        renderSuggestions()
         gtk_widget_grab_focus(composer)
+    }
+
+    private func suggestionRow(for entry: ComposerCommand.Entry) -> GTK.Widget {
+        let label = GTK.interfaceLabel("<b>/\(GTK.escape(entry.name))</b>  "
+            + "<span size=\"small\" alpha=\"70%\">\(GTK.escape(entry.summary))</span>")
+        gtk_label_set_wrap(vv_label(label), 0)
+        gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
+        let row = GTK.button(content: label) { [weak self] in self?.accept(entry) }
+        // Arrow keys select a row while the composer keeps focus.
+        gtk_widget_set_focusable(row, 0)
+        gtk_widget_set_tooltip_text(row, entry.summary)
+        GTK.addStyle(row, "flat")
+        GTK.addStyle(row, "suggestion")
+        return row
     }
 
     private func renderSuggestions() {
         let entries = visibleSuggestions
-        GTK.removeAllChildren(of: suggestionBox)
+        if suggestionRows.map(\.entry) != entries {
+            GTK.removeAllChildren(of: suggestionBox)
+            suggestionRows = entries.map { entry in
+                let button = suggestionRow(for: entry)
+                GTK.append(suggestionBox, button)
+                return (entry, button)
+            }
+        }
         gtk_widget_set_visible(suggestionScroller, entries.isEmpty ? 0 : 1)
         let offered = offeredSuggestion(among: entries)
-        for (index, entry) in entries.enumerated() {
-            let label = GTK.markupLabel("<b>/\(GTK.escape(entry.name))</b>  "
-                + "<span size=\"small\" alpha=\"70%\">\(GTK.escape(entry.summary))</span>")
-            gtk_label_set_selectable(vv_label(label), 0)
-            // One line each, so the list keeps its height while it narrows.
-            gtk_label_set_wrap(vv_label(label), 0)
-            gtk_label_set_ellipsize(vv_label(label), PANGO_ELLIPSIZE_END)
-            let row = GTK.button(content: label) { [weak self] in self?.accept(entry) }
-            // Reached with the arrow keys from the composer, which keeps the focus.
-            gtk_widget_set_focusable(row, 0)
-            gtk_widget_set_tooltip_text(row, entry.summary)
-            GTK.addStyle(row, "flat")
-            GTK.addStyle(row, "suggestion")
-            if index == offered { GTK.addStyle(row, "suggestion-offered") }
-            GTK.setAccessibleLabel("/\(entry.name), \(entry.summary)" + (index == offered ? ", selected" : ""), on: row)
-            GTK.append(suggestionBox, row)
+        for (index, row) in suggestionRows.enumerated() {
+            if index == offered { GTK.addStyle(row.button, "suggestion-offered") }
+            else { gtk_widget_remove_css_class(row.button, "suggestion-offered") }
+            let name = "/\(row.entry.name), \(row.entry.summary)"
+            GTK.setAccessibleLabel(name + (index == offered ? ", selected" : ""), on: row.button)
         }
         if let offered {
             GTK.onMainLoop { [weak self] in
-                guard let self else { return }
+                guard let self, self.visibleSuggestions == entries,
+                      self.offeredSuggestion(among: entries) == offered else { return }
                 GTK.scrollToRow(offered, count: entries.count, spacing: 0, in: self.suggestionScroller)
             }
         }
@@ -1021,7 +1043,7 @@ final class LinuxPanel {
     /// sending and retrying different: a sent question takes the files with it, a retried
     /// one brings its own and leaves these where they are.
     private func takePendingAttachments() -> [PendingAttachment] {
-        notePendingAttachmentTargetEdited()
+        notePasteTargetEdited()
         defer {
             pendingAttachments = []
             renderAttachments()
@@ -1029,12 +1051,12 @@ final class LinuxPanel {
         return pendingAttachments
     }
 
-    /// Marks user-visible attachment state as newer than any clipboard read already
+    /// Marks the paste destination as newer than any clipboard read already
     /// in flight. Centralised because the counter means nothing if one mutation path
     /// forgets it; a delayed paste deliberately does not call this, or two pastes
     /// started together would cancel each other.
-    private func notePendingAttachmentTargetEdited() {
-        pendingAttachmentRevision += 1
+    private func notePasteTargetEdited() {
+        pasteTargetRevision += 1
     }
 
     /// Draws one row per attached file, with a way to take each one off again.
@@ -1049,7 +1071,7 @@ final class LinuxPanel {
             let image = pending.attachment.kind == .image
             GTK.append(row, GTK.icon(image ? "image-x-generic-symbolic" : "text-x-generic-symbolic"))
             let glyph = image ? "Image" : (pending.attachment.kind == .text ? "Text" : "File")
-            let label = GTK.markupLabel(
+            let label = GTK.interfaceLabel(
                 "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
             gtk_widget_set_hexpand(label, 1)
@@ -1058,7 +1080,7 @@ final class LinuxPanel {
             let id = pending.id
             GTK.append(row, Self.attachmentRemovalButton(named: pending.attachment.name) { [weak self] in
                 guard let self else { return }
-                self.notePendingAttachmentTargetEdited()
+                self.notePasteTargetEdited()
                 self.pendingAttachments.removeAll { $0.id == id }
                 self.renderAttachments()
             })
@@ -1077,7 +1099,7 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         let showsLimit = queued.count >= ResearchSession.maxQueued
         if showsLimit, queueLimitLabel == nil {
-            let warning = GTK.markupLabel(
+            let warning = GTK.interfaceLabel(
                 "<span size=\"small\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove a question.</span>")
@@ -1171,14 +1193,15 @@ final class LinuxPanel {
     }
 
     static func attachmentRemovalLabel(for name: String) -> String {
-        "Remove \(flattened(name)) attachment"
+        let target = flattened(name)
+        return target.isEmpty ? "Remove attachment" : "Remove \(target) attachment"
     }
 
     static func queuedQuestionRemovalLabel(for question: String) -> String {
         let text = flattened(question)
         return text.isEmpty
             ? "Remove queued question"
-            : "Remove queued question: \(String(text.prefix(80)))"
+            : "Remove queued question: \(PangoMarkup.truncated(text, to: 90))"
     }
 
     static func historyDeletionLabel(for title: String) -> String {
@@ -1366,8 +1389,12 @@ final class LinuxPanel {
         if follower.isFollowing, !showsHistory {
             // For a rebuild that leaves the height as it was, which `follower` is never
             // told about. Every other one is handled there, after the layout.
-            let scroller = threadScroller
-            GTK.onMainLoop { GTK.scrollToBottom(scroller) }
+            GTK.onMainLoop { [weak self] in
+                // A later action may have opened History or moved away from
+                // the end. The panel may also have released its GTK children.
+                guard let self, self.follower.isFollowing, !self.showsHistory else { return }
+                GTK.scrollToBottom(self.threadScroller)
+            }
         }
     }
 

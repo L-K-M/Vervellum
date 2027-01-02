@@ -86,6 +86,19 @@ enum GTK {
                    unsafeBitCast(trampoline, to: GCallback.self), box, releaseKeyBox)
     }
 
+    /// A paste belongs to the focused editor. Returning to it later does not
+    /// restore the old destination, even when the text and selection match.
+    static func onPasteTargetLost(_ view: Widget, in window: Widget,
+                                  _ handler: @escaping () -> Void) {
+        onSignal(UnsafeMutableRawPointer(view), "unmap", handler)
+        onNotify(UnsafeMutableRawPointer(window), "focus-widget") {
+            if gtk_window_get_focus(vv_window(window)) != view { handler() }
+        }
+        onNotify(UnsafeMutableRawPointer(window), "is-active") {
+            if gtk_window_is_active(vv_window(window)) == 0 { handler() }
+        }
+    }
+
     /// Connects `GtkTextView`'s "paste-clipboard" keybinding signal.
     ///
     /// The handler answers whether it claimed the paste. A yes stops the signal before

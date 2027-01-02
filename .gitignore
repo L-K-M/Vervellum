@@ -63,6 +63,7 @@ Carthage/Build/
 
 # Misc
 *.swp
+*.orig
 *~
 
 # Editor / tooling metadata (local to one developer setup)

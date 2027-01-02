@@ -5,6 +5,21 @@ import XCTest
 /// The grammar of `vervellum`'s command line, which `VervellumLinuxApp.main` runs.
 final class LinuxCommandTests: XCTestCase {
 
+    func testManualDocumentsEveryPrimaryOptionAndOnlyValidFlags() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: root.appendingPathComponent("packaging/debian/vervellum.1"),
+                              encoding: .utf8).replacingOccurrences(of: "\\-", with: "-")
+        let tokens = page.split { !$0.isLetter && !$0.isNumber && $0 != "-" }
+        let flags = Set(tokens.map(String.init).filter { $0.hasPrefix("-") && $0.count > 1 })
+        let required = Set(LinuxCommand.standaloneOptions.keys)
+            .union(ResearchLevel.ordered.map { "--\($0.command)" }).union(["--ask"])
+        XCTAssertEqual(required.subtracting(flags), [])
+        for flag in flags {
+            XCTAssertNotEqual(LinuxCommand(arguments: [flag]), .unknownOption(flag), flag)
+        }
+    }
+
     func testNoArgumentsStartsThePanel() {
         XCTAssertEqual(LinuxCommand(arguments: []), .panel)
     }

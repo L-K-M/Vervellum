@@ -218,6 +218,8 @@ final class ComposerCommandTests: XCTestCase {
         XCTAssertFalse(help.contains("- `/settings`"))
         XCTAssertTrue(help.contains("- `/copy`"), "the Linux panel copies the last answer")
         XCTAssertTrue(help.contains("~/elsewhere/settings.json"), "the file this install reads")
+        XCTAssertTrue(help.contains("Edit ~/elsewhere/settings.json to add or remove providers."))
+        XCTAssertFalse(help.contains("Settings ▸ Providers"))
         // The levels and the model command are shared and still explained.
         XCTAssertTrue(help.contains("How hard to look"))
         XCTAssertTrue(help.contains("/model"))

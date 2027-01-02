@@ -148,7 +148,7 @@ public enum VervellumLinuxApp {
               vervellum --install-shortcut  bind the summon shortcut in your desktop
               vervellum --quit              quit the running panel and its sessions
               vervellum --version
-              vervellum --help
+              vervellum --help              show this help (also -h)
 
             HOW HARD TO LOOK
             \(levels)

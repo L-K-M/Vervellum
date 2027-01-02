@@ -196,6 +196,16 @@ static inline void vv_test_click(GtkWidget *button) { g_signal_emit_by_name(butt
  * helper is variadic, so Swift cannot call it. A NULL result means the value matched;
  * otherwise GTK returns a diagnostic string owned by the caller.
  */
+static inline int vv_test_accessible_pressed_matches(GtkWidget *widget, int expected) {
+    char *actual = gtk_test_accessible_check_state(
+        GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_STATE_PRESSED,
+        expected ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE);
+    if (actual == NULL) return 1;
+    g_printerr("vv_test_accessible_pressed_matches: %s\n", actual);
+    g_free(actual);
+    return 0;
+}
+
 static inline int vv_test_accessible_label_matches(GtkWidget *widget,
                                                    const char *expected) {
     char *actual = gtk_test_accessible_check_property(
@@ -208,6 +218,10 @@ static inline int vv_test_accessible_label_matches(GtkWidget *widget,
 }
 
 /* g_signal_emit_by_name() is variadic. For the Linux GTK smoke test only. */
+static inline void vv_test_paste(GtkWidget *view) {
+    g_signal_emit_by_name(view, "paste-clipboard");
+}
+
 static inline void vv_test_emit_preedit(GtkWidget *view, const char *text) {
     g_signal_emit_by_name(view, "preedit-changed", text);
     }

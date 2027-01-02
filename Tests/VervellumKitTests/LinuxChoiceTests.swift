@@ -18,9 +18,12 @@ extension LinuxPanelLifecycleTests {
         GTK.append(box, second)
 
         GTK.choose(first)
+        XCTAssertEqual(vv_test_accessible_pressed_matches(first, 1), 1)
         GTK.choose(second)
         GTK.choose(second)
 
+        XCTAssertEqual(vv_test_accessible_pressed_matches(first, 0), 1)
+        XCTAssertEqual(vv_test_accessible_pressed_matches(second, 1), 1)
         XCTAssertEqual(chosen, ["first", "second"])
         XCTAssertEqual(gtk_toggle_button_get_active(vv_toggle(first)), 0)
         XCTAssertNotEqual(gtk_toggle_button_get_active(vv_toggle(second)), 0)

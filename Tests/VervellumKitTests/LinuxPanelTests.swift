@@ -108,6 +108,13 @@ final class LinuxPanelTests: XCTestCase {
                        "Remove report.pdf attachment")
     }
 
+    func testQueueRemovalNameSignalsWhenItsTextWasClipped() {
+        let long = String(repeating: "a", count: 100)
+        XCTAssertEqual(LinuxPanel.queuedQuestionRemovalLabel(for: long),
+                       "Remove queued question: " + long.prefix(89) + "…")
+        XCTAssertEqual(LinuxPanel.attachmentRemovalLabel(for: "  "), "Remove attachment")
+    }
+
     func testRetryControlTracksRunningState() {
         XCTAssertEqual(LinuxPanel.retryControlState(isRunning: false),
                        LinuxPanel.RetryControlState(sensitive: true,
@@ -138,6 +145,15 @@ final class LinuxPanelTests: XCTestCase {
 
         XCTAssertEqual(LinuxPanel.turnToCopy(in: thread)?.answer, "Settled [1].")
         XCTAssertNil(LinuxPanel.turnToCopy(in: ResearchThread()))
+    }
+
+    func testSettingsNoticeDistinguishesReloadFromRestart() {
+        let message = LinuxPanel.settingsNotice(settingsFile: "~/custom/settings.json")
+        XCTAssertTrue(message.contains("~/custom/settings.json"))
+        XCTAssertTrue(message.contains("next question"))
+        XCTAssertTrue(message.contains("Restart"))
+        XCTAssertTrue(message.contains("text size"))
+        XCTAssertTrue(message.contains("thread limit"))
     }
 
     func testSuggestionsOfferWhatTheHelpTeaches() {
