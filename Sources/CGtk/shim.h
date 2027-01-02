@@ -41,7 +41,6 @@ static inline GtkTextView        *vv_text_view(GtkWidget *w)  { return GTK_TEXT_
 static inline GtkScrolledWindow  *vv_scrolled(GtkWidget *w)   { return GTK_SCROLLED_WINDOW(w); }
 static inline GtkStyleProvider   *vv_style_provider(GtkCssProvider *p) { return GTK_STYLE_PROVIDER(p); }
 static inline GApplication       *vv_gapp(GtkApplication *a)  { return G_APPLICATION(a); }
-static inline GActionGroup        *vv_gapplication_action_group(GApplication *a) { return G_ACTION_GROUP(a); }
 static inline GActionMap         *vv_action_map(GtkApplication *a) { return G_ACTION_MAP(a); }
 static inline GActionGroup       *vv_action_group(GtkApplication *a) { return G_ACTION_GROUP(a); }
 static inline GAction            *vv_action(GSimpleAction *a) { return G_ACTION(a); }
@@ -135,6 +134,36 @@ static inline GApplicationFlags vv_app_default_flags(void) {
 #else
     return G_APPLICATION_FLAGS_NONE;
 #endif
+}
+
+/*
+ * Invoke a primary instance's exported action and wait for its D-Bus reply.
+ * g_action_group_activate_action() sends asynchronously, so neither it nor a
+ * connection flush reports a missing action or a failed remote invocation.
+ * g_action_group_has_action() is also asynchronous for GApplication's remote
+ * action group: before DescribeAll completes it returns FALSE even for actions
+ * that exist. The org.gtk.Actions interface is GApplication's documented D-Bus API.
+ */
+static inline gboolean vv_activate_remote_action(GApplication *application,
+                                                  const char *name,
+                                                  GError **error) {
+    GDBusConnection *connection = g_application_get_dbus_connection(application);
+    if (connection == NULL) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                    "the running application has no session bus connection");
+        return FALSE;
+    }
+
+    // Both NULLs create empty containers. This returns a floating variant, which
+    // g_dbus_connection_call_sync consumes; the caller must not unref it.
+    GVariant *parameters = g_variant_new("(sava{sv})", name, NULL, NULL);
+    GVariant *reply = g_dbus_connection_call_sync(
+        connection, g_application_get_application_id(application),
+        g_application_get_dbus_object_path(application), "org.gtk.Actions", "Activate",
+        parameters, NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, error);
+    if (reply == NULL) return FALSE;
+    g_variant_unref(reply);
+    return TRUE;
 }
 
 /* ---- Attachments: drops and clipboard reads -------------------------------- */

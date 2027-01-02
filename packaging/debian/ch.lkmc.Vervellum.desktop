@@ -35,4 +35,5 @@ Exec=gapplication action ch.lkmc.Vervellum install-shortcut
 
 [Desktop Action quit]
 Name=Quit Vervellum
-Exec=gapplication action ch.lkmc.Vervellum quit
+# Unlike gapplication action, this does not activate an absent application.
+Exec=/usr/bin/vervellum --quit

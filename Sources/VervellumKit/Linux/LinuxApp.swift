@@ -256,9 +256,18 @@ public enum VervellumLinuxApp {
             return 1
         }
         if g_application_get_is_remote(application) != 0 {
-            g_action_group_activate_action(vv_gapplication_action_group(application), "quit", nil)
-            if let connection = g_application_get_dbus_connection(application) {
-                g_dbus_connection_flush_sync(connection, nil, nil)
+            // A synchronous remote call is deliberate: an older primary may not
+            // export `quit`, and the asynchronous GActionGroup API cannot report
+            // that failure (nor can flushing the connection prove delivery).
+            guard vv_activate_remote_action(application, "quit", &error) != 0 else {
+                let message = error.flatMap { $0.pointee.message.map { String(cString: $0) } }
+                    ?? "could not reach the running application"
+                FileHandle.standardError.write(
+                    Data("vervellum: could not quit the running application: \(message)\n".utf8)
+                )
+                if let error { g_error_free(error) }
+                g_object_unref(UnsafeMutableRawPointer(application))
+                return 1
             }
         }
         g_object_unref(UnsafeMutableRawPointer(application))
