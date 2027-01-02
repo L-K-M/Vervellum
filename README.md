@@ -206,7 +206,12 @@ Both files use the same JSON shape:
 
 The behaviour toggles are the same keys the macOS Settings window writes:
 `historyEnabled`, `showProcessTrail`, `submitOnReturn` (booleans) and `textScale`
-(0.85–1.4). The file is read at launch.
+(0.85–1.4). Provider and behavior settings are reloaded before the next question, so
+an endpoint or model fix does not require a relaunch. Restart Vervellum to apply a new
+`textScale`. A malformed edit leaves the last valid settings in use.
+Live reload is Linux-only. Deleting the Linux settings file resets the live
+configuration to defaults on the next question. A hand-edited `keptThreads` limit is
+applied by the recoverable load-time trim at the next launch, not pruned live.
 
 To search a SearXNG instance instead, set `searchProvider` and point `searchEndpoint`
 at the instance (its home page is enough — `/search` is appended):

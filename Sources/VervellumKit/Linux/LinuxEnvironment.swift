@@ -124,29 +124,36 @@ final class LinuxEnvironment {
         // `historyEnabled` is read once when the archive is built, so without this the
         // archive would keep writing after the user turned history off — the setting
         // would appear to work and change nothing until the next launch.
-        corePreferences.onChange = { [weak threadArchive, weak corePreferences] in
-            guard let threadArchive, let corePreferences else { return }
-            if threadArchive.isHistoryEnabled != corePreferences.historyEnabled {
-                threadArchive.isHistoryEnabled = corePreferences.historyEnabled
-            }
-            // Read once at construction for the same reason, so a lowered limit has to
-            // reach the archive without a relaunch.
-            //
-            // This prunes and writes at once, so lowering the limit here is final —
-            // deliberately unlike the load-time trim, which is memory-only so a hand
-            // edit stays recoverable. The two paths answer the same question differently
-            // and neither should be "fixed" into the other, because they are reached by
-            // different things. `onChange` fires from `CorePreferences`'s *setters*: it
-            // means the running app just wrote the value. A hand edit to `settings.json`
-            // never arrives here at all — `JSONFileSettingsStore` reads the file once at
-            // construction and serves from memory afterwards, with nothing watching it —
-            // so an edit made behind the app's back lands at the next launch, on the
-            // recoverable path. An earlier version of this comment said the hand edit
-            // reached this line, which made a permanent prune look like the wrong answer
-            // to it.
-            if threadArchive.keptThreads != corePreferences.keptThreads {
-                threadArchive.keptThreads = corePreferences.keptThreads
-            }
+        corePreferences.onChange = { [weak self] in
+            self?.synchronizeArchiveSettings()
+        }
+    }
+
+    /// Re-reads the JSON settings file before the next Linux question. A failed parse
+    /// keeps the last valid configuration rather than replacing it with defaults.
+    @discardableResult
+    func reloadSettings() -> Bool {
+        guard let store = settingsStore as? JSONFileSettingsStore,
+              store.reloadFromDisk() else { return false }
+        preferences.reloadFromStore()
+        // A hand edit must stay recoverable. Applying a lowered keptThreads here would
+        // permanently prune history; that limit lands on the memory-only load path at
+        // the next launch instead. The explicit history toggle still takes effect now.
+        synchronizeArchiveSettings(applyKeptThreads: false)
+        return true
+    }
+
+    private func synchronizeArchiveSettings(applyKeptThreads: Bool = true) {
+        // `historyEnabled` is read once when the archive is built, so without this the
+        // archive would keep writing after the user turned history off — the setting
+        // would appear to work and change nothing until the next launch.
+        if archive.isHistoryEnabled != preferences.historyEnabled {
+            archive.isHistoryEnabled = preferences.historyEnabled
+        }
+        // Setter-driven changes prune immediately. Hand-edited JSON deliberately does
+        // not: its new limit is applied by the recoverable load-time trim next launch.
+        if applyKeptThreads, archive.keptThreads != preferences.keptThreads {
+            archive.keptThreads = preferences.keptThreads
         }
     }
 

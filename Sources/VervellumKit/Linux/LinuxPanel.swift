@@ -76,6 +76,8 @@ final class LinuxPanel {
     private var scrollToNewest = false
     // Empty-state redraws must not repeatedly launch keyring processes.
     private var cachedEmptyState: String?
+    /// Avoid repeating the same malformed-settings notice for every question.
+    private var settingsReloadFailed = false
 
     /// Whether a status-line ticker chain is already scheduled. Each tick re-arms
     /// itself, so starting a second chain — a queued question beginning its run
@@ -171,7 +173,9 @@ final class LinuxPanel {
     }
 
     func show() {
-        cachedEmptyState = nil
+        // The empty state depends on provider/readiness settings, not on visibility.
+        // Those changes invalidate the cache at their source; probing the keyring again
+        // on every summon would put synchronous subprocess work back on the hot path.
         if active.thread.turns.isEmpty { render() }
         gtk_window_present(vv_window(window))
         gtk_widget_grab_focus(composer)
@@ -441,7 +445,8 @@ final class LinuxPanel {
         case .openSettings:
             GTK.setText(composer, "")
             appendNotice("Settings live in `\(LinuxPaths.display(LinuxPaths.settingsFile))`. "
-                         + "Edit it and the next run reads the new values.")
+                         + "Edit it and the next question reloads provider and behavior settings. "
+                         + "Restart Vervellum to apply a new text size.")
         case .openHistory:
             GTK.setText(composer, "")
             showsHistory = true
@@ -465,6 +470,7 @@ final class LinuxPanel {
                 appendNotice(message)
                 return
             }
+            reloadSettings()
             // A typed level is this question's alone; the selector keeps whatever it was
             // set to, and nil means "whatever it says" — resolved inside `ask`. See
             // `ComposerCommand.ask`.
@@ -518,7 +524,23 @@ final class LinuxPanel {
             return
         }
         environment.preferences.providerSettings = settings
+        cachedEmptyState = nil
         appendNotice(ComposerCommand.modelListing(settings))
+    }
+
+    /// Applies a hand-edited Linux settings file without requiring a relaunch. Appearance
+    /// that is compiled into the stylesheet still needs a restart, but provider and
+    /// behavior settings must affect the very next question the user asks.
+    private func reloadSettings() {
+        let reloaded = environment.reloadSettings()
+        cachedEmptyState = nil
+        markSelectedLevel()
+        if active.thread.turns.isEmpty { render() }
+        if !reloaded, !settingsReloadFailed {
+            appendNotice("Settings could not be reloaded because the file is unreadable or "
+                         + "is not valid JSON. The last valid settings are still in use.")
+        }
+        settingsReloadFailed = !reloaded
     }
 
     /// Builds a session over one thread and wires its callbacks to this window.
@@ -1018,6 +1040,7 @@ final class LinuxPanel {
                 // scroll flag would already be set, and the next render would jump
                 // for a question that was never re-asked.
                 guard let self, !self.active.isRunning else { return }
+                self.reloadSettings()
                 // Set before the call: retrying appends and publishes synchronously,
                 // so the render that runs inside it must already know to follow.
                 self.scrollToNewest = true
@@ -1121,6 +1144,7 @@ final class LinuxPanel {
             }
             return
         }
+        reloadSettings()
         // Set before the call: asking appends and publishes synchronously, so the
         // render that runs inside it must already know to follow.
         scrollToNewest = true

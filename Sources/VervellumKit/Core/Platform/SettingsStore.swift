@@ -77,6 +77,23 @@ final class JSONFileSettingsStore: SettingsStore {
     func setString(_ value: String?, for key: String) { write(value, key) }
     func setDouble(_ value: Double?, for key: String) { write(value, key) }
     func setBool(_ value: Bool?, for key: String) { write(value, key) }
+
+    /// Replaces the in-memory snapshot from disk after a Linux user edits the file.
+    /// A missing file is an empty configuration; an unreadable or malformed one leaves
+    /// the last valid snapshot intact and reports failure.
+    @discardableResult
+    func reloadFromDisk() -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            values = [:]
+            return true
+        }
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return false }
+        values = object
+        return true
+    }
+
     /// Every ordinary setter already flushes. Repeating the complete atomic write here
     /// gives credential transactions a checked durability boundary of their own — except
     /// over a file that exists but no longer parses. The setters refuse to replace such
