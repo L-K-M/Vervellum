@@ -1396,7 +1396,7 @@ final class LinuxPanel {
         // had written, and a button between the question and that paragraph read
         // as if the text below it were the button's.
         if turn.failure != nil || turn.stage == .cancelled, turn.isRetryable {
-            let retry = GTK.button(failures.erase == nil ? "Retry save" : "Retry erase") { [weak self] in
+            let retry = GTK.button("Try again") { [weak self] in
                 // Refused while a run is in flight — `retry` would no-op, but the
                 // scroll flag would already be set, and the next render would jump
                 // for a question that was never re-asked.
