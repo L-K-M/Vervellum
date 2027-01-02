@@ -1,0 +1,173 @@
+.TH VERVELLUM 1 "" "Vervellum" "User Commands"
+.SH NAME
+vervellum \- a hotkey\-summoned research panel
+.SH SYNOPSIS
+.B vervellum
+.RB [ --gapplication\-service ]
+.br
+.B vervellum
+.RB [ --ask " | " --no\-search " | " \-\-one\-pass " | " \-\-deep\-rounds " | " \-\-agent\-loop ]
+.I question
+.br
+.B vervellum \-\-install\-shortcut
+.br
+.B vervellum \-\-quit
+.br
+.B vervellum \-\-version | \-\-help
+.SH DESCRIPTION
+Vervellum plans web searches, runs them, streams an answer that cites only the
+sources it actually retrieved, and then grades its own claims against that
+evidence. The answer may refer to a source only by its number, so it has no way
+to express a link it did not find.
+.PP
+Started without arguments it opens a research window that a desktop keyboard
+shortcut summons and dismisses. Closing the window hides it: the application
+stays running so the shortcut can summon it again, and
+.B \-\-quit
+stops it. With
+.B \-\-ask
+it runs one question on the command line, with no display and no session bus,
+and prints the answer, its verdicts and its sources on standard output.
+Diagnostics and the run's log go to standard error, so the answer can be piped.
+The one-line stage progress is printed only while standard error is a terminal.
+.PP
+Every question is asked at one of four levels. The panel's selector sets the
+level for its questions. On the command line a level flag sets it for one
+question. The flag replaces
+.B \-\-ask
+and goes before the question, because every word after it is the question.
+.TP
+.B \-\-no\-search
+Answers from the model alone, with nothing searched, cited or checked. One model call.
+.TP
+.B \-\-one\-pass
+Plans one round of searches, answers from what it finds, then checks the answer
+against it. What
+.B \-\-ask
+uses, whatever the panel's selector is set to, and the panel's default.
+.TP
+.B \-\-deep\-rounds
+Comes back for up to three rounds, each asking for what the last one could not
+have known it was missing.
+.TP
+.B \-\-agent\-loop
+The model picks one search or page read at a time, and stops when it judges the
+question settled. Each step is its own model call.
+.PP
+The older flags
+.BR \-\-direct ", " \-\-deep " and " \-\-agent
+still select the first, third and fourth of those.
+.SH OPTIONS
+.TP
+.BI \-\-ask " " question
+Research the question and print the result. The question may also be given as
+several words, which are joined.
+.TP
+.B \-\-no\-search | \-\-one\-pass | \-\-deep\-rounds | \-\-agent\-loop
+Research the question at that level. See
+.BR DESCRIPTION .
+.TP
+.B \-\-install\-shortcut
+Bind the summon shortcut, Ctrl+Alt+Super+Space, in GNOME and print what was
+bound. The panel binds it on its first launch, so this is for binding it again
+or from a script. On other desktops and in the Flatpak, open the desktop's
+keyboard settings and add a shortcut that runs
+.BR "gapplication action ch.lkmc.Vervellum toggle" .
+.TP
+.B \-\-quit
+Quit the running panel and all of its sessions. With none running, exit
+successfully without starting one.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.B \-\-help
+Print the usage, the levels and where the settings live, and exit.
+.TP
+.B \-\-gapplication\-service
+Start as the D\-Bus activated service without showing the window. The session
+bus passes this when the shortcut starts Vervellum; there is no reason to type
+it.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/vervellum/settings.json
+The settings: the model endpoint and name, the search provider, page reading,
+the level, history and text size. The keys are the ones the macOS Settings
+window writes; the project's README lists them. Without
+.BR $XDG_CONFIG_HOME
+the file is
+.IR ~/.config/vervellum/settings.json .
+The panel reads it when it starts and again before each question, so an edit
+made while the panel is open applies to the next question. Two settings apply
+after a restart instead: how many threads are kept
+.RB ( keptThreads )
+and the text size
+.RB ( textScale ).
+.TP
+.I $XDG_DATA_HOME/vervellum/threads.json
+The saved threads, with a
+.I .bak
+beside them, and an
+.I attachments
+directory for the files attached to questions.
+.SH ENVIRONMENT
+.TP
+.B VERVELLUM_MODEL_KEY
+The model provider's key.
+.TP
+.B VERVELLUM_SEARCH_KEY
+The web search provider's key.
+.TP
+.B VERVELLUM_READER_KEY
+The page reader service's key.
+.PP
+A key set in the environment is used before any stored copy, which makes these
+the right choice for a script or a container. Otherwise a key is read from the
+login keyring, through
+.BR secret\-tool ,
+and then from a mode\-0600 file in the configuration directory on a machine
+with no keyring. The panel says which one is in use. The model key is optional
+for a local server that takes none; SearXNG and the Kagi command need no search
+key.
+.SH EXIT STATUS
+.TP
+.B 0
+The question was answered, the command succeeded, or the panel was quit.
+.TP
+.B 1
+The question could not be answered, because Vervellum is not configured or a
+provider failed; or the shortcut could not be bound, the session bus could not
+be reached, or the running panel could not be quit. The reason is on standard
+error.
+.TP
+.B 2
+Usage: an unknown option, an unexpected argument, a word after an option that
+takes none, or a question flag with no question.
+.SH EXAMPLES
+.PP
+Ask from a script, at the default level:
+.PP
+.RS
+.nf
+vervellum \-\-ask "Is a velvet ant really an ant?"
+.fi
+.RE
+.PP
+Ask without searching anything, and keep only the answer:
+.PP
+.RS
+.nf
+vervellum \-\-no\-search "summarise this" 2>/dev/null
+.fi
+.RE
+.PP
+Stop the panel that the shortcut leaves running:
+.PP
+.RS
+.nf
+vervellum \-\-quit
+.fi
+.RE
+.SH SEE ALSO
+.BR gapplication (1),
+.BR secret-tool (1)

@@ -20,6 +20,9 @@ if __name__ == "__main__" and not os.environ.get("VERVELLUM_LINUX_LAUNCH_DBUS_IS
 BINARY = Path(sys.argv.pop(1)).resolve()
 APP_ID = "ch.lkmc.Vervellum"
 APPLICATION = os.environ.get("VERVELLUM_TEST_APPLICATION")
+# Each of these takes no argument. A word after one is refused before the option runs.
+STANDALONE_OPTIONS = ["--help", "-h", "--version", "--quit", "--install-shortcut",
+                      "--gapplication-service"]
 
 
 class LinuxLaunchTests(unittest.TestCase):
@@ -51,27 +54,73 @@ class LinuxLaunchTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10, check=False,
         )
 
+    def assert_no_primary_instance(self):
+        # A second invocation would otherwise hand its command to that instance.
+        owned = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+             "--object-path", "/org/freedesktop/DBus",
+             "--method", "org.freedesktop.DBus.NameHasOwner", APP_ID],
+            env=self.environment, capture_output=True, text=True, timeout=10, check=False,
+        )
+        self.assertEqual(owned.returncode, 0, owned.stderr)
+        self.assertEqual(owned.stdout.strip(), "(false,)",
+                         "a command that starts nothing left the application running")
+
     def test_help_and_version_need_no_display(self):
         help_result = self.run_launch("--help", without_display=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertEqual(help_result.stderr, "")
+        self.assertIn("USAGE", help_result.stdout)
         self.assertIn("vervellum --quit", help_result.stdout)
         version_result = self.run_launch("--version", without_display=True)
         self.assertEqual(version_result.returncode, 0, version_result.stderr)
         self.assertTrue(version_result.stdout.startswith("vervellum "))
 
-    def test_usage_errors_do_not_start_a_panel(self):
-        for arguments, message in [
-            (("--unknown",), "unknown option --unknown"),
-            (("--ask", " \n\t "), "usage: vervellum --ask"),
+    def test_usage_errors_stay_on_stderr_and_start_no_panel(self):
+        question = "what is a velvet ant"
+        for arguments, diagnostic in [
+            (("--unknown",), "vervellum: unknown option --unknown\n"),
+            (("--ask", " \n\t "), 'usage: vervellum --ask "your question"\n'),
+            ((question,), f'vervellum: unexpected argument "{question}". '
+                          f'To ask a question, use: vervellum --ask "{question}"\n'),
+            (("--quit", "now"), 'vervellum: unexpected argument "now" after --quit\n'),
         ]:
             with self.subTest(arguments=arguments):
                 result = self.run_launch(*arguments)
                 self.assertEqual(result.returncode, 2, result.stderr)
-                if arguments == ("--unknown",):
-                    self.assertIn("USAGE", result.stdout)
-                else:
-                    self.assertEqual(result.stdout, "")
-                self.assertIn(message, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr.startswith(diagnostic), result.stderr)
+                # Only the unknown option needs the list of the known ones after it.
+                self.assertEqual("USAGE" in result.stderr, arguments == ("--unknown",),
+                                 result.stderr)
+        self.assert_no_primary_instance()
+
+    def test_a_word_after_a_standalone_option_runs_nothing(self):
+        # Left alone, `--help` would print its text, `--install-shortcut` would speak to
+        # gsettings, and `--gapplication-service` would stay running on the bus.
+        for option in STANDALONE_OPTIONS:
+            with self.subTest(option=option):
+                result = self.run_launch(option, "unexpected")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(
+                    result.stderr,
+                    f'vervellum: unexpected argument "unexpected" after {option}\n')
+        self.assert_no_primary_instance()
+
+    def test_install_shortcut_reports_on_the_stream_its_outcome_belongs_to(self):
+        # Whether this machine has gsettings and GNOME's schema decides the outcome.
+        # The streams do not: success is output, a refusal is a diagnostic, and GTK's
+        # spelling of the keys never reaches the reader.
+        result = self.run_launch("--install-shortcut")
+        self.assertNotIn("<", result.stdout + result.stderr)
+        if result.returncode == 0:
+            self.assertEqual(result.stdout, "Bound Ctrl+Alt+Super+Space to Vervellum.\n")
+            self.assertEqual(result.stderr, "")
+        else:
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertTrue(result.stderr.startswith("vervellum: "), result.stderr)
 
     def test_quit_without_a_primary_instance_is_a_successful_noop(self):
         result = self.run_launch("--quit", without_display=True)

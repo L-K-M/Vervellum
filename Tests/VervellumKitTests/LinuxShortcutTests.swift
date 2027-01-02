@@ -42,6 +42,23 @@ final class LinuxShortcutTests: XCTestCase {
     func testTheShortcutCommandTargetsTheRunningInstance() {
         XCTAssertEqual(ShortcutInstaller.command, "gapplication action ch.lkmc.Vervellum toggle")
     }
+
+    /// The reader's spelling of the keys, not GTK's: what the command line and the
+    /// panel print once the shortcut is bound.
+    func testTheAcceleratorIsWrittenAsAPersonWouldSayIt() {
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Control><Alt><Super>space"),
+                       "Ctrl+Alt+Super+Space")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Primary><Shift>F1"), "Ctrl+Shift+F1")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("Escape"), "Escape")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Control>"), "Ctrl")
+    }
+
+    /// The default is bound and described from one value, so the two cannot disagree.
+    func testTheDefaultAcceleratorIsDescribedWithoutAngleBrackets() {
+        let described = ShortcutInstaller.displayAccelerator(ShortcutInstaller.defaultAccelerator)
+        XCTAssertEqual(described, "Ctrl+Alt+Super+Space")
+        XCTAssertFalse(described.contains("<"), described)
+    }
 }
 
 /// XDG path resolution, which Foundation gets wrong on Linux.

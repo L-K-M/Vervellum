@@ -17,8 +17,9 @@ Vervellum plans web searches, runs them, and writes an answer that can cite only
 the sources it actually retrieved. It then grades its own claims against that
 evidence and shows every verdict, including the ones the evidence could not settle.
 
-The panel is summoned by a desktop keyboard shortcut. Vervellum can also answer on
-the command line with "vervellum --ask", which needs no display.
+The panel is summoned by a desktop keyboard shortcut. Closing its window hides it;
+"vervellum --quit" stops it. Vervellum can also answer on the command line with
+"vervellum --ask", which needs no display. See vervellum(1) for the other options.
 
 Install secret-tool to keep API keys in your login keyring; without it they are
 read from VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, or from a mode-0600 file.
@@ -35,3 +36,4 @@ cp -a %{payload}/. %{buildroot}/
 %dir %{_datadir}/doc/vervellum
 %license %{_datadir}/doc/vervellum/copyright
 %license %{_datadir}/doc/vervellum/Third-Party-Notices.txt
+%{_mandir}/man1/vervellum.1*

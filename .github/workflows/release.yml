@@ -48,7 +48,7 @@ jobs:
           apt-get update
           # python3 runs the license notice generator in build-deb.sh.
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils xvfb xauth python3
+            libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils xvfb xauth python3 dbus-daemon libglib2.0-bin
 
       - name: Version from tag
         # DEB_VERSION is what build-deb.sh names the package: a pre-release's hyphen
@@ -74,6 +74,20 @@ jobs:
       - name: Test provider protocols over loopback
         run: python3 Tests/Integration/provider_fixtures.py .build/release/vervellum
 
+      - name: Test Linux launch and quit commands
+        run: |
+          for tool in clang dbus-run-session dbus-daemon gdbus; do
+            command -v "$tool" >/dev/null || { echo "missing required test tool: $tool" >&2; exit 1; }
+          done
+          # pkg-config emits a list of compiler and linker arguments.
+          # shellcheck disable=SC2046
+          clang -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0) \
+            Tests/Integration/linux_application.c -o .build/release/linux_application \
+            $(pkg-config --libs gio-2.0)
+          xvfb-run --auto-servernum \
+            env VERVELLUM_TEST_APPLICATION="$PWD/.build/release/linux_application" \
+            python3 Tests/Integration/linux_launch.py .build/release/vervellum
+
       - name: Test package dependency discovery
         run: python3 Tests/Integration/deb_dependencies.py
 
@@ -93,6 +107,7 @@ jobs:
           mkdir -p /tmp/desktop
           sed 's/@VERSION@/0.0.0/g' packaging/debian/ch.lkmc.Vervellum.desktop > /tmp/desktop/ch.lkmc.Vervellum.desktop
           desktop-file-validate /tmp/desktop/ch.lkmc.Vervellum.desktop
+          python3 Tests/Integration/desktop_actions.py
 
       - name: Package
         run: packaging/build-deb.sh "$VERSION"

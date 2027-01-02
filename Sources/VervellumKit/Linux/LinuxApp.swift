@@ -1,5 +1,6 @@
 #if os(Linux)
 import Foundation
+import Glibc
 import CGtk
 
 /// The Linux entry point.
@@ -23,73 +24,77 @@ public enum VervellumLinuxApp {
     static let applicationID = AppIdentity.bundleIdentifier
 
     public static func main() -> Int32 {
-        let arguments = Array(CommandLine.arguments.dropFirst())
-
-        switch arguments.first {
-        case "--help", "-h":
-            printUsage()
+        switch LinuxCommand(arguments: Array(CommandLine.arguments.dropFirst())) {
+        case .panel:
+            return runPanel(asService: false)
+        case .help:
+            FileHandle.standardOutput.write(Data((usageText() + "\n").utf8))
             return 0
-        case "--version":
+        case .version:
             print("vervellum \(AppIdentity.version)")
             return 0
-        case "--quit":
+        case .installShortcut:
+            // Success on stdout, in the words a reader uses for the keys: stderr is
+            // for failures, and "<Control><Alt><Super>space" is GTK's spelling.
+            guard ShortcutInstaller.install() else { return 1 }
+            let keys = ShortcutInstaller.displayAccelerator(ShortcutInstaller.defaultAccelerator)
+            print("Bound \(keys) to Vervellum.")
+            return 0
+        case .quit:
             return runQuit()
-        case "--install-shortcut":
-            return ShortcutInstaller.install() ? 0 : 1
-        case "--ask":
-            return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
-        case "--gapplication-service":
+        case .service:
             // D-Bus activation passes this. GLib's own convention, and it must not be
             // treated as an unknown option: the session bus starts the app this way when
             // the keyboard shortcut fires and nothing is running yet.
             return runPanel(asService: true)
-        case .some(let flag) where flag.hasPrefix("-"):
-            // Every level's own flag, and the older spellings, from one table — see
-            // `level(for:)`. Asked here rather than in a `where` clause of its own, so
-            // the lookup happens once and its answer is the one that is used: a `where`
-            // that tested it and a body that asked again would need a fallback for a
-            // case that cannot occur, which is a line nobody can ever check.
-            //
-            // After `--ask`, which is not a level: it is the verb, and it means the
-            // level this app has always asked at rather than whatever the panel's
-            // selector was last set to. A script that pins nothing must not change
-            // behaviour because somebody moved a chip.
-            if let level = level(for: flag) {
-                return ask(arguments, flag: flag, level: level)
-            }
-            FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
-            printUsage()
-            return 2
-        default:
-            return runPanel(asService: false)
+        case .ask(let flag, let level, let arguments):
+            return ask(arguments, flag: flag, level: level)
+        case .unknownOption(let flag):
+            return usageError(unknownOptionDiagnostic(flag))
+        case .unexpectedArgument(let words, after: let option):
+            return usageError(unexpectedArgumentMessage(words, after: option))
         }
     }
 
-    /// The level a `--flag` names, or nil when it names something else.
+    /// Reports a usage error and returns its exit status.
     ///
-    /// Both the canonical `--deep-rounds` and the older `--deep` shapes, because a flag
-    /// is the half of this app most likely to be sitting in somebody's shell script.
-    ///
-    /// Case-insensitive throughout, though only one of the two lines below says so:
-    /// `ResearchLevel.named` lowercases what it is given, so `--DEEP-ROUNDS` resolves
-    /// exactly as `--deep` does. Said here because the call site cannot show it, and a
-    /// reader who assumes otherwise concludes the two spellings disagree.
-    private static func level(for flag: String) -> ResearchLevel? {
-        guard flag.hasPrefix("--") else { return nil }
-        let word = String(flag.dropFirst(2))
-        if let named = ResearchLevel.named(word) { return named }
-        // The pre-levels flags, which were the level's bare name rather than its command
-        // word: `--deep`, `--agent`, `--direct`.
-        return ResearchLevel.ordered.first { $0.rawValue == word.lowercased() }
+    /// A diagnostic goes to stderr and nothing goes to stdout, so a redirection such as
+    /// `vervellum --ask "…" > answer.txt` never captures an error in the file. Help is
+    /// the one usage text that is an output rather than a diagnostic, and it goes to
+    /// stdout, where `vervellum --help | less` expects it.
+    private static func usageError(_ diagnostic: String) -> Int32 {
+        FileHandle.standardError.write(Data(diagnostic.utf8))
+        return 2
     }
 
-    /// Runs one headless turn from `--flag "question"`, or explains the usage.
+    /// What to say about a flag this command line does not know: the flag, then the
+    /// usage, which lists the ones it does.
+    static func unknownOptionDiagnostic(_ flag: String) -> String {
+        "vervellum: unknown option \(flag)\n" + usageText() + "\n"
+    }
+
+    /// What to say about words that are no command, which this command line has none
+    /// of. A reader who left out `--ask` gets the words back with the verb in front of
+    /// them, which is the whole correction and needs no usage text after it.
+    ///
+    /// Only the leading words that are not options are offered as the question. A level
+    /// flag typed *after* the question is not one, and suggesting it inside the quotation
+    /// marks would send the flag to the model as part of what was asked.
+    static func unexpectedArgumentMessage(_ words: [String], after option: String?) -> String {
+        let typed = words.joined(separator: " ")
+        guard let option else {
+            let question = words.prefix { !$0.hasPrefix("-") }.joined(separator: " ")
+            return "vervellum: unexpected argument \"\(typed)\". To ask a question, use: "
+                + "vervellum --ask \"\(question)\"\n"
+        }
+        return "vervellum: unexpected argument \"\(typed)\" after \(option)\n"
+    }
+
+    /// Runs one headless turn from a flag and its question, or explains the usage.
     private static func ask(_ arguments: [String], flag: String,
                             level: ResearchLevel) -> Int32 {
-        guard let question = CLIQuestion.joined(arguments.dropFirst()) else {
-            FileHandle.standardError.write(
-                Data("usage: vervellum \(flag) \"your question\"\n".utf8))
-            return 2
+        guard let question = CLIQuestion.joined(arguments) else {
+            return usageError("usage: vervellum \(flag) \"your question\"\n")
         }
         return runHeadless(question: question, mode: level)
     }
@@ -116,7 +121,7 @@ public enum VervellumLinuxApp {
         return lines.joined(separator: "\n" + padding)
     }
 
-    private static func printUsage() {
+    static func usageText() -> String {
         // Two columns, wrapped at the width the rest of this text is written to, with a
         // hanging indent under the flag. Built rather than typed because the summaries
         // come from `ResearchLevel` — the same words the panel and `/help` show — and
@@ -134,20 +139,23 @@ public enum VervellumLinuxApp {
             let prose = level.summary
             return flag + wrapped(prose, width: 78 - gutter, indent: gutter)
         }.joined(separator: "\n")
-        print("""
+        return """
             vervellum — a hotkey-summoned research panel
 
             USAGE
               vervellum                     start the panel (or toggle a running one)
               vervellum --ask "question"    research a question and print the answer
               vervellum --install-shortcut  bind the summon shortcut in your desktop
+              vervellum --quit              quit the running panel and its sessions
               vervellum --version
-              vervellum --quit               quit the running panel and its sessions
               vervellum --help
 
             HOW HARD TO LOOK
             \(levels)
 
+              A level flag replaces --ask and goes before the question, because
+              every word after the flag is part of it:
+                vervellum --deep-rounds "question"
               --ask asks at the level above named \(ResearchLevel.standard.displayName).
               The older flags --direct, --deep and --agent still work.
 
@@ -158,10 +166,13 @@ public enum VervellumLinuxApp {
               Settings live in \(LinuxPaths.display(LinuxPaths.settingsFile));
               threads in \(LinuxPaths.display(LinuxPaths.threadsFile))
               (both honour the XDG variables).
+              The panel reads the settings again before each question, so an edit made
+              while it is open applies to the next question. How many threads are kept
+              (keptThreads) and the text size (textScale) apply after a restart.
               API keys go in your login keyring when one is available. They can also be
-              supplied as VERVELLUM_MODEL_KEY and VERVELLUM_SEARCH_KEY, which is the
-              right answer for a script or a container.
-            """)
+              supplied as VERVELLUM_MODEL_KEY, VERVELLUM_SEARCH_KEY and
+              VERVELLUM_READER_KEY, the right answer for a script or a container.
+            """
     }
 
     // MARK: Headless
@@ -170,13 +181,19 @@ public enum VervellumLinuxApp {
     private static func runHeadless(question: String, mode: ResearchRunner.Mode) -> Int32 {
         let environment = LinuxEnvironment()
         let settings = environment.preferences.providerSettings
-        let problems = settings.problems(
-            hasModelKey: environment.secrets.hasModelKey(for: settings),
-            hasSearchKey: environment.secrets.hasSearchKey(for: settings),
-            requiresSearch: mode.searches)
+        // The shared readiness check, which asks the secret store only about a key the
+        // level needs. The previous spelling looked the model key up for an answer
+        // `problems` ignores, which on a desktop is a `secret-tool` process and, on a
+        // locked keyring, an unlock prompt before so much as a message.
+        let problems = ProviderReadiness.problems(settings: settings, level: mode,
+                                                  secrets: environment.secrets)
         guard problems.isEmpty else {
+            // Where to fix it: the panel's empty state names the file, and a terminal
+            // is the one place a reader can open it from directly.
             FileHandle.standardError.write(Data(
-                ("vervellum: not configured. " + problems.joined(separator: " ") + "\n").utf8))
+                ("vervellum: not configured. " + problems.joined(separator: " ")
+                 + " Edit \(LinuxPaths.display(LinuxPaths.settingsFile)) "
+                 + "(see vervellum --help).\n").utf8))
             return 1
         }
 
@@ -203,6 +220,9 @@ public enum VervellumLinuxApp {
         // mutate a captured variable — a captured *reference* it can.
         let output = Output()
         let finished = DispatchSemaphore(value: 0)
+        // Progress glyphs are terminal affordances, not log lines. Redirected stderr
+        // still receives real diagnostics and errors, but not a synthetic stage ticker.
+        let reportsProgress = isatty(STDERR_FILENO) != 0
 
         Task {
             // No history: a one-shot command-line question is its own thread. Feeding
@@ -210,10 +230,10 @@ public enum VervellumLinuxApp {
             // context the user did not ask to spend.
             output.turn = await runner.run(turn, mode: mode,
                                            history: []) { snapshot in
-                // Progress goes to stderr so stdout stays a clean answer that can be
-                // piped. Only stage *changes* are reported, or a streamed answer would
-                // print a line per token.
-                if snapshot.stage != output.lastStage {
+                // Progress goes to a terminal's stderr so stdout stays a clean answer
+                // and redirected diagnostics stay quiet. Only stage *changes* are
+                // reported, or a streamed answer would print a line per token.
+                if reportsProgress, snapshot.stage != output.lastStage {
                     output.lastStage = snapshot.stage
                     FileHandle.standardError.write(Data("… \(snapshot.stage.label)\n".utf8))
                 }
@@ -322,8 +342,15 @@ public enum VervellumLinuxApp {
         // the name below must therefore match exactly — the same is true of "toggle".
         let installShortcut = g_simple_action_new("install-shortcut", nil)!
         GTK.onActionActivated(UnsafeMutableRawPointer(installShortcut)) {
-            guard !ShortcutInstaller.install() else { return }
-            ensurePanel().explainShortcut()
+            // Said either way. On success the panel used to do nothing at all, and the
+            // only record was a line on stderr that a desktop launch has no terminal to
+            // show: the reader chose "Set Up Keyboard Shortcut" and could not tell
+            // whether it had worked.
+            if ShortcutInstaller.install() {
+                ensurePanel().confirmShortcut()
+            } else {
+                ensurePanel().explainShortcut()
+            }
         }
         g_action_map_add_action(vv_action_map(application), vv_action(installShortcut))
 
