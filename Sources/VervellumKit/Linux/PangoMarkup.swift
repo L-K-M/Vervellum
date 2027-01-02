@@ -100,6 +100,8 @@ enum PangoMarkup {
             let cited = indices.map { sources[$0] }
             guard let first = cited.first else { return "" }
             if cited.count == 1 {
+                // Preserve the established single-marker click target. Only a group needs
+                // separate number links, with inert brackets between those targets.
                 return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
                     + "<span size=\"small\" font_family=\"monospace\">[\(first.number)]</span></a>"
             }

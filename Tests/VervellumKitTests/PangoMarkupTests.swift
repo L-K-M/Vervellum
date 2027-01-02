@@ -42,6 +42,7 @@ final class PangoMarkupTests: XCTestCase {
         let markup = PangoMarkup.inline("Evidence [1,2].", sources: sources)
 
         XCTAssertEqual(markup.components(separatedBy: "<a href=").count - 1, 2)
+        XCTAssertEqual(markup.components(separatedBy: "</a>").count - 1, 2)
         XCTAssertTrue(markup.contains("href=\"https://one.example.com\""), markup)
         XCTAssertTrue(markup.contains("href=\"https://two.example.com\""), markup)
         XCTAssertTrue(markup.contains(">1</a>,<a href="), markup)
