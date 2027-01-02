@@ -152,6 +152,8 @@ final class LinuxPanel {
         }
         renderStorageWarnings()
         render()
+        // Register only after every stored property exists: the closure captures self.
+        GTK.onCloseRequest(window) { [weak self] in self?.flush() }
     }
 
     // MARK: Presentation
@@ -166,10 +168,24 @@ final class LinuxPanel {
     /// press; presenting it is what the shortcut means.
     func toggle() {
         if gtk_widget_get_visible(window) != 0, gtk_window_is_active(vv_window(window)) != 0 {
-            gtk_widget_set_visible(window, 0)
+            hide()
         } else {
             show()
         }
+    }
+
+    /// Publishes the newest streamed snapshots before writing the archive's pending
+    /// snapshot. Every session is flushed because a detached run can be the one that
+    /// changed most recently. Both operations belong on the GLib loop: session callbacks
+    /// publish there, and their archive saves must be visible to the following flush.
+    func flush() {
+        for session in sessions.values { session.flushProgress() }
+        environment.archive.flush()
+    }
+
+    private func hide() {
+        flush()
+        gtk_widget_set_visible(window, 0)
     }
 
     func show() {
@@ -209,8 +225,7 @@ final class LinuxPanel {
         GTK.append(bar, history)
         GTK.append(bar, GTK.button("New") { [weak self] in self?.newThread() })
         GTK.append(bar, GTK.button("Close") { [weak self] in
-            guard let self else { return }
-            gtk_widget_set_visible(self.window, 0)
+            self?.hide()
         })
         return bar
     }
@@ -330,7 +345,7 @@ final class LinuxPanel {
                 // Escape clears a draft first and only then closes, so a half-typed
                 // question is never thrown away by a reflex key press.
                 if GTK.text(of: self.composer).isEmpty, self.pendingAttachments.isEmpty {
-                    gtk_widget_set_visible(self.window, 0)
+                    self.hide()
                 } else {
                     GTK.setText(self.composer, "")
                     // With the draft, because they are one composer: an Escape that
