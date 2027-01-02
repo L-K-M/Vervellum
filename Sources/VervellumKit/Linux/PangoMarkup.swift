@@ -323,7 +323,7 @@ enum PangoMarkup {
             let rows = turn.searches.enumerated().map { index, search in
                 let purpose = search.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
                 let query = search.displayQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                let text: String
+                var text: String
                 if purpose.isEmpty { text = query }
                 else if query.isEmpty || query == purpose { text = purpose }
                 else { text = purpose + ": " + query }
