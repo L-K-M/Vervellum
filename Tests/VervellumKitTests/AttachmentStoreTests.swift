@@ -35,6 +35,24 @@ final class AttachmentStoreTests: XCTestCase {
         XCTAssertEqual(store.data(for: attachment), Data([1, 2, 3]))
     }
 
+    /// Removal by name takes only what nothing live names, whatever its age: the
+    /// reachability sweep would spare both of these for its grace window.
+    func testRemovingByANameTakesOnlyWhatNothingLiveNames() throws {
+        let store = AttachmentStore(directory: directory)
+        let gone = record()
+        let kept = record()
+        try store.write(Data([1]), for: gone)
+        try store.write(Data([1]), for: kept)
+
+        try store.remove([gone, kept], keeping: [kept.id])
+        XCTAssertFalse(store.exists(gone))
+        XCTAssertTrue(store.exists(kept))
+
+        // Bytes that are not there are not a failure: the thread named them, the
+        // disk did not have them, and that is already the state being asked for.
+        try store.remove([record()], keeping: [])
+    }
+
     /// Finishing an old erase takes what was stored then and nothing newer or live.
     func testRemovingWhatWasStoredByACutoffKeepsNewerAndLiveFiles() throws {
         let store = AttachmentStore(directory: directory)

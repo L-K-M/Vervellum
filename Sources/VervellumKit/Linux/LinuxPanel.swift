@@ -903,11 +903,17 @@ final class LinuxPanel {
     /// Its attachments go with it, now rather than at the next launch; see
     /// `LinuxEnvironment.sweepAttachmentsAfterRemoval`.
     private func deleteThread(id: UUID) {
+        // Its attachments, from the copy that knows them: the session's, which may
+        // carry a run the file has not seen, else the archived thread's.
+        let removed = sessions[id]?.thread
+            ?? environment.archive.library.threads.first { $0.id == id }
         environment.archive.delete(id: id)
         sessions[id]?.discard()
         sessions.removeValue(forKey: id)
-        environment.sweepAttachmentsAfterRemoval(keeping: Self.retainedAttachmentIDs(
-            in: sessions.values.map(\.thread), pending: pendingAttachments))
+        if let removed {
+            environment.removeAttachments(of: removed, keeping: Self.retainedAttachmentIDs(
+                in: sessions.values.map(\.thread), pending: pendingAttachments))
+        }
         if active.thread.id == id {
             // Before `activate`, which renders: the reader is still in the list.
             showsHistory = true

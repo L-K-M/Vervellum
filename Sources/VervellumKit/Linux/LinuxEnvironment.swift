@@ -168,13 +168,25 @@ final class LinuxEnvironment {
     /// `live` is what the caller knows the archive does not: the attachments of
     /// sessions still in memory, a running one whose thread has not reached the
     /// file yet, and whatever is being typed. See `LinuxPanel.retainedAttachmentIDs`.
-    func sweepAttachmentsAfterRemoval(keeping live: Set<UUID>) {
+    /// The removed thread's own bytes are taken by name rather than through the
+    /// sweep, whose grace window would spare a picture attached minutes ago; see
+    /// `AttachmentStore.remove`.
+    func removeAttachments(of removed: ResearchThread, keeping live: Set<UUID>) {
         guard archive.isHistoryEnabled, !archive.isReadOnly else { return }
         archive.flush()
         guard archive.libraryIsTrustworthy, archive.storageFailures().save == nil else { return }
         let archived = Set(archive.library.threads.flatMap { $0.turns }.flatMap { $0.attachments }
             .map { $0.id })
-        attachments.sweep(keeping: archived.union(live))
+        do {
+            try attachments.remove(removed.turns.flatMap { $0.attachments },
+                                   keeping: archived.union(live))
+        } catch {
+            // The error's shape, not its text: a failure here can name a path
+            // under the user's home, and this log records shape rather than content.
+            StandardErrorLog().write(.warning, "The deleted thread's attachments could "
+                + "not all be removed (\(ResearchError.safeLabel(for: error))); the "
+                + "next launch sweeps them.")
+        }
     }
 
     /// Whether a thread file — or the backup that stands in for one — is still on disk.

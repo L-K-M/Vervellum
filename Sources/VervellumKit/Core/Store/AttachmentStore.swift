@@ -240,6 +240,31 @@ final class AttachmentStore {
         if let failure { throw failure }
     }
 
+    /// Removes the bytes behind `attachments`, each one only when nothing in `live`
+    /// still names it.
+    ///
+    /// For a thread the reader has just deleted. The reachability `sweep` is the
+    /// wrong tool for that moment: it spares every file younger than its grace
+    /// window, because a file that young may belong to a question another process
+    /// asked since the caller read the library, so a screenshot attached and its
+    /// thread deleted within five minutes would have outlived the delete. Here
+    /// the deletion itself names the bytes, so there is nothing to wait for.
+    ///
+    /// `live` is what the caller knows the file does not: a thread still in
+    /// memory, a question being typed. Getting that set wrong in the safe direction
+    /// leaves a stale file for the next sweep.
+    ///
+    /// - Throws: the last failure, after trying every file.
+    func remove(_ attachments: [Attachment], keeping live: Set<UUID>) throws {
+        var failure: Error?
+        for attachment in attachments where !live.contains(attachment.id) {
+            let file = url(for: attachment.id)
+            guard fileManager.fileExists(atPath: file.path) else { continue }
+            do { try fileManager.removeItem(at: file) } catch { failure = error }
+        }
+        if let failure { throw failure }
+    }
+
     /// Removes everything, for the "erase stored threads" path that already exists for
     /// the thread file itself. A library the user asked to be gone should not leave the
     /// pictures behind.
