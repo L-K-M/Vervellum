@@ -85,11 +85,38 @@ enum ShortcutInstaller {
             report("could not save the shortcut; run --install-shortcut to retry")
             return false
         }
-        report("bound \(accelerator) to Vervellum")
+        // Quiet on success here: the callers say it where their reader is looking,
+        // stdout for the command line and a notice in the panel for the desktop
+        // action. Both use `displayAccelerator`.
         return true
     }
 
     static var command: String { "gapplication action \(VervellumLinuxApp.applicationID) toggle" }
+
+    /// The accelerator as a reader would say it: "Ctrl+Alt+Super+Space" for
+    /// "<Control><Alt><Super>space".
+    ///
+    /// GTK's spelling is what `gsettings` stores and nothing a person types. Every
+    /// modifier GTK names is mapped, so a future default is written out in full
+    /// rather than leaking its angle brackets into a sentence.
+    static func displayAccelerator(_ accelerator: String) -> String {
+        let modifiers = ["<Control>": "Ctrl", "<Primary>": "Ctrl", "<Alt>": "Alt",
+                         "<Shift>": "Shift", "<Super>": "Super", "<Meta>": "Meta",
+                         "<Hyper>": "Hyper", "<Release>": ""]
+        var rest = Substring(accelerator)
+        var parts: [String] = []
+        while rest.hasPrefix("<"), let end = rest.firstIndex(of: ">") {
+            let token = String(rest[rest.startIndex...end])
+            if let named = modifiers[token] {
+                if !named.isEmpty { parts.append(named) }
+                rest = rest[rest.index(after: end)...]
+            } else {
+                break
+            }
+        }
+        let key = rest.isEmpty ? "" : String(rest.prefix(1)).uppercased() + rest.dropFirst()
+        return (parts + [key]).filter { !$0.isEmpty }.joined(separator: "+")
+    }
 
     // MARK: Slot bookkeeping
 

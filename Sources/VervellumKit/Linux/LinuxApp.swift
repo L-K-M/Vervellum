@@ -33,7 +33,12 @@ public enum VervellumLinuxApp {
             print("vervellum \(AppIdentity.version)")
             return 0
         case "--install-shortcut":
-            return ShortcutInstaller.install() ? 0 : 1
+            // Success on stdout, in the words a reader uses for the keys: stderr is
+            // for failures, and "<Control><Alt><Super>space" is GTK's spelling.
+            guard ShortcutInstaller.install() else { return 1 }
+            print("Bound \(ShortcutInstaller.displayAccelerator(ShortcutInstaller.defaultAccelerator)) "
+                  + "to Vervellum.")
+            return 0
         case "--ask":
             return ask(arguments, flag: "--ask", level: ResearchLevel.standard)
         case "--gapplication-service":
@@ -58,9 +63,22 @@ public enum VervellumLinuxApp {
             FileHandle.standardError.write(Data("vervellum: unknown option \(flag)\n".utf8))
             printUsage()
             return 2
+        case .some(let word):
+            // A bare word is not a question, and is not nothing either. It used to
+            // start the panel, so `vervellum "what is a velvet ant"` opened a window
+            // and answered nothing; a reader who left out `--ask` gets the word back
+            // with the verb in front of it.
+            FileHandle.standardError.write(Data(unexpectedArgumentMessage(word).utf8))
+            return 2
         default:
             return runPanel(asService: false)
         }
+    }
+
+    /// What to say about a positional argument, which this command line has none of.
+    static func unexpectedArgumentMessage(_ argument: String) -> String {
+        "vervellum: unexpected argument \"\(argument)\". To ask a question, use: "
+            + "vervellum --ask \"\(argument)\"\n"
     }
 
     /// The level a `--flag` names, or nil when it names something else.
@@ -167,13 +185,19 @@ public enum VervellumLinuxApp {
     private static func runHeadless(question: String, mode: ResearchRunner.Mode) -> Int32 {
         let environment = LinuxEnvironment()
         let settings = environment.preferences.providerSettings
-        let problems = settings.problems(
-            hasModelKey: environment.secrets.hasModelKey(for: settings),
-            hasSearchKey: environment.secrets.hasSearchKey(for: settings),
-            requiresSearch: mode.searches)
+        // The shared readiness check, which asks the secret store only about a key
+        // the level needs. The previous spelling looked the model key up for an
+        // answer `problems` ignores, which on a desktop is a `secret-tool` process
+        // and, on a locked keyring, an unlock prompt before so much as a message.
+        let problems = ProviderReadiness.problems(settings: settings, level: mode,
+                                                  secrets: environment.secrets)
         guard problems.isEmpty else {
+            // Where to fix it: the panel's empty state names the file, and a
+            // terminal is the one place a reader can open it from directly.
             FileHandle.standardError.write(Data(
-                ("vervellum: not configured. " + problems.joined(separator: " ") + "\n").utf8))
+                ("vervellum: not configured. " + problems.joined(separator: " ")
+                 + " Edit \(LinuxPaths.display(LinuxPaths.settingsFile)) "
+                 + "(see vervellum --help).\n").utf8))
             return 1
         }
 
@@ -283,8 +307,15 @@ public enum VervellumLinuxApp {
         // the name below must therefore match exactly — the same is true of "toggle".
         let installShortcut = g_simple_action_new("install-shortcut", nil)!
         GTK.onActionActivated(UnsafeMutableRawPointer(installShortcut)) {
-            guard !ShortcutInstaller.install() else { return }
-            ensurePanel().explainShortcut()
+            // Said either way. On success the panel used to do nothing at all, and
+            // the only record was a line on stderr that a desktop launch has no
+            // terminal to show: the reader pressed "Set Up Keyboard Shortcut" and
+            // could not tell whether it had worked.
+            if ShortcutInstaller.install() {
+                ensurePanel().confirmShortcut()
+            } else {
+                ensurePanel().explainShortcut()
+            }
         }
         g_action_map_add_action(vv_action_map(application), vv_action(installShortcut))
 

@@ -164,6 +164,14 @@ final class LinuxPanel {
         gtk_widget_grab_focus(composer)
     }
 
+    /// Answers "Set Up Keyboard Shortcut" where it worked, so the reader is not
+    /// left to find out by pressing keys.
+    func confirmShortcut() {
+        appendNotice("Bound **\(ShortcutInstaller.displayAccelerator(ShortcutInstaller.defaultAccelerator))** "
+                     + "to Vervellum. Press it anywhere to open or close this window.")
+        show()
+    }
+
     /// Answers "Set Up Keyboard Shortcut" where Vervellum cannot do it: in a Flatpak, and
     /// on every desktop but GNOME.
     func explainShortcut() {

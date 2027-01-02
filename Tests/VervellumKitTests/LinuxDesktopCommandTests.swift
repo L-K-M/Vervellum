@@ -48,6 +48,17 @@ final class LinuxDesktopCommandTests: XCTestCase {
     }
 }
 
+final class LinuxAppArgumentTests: XCTestCase {
+    /// A bare word was silently ignored and started the panel; it now comes back
+    /// with the verb it was missing.
+    func testAPositionalArgumentIsRefusedWithTheVerbItWasMissing() throws {
+        let message = VervellumLinuxApp.unexpectedArgumentMessage("what is a velvet ant")
+        XCTAssertTrue(message.hasPrefix("vervellum: unexpected argument \"what is a velvet ant\". "), message)
+        XCTAssertTrue(message.contains("vervellum --ask \"what is a velvet ant\""), message)
+        XCTAssertTrue(message.hasSuffix("\n"), "one line on stderr")
+    }
+}
+
 final class LinuxShortcutInstallationTests: XCTestCase {
     func testAnyFailedWriteRefusesInstallation() {
         for failedWrite in 0..<4 {

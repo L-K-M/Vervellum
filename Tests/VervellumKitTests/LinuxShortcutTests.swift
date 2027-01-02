@@ -39,6 +39,15 @@ final class LinuxShortcutTests: XCTestCase {
         XCTAssertEqual(ShortcutInstaller.paths(in: combined), ["/a/custom0/", "/a/custom1/"])
     }
 
+    /// The reader's spelling of the keys, not GTK's.
+    func testTheAcceleratorIsWrittenAsAPersonWouldSayIt() {
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Control><Alt><Super>space"),
+                       "Ctrl+Alt+Super+Space")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Primary><Shift>F1"), "Ctrl+Shift+F1")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("Escape"), "Escape")
+        XCTAssertEqual(ShortcutInstaller.displayAccelerator("<Control>"), "Ctrl")
+    }
+
     func testTheShortcutCommandTargetsTheRunningInstance() {
         XCTAssertEqual(ShortcutInstaller.command, "gapplication action ch.lkmc.Vervellum toggle")
     }
