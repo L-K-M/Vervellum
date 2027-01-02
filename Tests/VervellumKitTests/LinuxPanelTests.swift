@@ -215,7 +215,8 @@ final class LinuxPanelTests: XCTestCase {
                                              redactText: false), .attachment,
                        "attachments are independent of text redaction")
         XCTAssertEqual(LinuxPanel.pasteRoute(files: false, text: false, image: false,
-                                             redactText: true), .none)
+                                             redactText: true), .text,
+                       "a missing offer must never fall back to unredacted GTK insertion")
     }
 
     /// The in-place repaint admits exactly one shape of change — the same answer plus

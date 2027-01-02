@@ -312,8 +312,9 @@ final class LinuxPanel {
         let history = GTK.button("History") { [weak self] in self?.toggleHistory() }
         historyButton = history
         gtk_widget_set_tooltip_text(history, "Show or leave History (Ctrl-H)")
-        let new = GTK.iconButton("document-new-symbolic", label: "New thread",
-                                 tooltip: "New thread (Ctrl-N)") { [weak self] in self?.newThread() }
+        let new = GTK.button("New") { [weak self] in self?.newThread() }
+        GTK.setAccessibleLabel("New thread", on: new)
+        gtk_widget_set_tooltip_text(new, "New thread (Ctrl-N)")
         gtk_header_bar_pack_start(vv_header_bar(bar), new)
         gtk_header_bar_pack_end(vv_header_bar(bar), history)
         return bar
@@ -403,18 +404,10 @@ final class LinuxPanel {
         // and anywhere else in it too. A drag carrying only text never reaches here —
         // the target asks for files and images alone — so dragging a selection into
         // the field still inserts it.
-        for target in [composer, window] {
-            GTK.onDrop(target) { [weak self] dropped in
-                guard let self else { return false }
-                // What was actually taken, not an unconditional yes. The return value is the
-                // drag's answer to its *source*, and a source offering a move reads a yes as
-                // permission to delete the original — so claiming a drop this panel refused
-                // in full could take the user's only copy of a file it would not attach. It
-                // is also what decides whether GTK shows the drop-failed feedback, which a
-                // refusal has earned: the notice in the thread says why, and the cursor
-                // should not have said otherwise on the way in.
-                return self.receive(dropped)
-            }
+        // A single capture target also covers the composer. Registering two
+        // targets can send a refused drop to the parent a second time.
+        GTK.onDrop(window) { [weak self] dropped in
+            self?.receive(dropped) ?? false
         }
         // The text view's keybinding signal is the paste boundary, not Ctrl-V itself:
         // it also covers Shift-Insert, a context-menu paste and a programmatic emission,
@@ -462,14 +455,15 @@ final class LinuxPanel {
     /// handed back to GTK. That is deliberately stricter for text: the signal is already
     /// stopped, and a native retry of it would insert the words without the redactor.
     private func interceptClipboardPaste() -> Bool {
+        let redact = environment.preferences.redactSecrets
         switch Self.pasteRoute(files: GTK.clipboardHasFiles(composer),
                                text: GTK.clipboardHasText(composer),
                                image: GTK.clipboardHasTexture(composer),
-                               redactText: environment.preferences.redactSecrets) {
+                               redactText: redact) {
         case .attachment:
             let expectedThread = active.id
             let expectedRevision = pendingAttachmentRevision
-            return GTK.readClipboard(composer) { [weak self] dropped in
+            let started = GTK.readClipboard(composer) { [weak self] dropped in
                 guard let self else { return }
                 // The target check comes before even a failure notice: notices are
                 // turns in the active conversation, so a delayed one would otherwise
@@ -493,18 +487,22 @@ final class LinuxPanel {
                 }
                 self.receive(dropped, countsAsTargetEdit: false)
             }
+            if !started { appendNotice("The clipboard changed. Try copying again.") }
+            return true
         case .text:
             let revision = draftRevision
+            let attachmentRevision = pendingAttachmentRevision
             let expectedComposer = GTK.composerSnapshot(composer)
             let expectedThread = active.id
-            return GTK.readClipboardText(composer) { [weak self] pasted in
+            GTK.readClipboardText(composer) { [weak self] pasted in
                 guard let self else { return }
                 // Identical drafts — two empty composers especially — make the buffer
                 // snapshot insufficient on its own. A paste belongs to the thread whose
                 // draft was showing when the keybinding fired; after a switch there is
                 // no correct place even for its failure notice, so it is dropped.
-                guard revision == self.draftRevision, Self.delayedPasteApplies(expectedThread: expectedThread,
-                                               currentThread: self.active.id)
+                guard revision == self.draftRevision,
+                      attachmentRevision == self.pendingAttachmentRevision,
+                      Self.delayedPasteApplies(expectedThread: expectedThread, currentThread: self.active.id)
                 else { return }
                 guard let pasted else {
                     self.appendNotice("The clipboard's text could not be read. "
@@ -523,6 +521,7 @@ final class LinuxPanel {
                 }
                 if result.didRedact { self.showRedactionNotice(count: result.redactionCount) }
             }
+            return true
         case .none:
             return false
         }
@@ -559,7 +558,9 @@ final class LinuxPanel {
         if files { return .attachment }
         if text { return redactText ? .text : .none }
         if image { return .attachment }
-        return .none
+        // Unknown formats can become plain text before GTK handles the signal.
+        // When redacting, claim the signal even if the read ultimately fails.
+        return redactText ? .text : .none
     }
 
     // MARK: Actions
@@ -804,6 +805,10 @@ final class LinuxPanel {
         // Before the rebuild, which may destroy the row or label that has the focus. GTK
         // would move it to whatever text comes first and select that.
         gtk_widget_grab_focus(composer)
+        if active.id != session.id {
+            draftRevision &+= 1
+            notePendingAttachmentTargetEdited()
+        }
         sessions[session.id] = session
         active = session
         // A settled session stays in the map so the history list can reopen its
@@ -936,6 +941,7 @@ final class LinuxPanel {
     private func wireSuggestions() {
         GTK.onTextChanged(composer) { [weak self] in
             guard let self else { return }
+            if GTK.text(of: self.composer).isEmpty { self.clearRedactionNotice() }
             self.draftRevision &+= 1
             self.chosenSuggestion = nil
             self.suggestionsDismissed = false
@@ -1042,7 +1048,7 @@ final class LinuxPanel {
             let row = GTK.horizontalBox(spacing: 8)
             let image = pending.attachment.kind == .image
             GTK.append(row, GTK.icon(image ? "image-x-generic-symbolic" : "text-x-generic-symbolic"))
-            let glyph = image ? "Image" : "Text"
+            let glyph = image ? "Image" : (pending.attachment.kind == .text ? "Text" : "File")
             let label = GTK.markupLabel(
                 "<span size=\"small\">\(glyph) \(GTK.escape(pending.attachment.name)) "
                 + "<span alpha=\"60%\">\(GTK.escape(pending.attachment.sizeDescription))</span></span>")
@@ -1560,7 +1566,11 @@ final class LinuxPanel {
                 self.history.showNotice("History changed. Review the list and try again.")
                 return
             }
-            let failure = self.environment.deleteAllThreads()
+            let failure = self.environment.deleteAllThreads(confirmedIDs: ids)
+            if !self.environment.archive.library.threads.isEmpty {
+                self.history.showNotice(failure ?? "Review History before deleting.")
+                return
+            }
             for id in ids {
                 let session = self.sessions.removeValue(forKey: id)
                 session?.onRunningChange = nil
@@ -1968,6 +1978,7 @@ final class LinuxPanel {
         GTK.append(row, label)
         let text = copying
         let button = gtk_button_new_with_label(copyLabel)!
+        gtk_widget_set_valign(button, GTK_ALIGN_CENTER)
         GTK.onSignal(UnsafeMutableRawPointer(button), "clicked") { [weak self] in
             guard let self else { return }
             GTK.setClipboardText(self.composer, text)

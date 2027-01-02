@@ -142,6 +142,8 @@ final class ResearchSessionTests: XCTestCase {
     /// cancellation boundary inside that blocking work rather than to simulate it
     /// with a clock.
     private final class BlockingSecretStore: SecretStore {
+        let returnsAccount: Bool
+        init(returnsAccount: Bool = false) { self.returnsAccount = returnsAccount }
         private let lock = NSLock()
         private var reads = 0
         private let started = DispatchSemaphore(value: 0)
@@ -172,7 +174,7 @@ final class ResearchSessionTests: XCTestCase {
                 started.signal()
                 release.wait()
             }
-            return nil
+            return returnsAccount ? account.rawValue : nil
         }
 
         func set(_ secret: String, for account: SecretAccount) throws {}
@@ -327,6 +329,41 @@ final class ResearchSessionTests: XCTestCase {
 
     /// Linux keyring reads are synchronous child processes. They belong to the
     /// research task: pressing Ask must not donate the interface thread to them.
+    func testConcurrentTurnsKeepTheirOwnProviderWhileKeyLookupWaits() throws {
+        let preferences = CorePreferences(store: MemorySettingsStore())
+        let secrets = BlockingSecretStore(returnsAccount: true)
+        let settings = multiCredentialSettings()
+        let first = try XCTUnwrap(settings.modelProfiles.first)
+        let second = try XCTUnwrap(settings.modelProfiles.last)
+        preferences.providerSettings = settings
+        let firstHops = HopQueue()
+        let secondHops = HopQueue()
+        func make(_ hops: HopQueue, expecting profile: ModelProfile) -> ResearchSession {
+            ResearchSession(thread: ResearchThread(), preferences: preferences,
+                            secrets: secrets, logSink: SilentLog(),
+                            attachmentStore: AttachmentStore(directory: FileManager.default.temporaryDirectory
+                                .appendingPathComponent(UUID().uuidString)),
+                            makeRunner: { environment, _, _ in
+                                XCTAssertEqual(environment.settings.selectedModel?.id, profile.id)
+                                XCTAssertEqual(environment.modelKey, profile.secretAccount.rawValue)
+                                return StubRunner()
+                            }, deliver: hops.deliver, after: immediateAfter)
+        }
+        let earlier = make(firstHops, expecting: first)
+        XCTAssertEqual(earlier.ask("first"), .started)
+        secrets.waitForFirstLookup()
+        var changed = settings
+        changed.selectedModelID = second.id
+        preferences.providerSettings = changed
+        let later = make(secondHops, expecting: second)
+        XCTAssertEqual(later.ask("second"), .started)
+        secrets.releaseFirstLookup()
+        firstHops.expect(2)
+        secondHops.expect(2)
+        firstHops.drain()
+        secondHops.drain()
+    }
+
     func testCredentialLookupRunsOffTheAskingThread() {
         let hops = HopQueue()
         let secrets = ThreadRecordingSecretStore()

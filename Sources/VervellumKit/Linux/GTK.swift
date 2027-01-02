@@ -204,6 +204,7 @@ enum GTK {
         // taking the window down for: the composer still accepts a paste and a typed
         // question.
         guard let controller = vv_drop_target_new() else { return }
+        gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
         let box = Unmanaged.passRetained(DropBox(handler)).toOpaque()
         let trampoline: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<GValue>?,
                                         Double, Double,
@@ -311,11 +312,10 @@ enum GTK {
     /// text to the text view. Paste redaction cannot work after the fact — the words
     /// have to be scanned before they enter the composer — so a clipboard whose winning
     /// flavour is text is read explicitly when the caller has decided to intercept it.
-    /// False means there was no text to claim and GTK's default paste should run.
-    static func readClipboardText(_ widget: Widget, _ handler: @escaping (String?) -> Void) -> Bool {
-        guard let clipboard = vv_widget_clipboard(widget),
-              vv_clipboard_has_text(clipboard) != 0
-        else { return false }
+    /// Once claimed, a missing clipboard is an explicit failure. Never invoke
+    /// the native text paste after starting a redacted paste.
+    static func readClipboardText(_ widget: Widget, _ handler: @escaping (String?) -> Void) {
+        guard let clipboard = vv_widget_clipboard(widget) else { return handler(nil) }
 
         // The same once-only asynchronous contract as `readClipboard`: the box is
         // retained exactly until GLib's guaranteed single callback consumes it.
@@ -329,7 +329,6 @@ enum GTK {
             handler(String(cString: raw))
         }
         vv_clipboard_read_text(clipboard, callback, box)
-        return true
     }
 
     /// Turns a dropped or pasted `GValue` into paths or PNG bytes.

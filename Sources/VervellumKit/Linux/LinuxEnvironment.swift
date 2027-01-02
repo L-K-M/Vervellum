@@ -27,17 +27,18 @@ final class LinuxEnvironment {
 
     init(settingsFile: URL = LinuxPaths.settingsFile,
          threadsFile: URL = LinuxPaths.threadsFile,
-         secrets: SecretStore = LinuxSecretStore()) {
+         secrets: SecretStore = LinuxSecretStore(),
+         fileManager: FileManager = .default) {
         // Built through locals so the wiring below never has to reach through a
         // partially initialised `self`.
         let store = JSONFileSettingsStore(url: settingsFile)
         let corePreferences = CorePreferences(store: store)
-        let threadArchive = ThreadArchive(fileURL: threadsFile,
+        let threadArchive = ThreadArchive(fileURL: threadsFile, fileManager: fileManager,
                                           historyEnabled: corePreferences.historyEnabled,
                                           keptThreads: corePreferences.keptThreads)
 
         let attachmentDirectory = AttachmentStore.directory(besideThreadFile: threadsFile)
-        let attachmentStore = AttachmentStore(directory: attachmentDirectory)
+        let attachmentStore = AttachmentStore(directory: attachmentDirectory, fileManager: fileManager)
 
         settingsStore = store
         preferences = corePreferences
@@ -164,9 +165,13 @@ final class LinuxEnvironment {
     /// threads that still exist and point at missing pictures. Once the erase has
     /// succeeded nothing references the bytes, so keeping them would be the part of
     /// "delete all" nobody thinks to check.
-    func deleteAllThreads() -> String? {
+    func deleteAllThreads(confirmedIDs: Set<UUID>) -> String? {
+        guard !confirmedIDs.isEmpty, confirmedIDs == Set(archive.library.threads.map(\.id)) else {
+            return "History changed. Review the list and try again."
+        }
         guard archive.isHistoryEnabled, archive.libraryIsTrustworthy, !archive.isReadOnly,
-              !archive.hidesStoredThreads, archive.eraseFailure == nil else {
+              !archive.hidesStoredThreads, archive.eraseFailure == nil,
+              archive.storageFailures().save == nil, archive.storageFailures().backup == nil else {
             return "History is unavailable or contains hidden threads. Check the settings and restart before deleting."
         }
         eraseCutoff = Date()

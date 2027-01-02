@@ -136,6 +136,9 @@ final class LinuxEnvironmentTests: XCTestCase {
                                         secrets: EphemeralSecretStore())
         XCTAssertEqual(narrowed.archive.library.threads.count, limits.lowerBound)
         XCTAssertNotNil(store.data(for: picture), "the launch deleted it")
+        let visible = Set(narrowed.archive.library.threads.map(\.id))
+        XCTAssertNotNil(narrowed.deleteAllThreads(confirmedIDs: visible))
+        XCTAssertEqual(Set(narrowed.archive.library.threads.map(\.id)), visible)
 
         try Data("{\"keptThreads\": \(limits.upperBound)}".utf8).write(to: settings)
         let restored = LinuxEnvironment(settingsFile: settings, threadsFile: threads,
@@ -175,6 +178,60 @@ final class LinuxEnvironmentTests: XCTestCase {
         XCTAssertFalse(environment.attachments.exists(attachment))
     }
 
+    func testBulkEraseDoesNotTouchANewerDocument() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("threads.json")
+        let bytes = Data(#"{"version":999,"threads":[]}"#.utf8)
+        try bytes.write(to: file)
+        let environment = LinuxEnvironment(settingsFile: directory.appendingPathComponent("settings.json"),
+                                           threadsFile: file, secrets: EphemeralSecretStore())
+        XCTAssertTrue(environment.archive.isReadOnly)
+        XCTAssertNotNil(environment.deleteAllThreads(confirmedIDs: []))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
+    func testRetryEraseKeepsFilesCreatedAfterTheRequest() throws {
+        final class LockedArchive: FileManager, @unchecked Sendable {
+            var locked = true
+            override func removeItem(at url: URL) throws {
+                if locked && url.lastPathComponent == "threads.json" {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                try super.removeItem(at: url)
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = LockedArchive()
+        let environment = LinuxEnvironment(settingsFile: directory.appendingPathComponent("settings.json"),
+                                           threadsFile: directory.appendingPathComponent("threads.json"),
+                                           secrets: EphemeralSecretStore(), fileManager: manager)
+        func add(_ question: String) throws -> (UUID, Attachment) {
+            let picture = Attachment(kind: .image, name: "test.png", mediaType: "image/png", byteCount: 1)
+            try environment.attachments.write(Data([1]), for: picture)
+            var turn = ResearchTurn(question: question)
+            turn.attachments = [picture]
+            var thread = ResearchThread()
+            thread.turns = [turn]
+            environment.archive.save(thread)
+            environment.archive.flush()
+            return (thread.id, picture)
+        }
+        let removed = try add("Remove")
+        XCTAssertNotNil(environment.deleteAllThreads(confirmedIDs: [removed.0]))
+        XCTAssertTrue(environment.attachments.exists(removed.1))
+        let recent = try add("Keep")
+        manager.locked = false
+        environment.retryErase()
+        environment.archive.flush()
+        XCTAssertNil(environment.archive.eraseFailure)
+        XCTAssertFalse(environment.attachments.exists(removed.1))
+        XCTAssertTrue(environment.attachments.exists(recent.1))
+        XCTAssertEqual(environment.archive.library.threads.map(\.id), [recent.0])
+    }
+
     func testDeletingAllThreadsRemovesThreadAndAttachmentBytes() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("VervellumDeleteAll-\(UUID().uuidString)")
@@ -195,7 +252,10 @@ final class LinuxEnvironmentTests: XCTestCase {
         environment.archive.save(thread)
         environment.archive.flush()
 
-        XCTAssertNil(environment.deleteAllThreads())
+        XCTAssertNotNil(environment.deleteAllThreads(confirmedIDs: [UUID()]))
+        XCTAssertEqual(environment.archive.library.threads.map(\.id), [thread.id])
+        XCTAssertTrue(environment.attachments.exists(attachment))
+        XCTAssertNil(environment.deleteAllThreads(confirmedIDs: [thread.id]))
 
         XCTAssertTrue(environment.archive.library.threads.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: threadsFile.path))
