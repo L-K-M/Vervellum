@@ -1002,6 +1002,21 @@ final class LinuxPanel {
         return box
     }
 
+    /// A link in the thread: a follow-up asks, anything else opens in the browser.
+    ///
+    /// Always reports itself handled. Returning false for a URI it refused would hand
+    /// it straight back to GTK's default handler, which launches *any* scheme —
+    /// including `file://`. Since the markup is built from model output, refusing has
+    /// to mean refusing.
+    private func handleLink(_ uri: String) -> Bool {
+        if uri.hasPrefix(PangoMarkup.askScheme) {
+            askFollowup(String(uri.dropFirst(PangoMarkup.askScheme.count)))
+            return true
+        }
+        GTK.openLink(uri)
+        return true
+    }
+
     private func appendSources(of turn: ResearchTurn, to box: GTK.Widget) {
         guard turn.stage.isTerminal else {
             GTK.append(box, GTK.markupLabel(PangoMarkup.sourceCount(turn.sources.count)))
@@ -1030,21 +1045,6 @@ final class LinuxPanel {
         gtk_widget_set_halign(toggle, GTK_ALIGN_START)
         GTK.addStyle(toggle, "level")
         GTK.append(box, toggle)
-    }
-
-    /// A link in the thread: a follow-up asks, anything else opens in the browser.
-    ///
-    /// Always reports itself handled. Returning false for a URI it refused would hand
-    /// it straight back to GTK's default handler, which launches *any* scheme —
-    /// including `file://`. Since the markup is built from model output, refusing has
-    /// to mean refusing.
-    private func handleLink(_ uri: String) -> Bool {
-        if uri.hasPrefix(PangoMarkup.askScheme) {
-            askFollowup(String(uri.dropFirst(PangoMarkup.askScheme.count)))
-            return true
-        }
-        GTK.openLink(uri)
-        return true
     }
 
     /// The turn `/copy` means: the last real question's transcript. A panel notice
