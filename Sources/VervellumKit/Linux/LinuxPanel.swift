@@ -112,13 +112,13 @@ final class LinuxPanel {
 
         let root = GTK.verticalBox(spacing: 0)
         threadBox = GTK.verticalBox(spacing: 18)
+        historySearch = GTK.searchEntry("Search questions, answers and sources")
         composer = GTK.textView()
         statusLabel = GTK.markupLabel("")
         attachmentBox = GTK.verticalBox(spacing: 4)
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
-        historySearch = GTK.searchEntry("Search questions, answers and sources")
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
