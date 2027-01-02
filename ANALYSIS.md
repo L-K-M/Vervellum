@@ -778,6 +778,13 @@ while a run is active; GTK's text view uses it for the emoji picker otherwise.
 GLM 5.4 Linux pass 2027-01-02: the local Stop shortcut is Ctrl+. in #370 (open),
 with Ctrl+N, Ctrl+H and Ctrl+W; IME routing is still unverified.
 
+Keep one Ctrl+. handler. Use #320’s running-state check and omit the competing
+Stop accelerator from #370 if combining the two. A window action that consumes
+the key before checking the run state can block the composer’s emoji picker.
+With focus in the composer, verify that Ctrl+. opens the picker when idle and
+cancels exactly once during a run. Repeat the Stop test from a focused button.
+Check composition and update `/help` to match the chosen bindings.
+
 ### A25 · Expose each member of a grouped citation
 
 A grouped citation such as `[2, 5]` exposes only the first source from the answer. Give each number an individually accessible action that resolves through the turn's own source list. Retain the summary/page-read caveat, title, date and domain. Show the external-open affordance on keyboard focus. Verify each source with keyboard and VoiceOver, check invalid numbers and ensure a single action opens only the chosen page.
@@ -843,7 +850,9 @@ Earlier effort: M.
 For a repeatable contrast fixture, render the same completed turn over neutral light, neutral dark and high-chroma desktops at 360 points and 140% scale. Sample the composited domain label, verdict text and keyboard focus ring, including the Reduce Transparency rendering. Record wallpaper, theme and measurements before tuning the scrim.
 GLM 5.4 Linux pass 2027-01-02: measured on GTK's Default theme (light ground
 `#f6f5f4`, dark `#353535`): every verdict colour 1.95:1 to 3.00:1 on dark, accent
-3.75:1 and secondary 3.94:1 on light. #356 (open) gives the GTK thread separate
+3.75:1 and secondary 3.94:1 on light. This baseline gives no light-theme
+verdict range. Record each verdict in both themes when comparing the patches.
+#356 (open) gives the GTK thread separate
 light and dark sets that clear 4.5:1 and derives secondary text from the theme
 foreground; #345 covers the same ground. Note that GTK 4.16+ ships no Adwaita theme
 to a GTK-only app, so Default is what Fedora and openSUSE render.
@@ -4099,6 +4108,8 @@ the same bounded subprocess policy and marking success only after the desktop
 write genuinely succeeds. Add a slow fake `gsettings` fixture that proves the
 window can paint and toggle while setup is pending. Accept: no in-process grab,
 no overwrite of a manually changed binding, and no false installed flag.
+After a successful setup the first-run flag prevents another automatic write.
+X101 covers explicit setup, which bypasses that flag and can reset a binding.
 Where: ShortcutInstaller.swift, LinuxApp.swift.
 
 DFL01 also covers the desktop `install-shortcut` action. Run both paths on a
@@ -4556,6 +4567,10 @@ machine.
 
 ### Implemented in this pass
 
+The L numbers in the first column belong to this review’s original notes.
+For #337, follow DFL02 for search latency and LX05 for control accessibility.
+The separate L05 heading elsewhere in this backlog covers citation chips.
+
 | Pass finding | PR | What this covers and what remains |
 | --- | --- | --- |
 | L01, L02, L09 | #328 | Tab and Shift-Tab leave the composer; Escape is handled at window level after focus moves to buttons; the composer and queued-question removal controls have accessible names; focus returns after navigation. Real Wayland, IME and Orca checks remain. |
@@ -4765,7 +4780,7 @@ Default theme for a GTK-only app; Adwaita was not available to render.
 | X11, X14, X39, X81 | #366 | The unconfigured state is built from parts (a line per problem, the path with **Copy path**, one sentence on keys), stays under a first failure, and shows the command to bind with **Copy command** where no shortcut is installed. Overlaps #339 (readiness caching). |
 | X22, X33, X36, X41, X82 | #367 | A `GtkHeaderBar` as the title bar with GNOME's window controls, Back while History is up, the thread title as subtitle, one 16 px gutter. Overlaps #349. Remaining: icon buttons (needs #357), Alt+Left for Back. |
 | X34, X35 | #368 | The composer border takes the theme's focus colour, a three-line minimum height, Ask is a suggested action while it reads Ask. Remaining: a Stop icon. Overlaps #349. |
-| X60 | #370 | Window actions with accelerators: Ctrl+N, Ctrl+H, Ctrl+., Ctrl+W, named in `/help`. Overlaps #328's window-level Escape work in spirit, not in keys. |
+| X60 | #370 | Window actions with Ctrl+N, Ctrl+H, Ctrl+. and Ctrl+W, named in `/help`. See A24 for the Ctrl+. conflict with #320. The Escape handler in #328 uses a separate key. |
 | X38, X69 | #372 | The window is a drop target as well as the composer; a hairline opens every turn after the first. |
 | X67, X68 | #373 | `vervellum.1` in the deb and rpm; the AppStream description no longer says "at the edge of the screen". Overlaps MF05 and L12. |
 
@@ -5161,6 +5176,18 @@ or live-system check. The full `tmp.md` working document is intentionally not
 committed; this section keeps its durable implementation boundaries and cross-references.
 
 ### Open implementation index
+
+Check these overlaps before integrating the Linux changes.
+
+- Use one Quit route for #371 and #295. Test with and without a running
+  instance, and keep Hide distinct from Quit.
+- Preserve the accessible names from #375 when choosing the icon buttons
+  in #357. Check the queue and History actions with Orca.
+- Reconcile #376 with #351 and #364 under DSF01. Test rollback after a
+  failed write and recovery from a backup before erasing attachment bytes.
+- Choose one confirmation for deleting a thread across #381, #287, #294,
+  #303, #329, #331, #337 and #351. Preserve Cancel as the default and verify
+  the target thread again on confirmation. Test Delete all separately.
 
 | Existing backlog item or finding | Open PR | Scope and remaining boundary |
 | --- | --- | --- |
