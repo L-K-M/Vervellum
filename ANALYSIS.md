@@ -1,5 +1,20 @@
 # Vervellum research backlog
 
+Linux-only pass 2027-01-02 (opus-5-6): reviewed `origin/main` at `e38090a`, and unlike
+the other Linux passes of that day ran the GTK build: Ubuntu 24.04 arm64 container, GTK
+4.14.5, Xvfb with openbox, synthetic threads and a loopback streaming provider. Ten PRs
+are open: #310 (follow a streaming answer; open saved threads at the latest question),
+#316 (leave keys to the input method while composing), #320 (window keys, Tab leaves the
+composer, focus returns to it), #326 (colours per light and dark theme, desktop colour
+scheme through the portal), #331 (history search, delete confirmation, clicks lost to
+rebuilds), #333 (header bar, level toggles, no focusable chrome text), #340 (one widget
+per answer block, Copy button; contains #310), #342 (cited sources first, verdict links),
+#347 (slash suggestions; contains #316) and #348 (`--quit` and a launcher action). All ten
+merge together without conflicts, and the merged tree was run and looked at. Several
+cover the same ground as PRs listed by the passes below, so compare before merging.
+Not seen: GNOME or KDE on Wayland, IBus or Fcitx, Orca, a real portal or keyring, the
+Flatpak. Notes are in place below and new items are OP01 to OP06 at the end.
+
 Linux-only review pass 2027-01-02 (deepseek-4-1-flash-2): reviewed `origin/main`
 at `e38090a` with the ux-design GNOME/GTK/Wayland guidance. Ten focused PRs
 remain open: #306 preserves literal private-use characters in Pango citation
@@ -634,6 +649,13 @@ Sources/VervellumKit/Linux/LinuxPanel.swift:547–561,628–630. GTK follow-up: 
 6.0 · 7/5/6 · S; 4.7 · 5/4/5 · M; GTK reuse 5.0 · 5/5/5 · M;
 measurement 4.3 · 4/5/4 · S. Earlier effort: M.
 
+Opus pass 2027-01-02 (#340): with one widget per block and only changed blocks touched,
+streaming 200 paragraphs used 60 to 74% of a core instead of 111 to 121% (release build,
+software rendering, two alternating runs each). Still open: every other kind of change
+rebuilds the whole thread and drops a selection, and `render` compares all earlier turns,
+page text included, at every snapshot. A revision counter on the session would replace
+that comparison.
+
 ### A23a · Complete commands with Tab and broaden recall
 
 Usability: speed, convenience, clarity — nice-to-have
@@ -680,6 +702,11 @@ Accept: Real GTK IME confirmation, Shift-Return, keypad Enter, drafts and live r
 no unintended send, cancellation or unrelated editing-key interception. Quit is A76.
 
 Earlier effort: M.
+
+Opus pass 2027-01-02: #316 covers the IME routing. Reproduced without an IME through
+GTK's Ctrl-Shift-U composition: Return sent the question and left the composed text
+behind. A Linux input method test should use the same route. #320 binds Ctrl-. to Stop
+while a run is active; GTK's text view uses it for the emoji picker otherwise.
 
 ### A25 · Expose each member of a grouped citation
 
@@ -811,6 +838,14 @@ the JSON-only setup surface remains the largest first-run friction. A native GTK
 preferences window should reuse the existing stores and keep keys out of JSON. The
 window also needs a discoverable Quit command (A76).
 
+Opus pass 2027-01-02: this stays the largest gap in first use. A first version can be
+small: where the empty state says "Not configured yet", show a form with model endpoint,
+model name, key and search key, and a Save button. Write through
+`CorePreferences.persistProviderSettings` and `ProviderCredentialCommit`, name the
+store with `secrets.backendDescription`, and put each problem from
+`ProviderReadiness.problems` beside its field. `LinuxSecretStore` blocks for up to two
+seconds per call, so save off the GTK main thread and return with `GTK.onMainLoop`.
+
 ### A30a · Search the Linux history list
 
 Missing features — nice-to-have
@@ -850,6 +885,11 @@ longer clears and recreates every row; only entering History, a changed visible
 projection or a minute boundary rebuilds them. Linux CI passed and the pure
 projection tests pass. Profile 2,000 rows against a live run after merge and
 preserve scroll/focus rather than treating the cache as full list virtualization.
+
+Opus pass 2027-01-02: #331 adds the search field over `ThreadLibrary.search` and
+rebuilds rows only when the list changes. Confirmed before the change: a 350 ms press on a
+row during a streaming answer did nothing, because the row was replaced under it. Search
+runs on the main thread after GTK's typing pause; measure it at 2,000 threads (R06).
 
 ### A31 · Retry only the failed claim check
 
@@ -1579,6 +1619,11 @@ need a GUI pass before claiming a visual improvement.
 
 Historical score: 6.0 · 5/6/7 · M.
 
+Opus pass 2027-01-02: measured on Adwaita dark, the verdict, notice, accent and secondary
+colours were at 1.95 to 3.0:1, and three were under 4.5:1 on light. #326 uses a set per
+theme with a contrast test. Candidates left: a distribution bar above the claims (A60b)
+and one row per claim with its reasoning collapsed.
+
 ### A61 · Summon-again semantics and the restore target
 
 Usability: speed, convenience, clarity — nice-to-have
@@ -2165,6 +2210,10 @@ Step-5-3 confirmation: the row is still a non-wrapping GtkBox. Test 140% text, a
 translated level name, and the narrowest usable window before replacing it; preserve
 the existing in-place focus behavior when a level button is activated.
 
+Opus pass 2027-01-02, measured: the level row fits down to a 365 px window at 100% text
+and sets the window's minimum width there. 140% text and long translations are still
+untested. The header bar (#333) did not raise the minimum.
+
 ### G02 · Refresh relative history dates while visible
 
 Usability: speed, convenience, clarity — nice-to-have
@@ -2212,6 +2261,9 @@ without relying on color or a particular GTK theme.
 Accept: Selection stays clear under Adwaita variants and enlarged text.
 
 Where: Sources/VervellumKit/Linux/LinuxPanel.swift:213–225.
+
+Opus pass 2027-01-02: #333 makes the levels a group of toggle buttons, so the theme draws
+the chosen one as pressed and assistive technology gets the state.
 
 ### G05 · Compare the passages a revision changed
 
@@ -4256,3 +4308,98 @@ Do not duplicate these existing items when picking up the next Linux task:
 - G01 and G03 still cover adaptive level controls and a decision on shared palettes.
 - LR03 and LR05 still cover keyboard-operable links and terminal display-width wrapping.
 - A40 still owns the broader documentation and release-gate reconciliation.
+
+## Opus 5.6 Linux pass (2027-01-02)
+
+### OP01 · Keep a rendered Linux check in the repository
+
+General issues — important
+
+Every Linux pass so far reported "no desktop available", and the bugs that showed up at
+once in a running window (no follow while streaming, lost History clicks, Return during
+composition) had been missed or left as guesses. None of it needs real hardware.
+
+Suggested fix: add `scripts/linux-lab.sh`, which starts Xvfb, openbox, a private session
+bus and a loopback provider (extend `Tests/Integration/provider_fixtures.py` with a slow
+streaming answer), writes synthetic threads, drives the app with `xdotool` and saves
+screenshots. Upload them as a CI artifact; do not compare pixels.
+
+Accept: one command on a machine with Docker produces light, dark, minimum-width, 140%
+and streaming screenshots from synthetic data. Keys and real settings are never read.
+
+Effort: half a day.
+
+### OP02 · Select CI's display tests by suite, not by one class name
+
+General issues — nice-to-have
+
+The Xvfb step filters on `LinuxPanelLifecycleTests`. A display test in any other class is
+skipped in the parallel run and never selected in this one, so it looks green without
+running. The opus-5-6 PRs work around it with extensions of that class.
+
+Suggested fix: name display suites `…DisplayTests`, filter on that suffix, and fail the
+step when no test ran.
+
+Accept: a new display test file runs in CI without touching the workflow.
+
+Where: .github/workflows/linux.yml. Effort: 1 hour.
+
+### OP03 · Collapse the empty status line
+
+Visual issues and layout problems — nice-to-have
+
+Observed: the status label keeps its height while nothing runs, and the level summary
+always takes two lines (four for Deep rounds), so about 80 px above the composer are
+spent before a question is typed. Selecting a level makes the thread jump by two lines.
+
+Suggested fix: hide the label while it is empty. Reserve the height of the longest
+summary, or show cost on demand (MF06).
+
+Accept: changing the level or starting a run does not move the composer.
+
+Where: LinuxPanel.footer, renderChrome. Effort: 1–2 hours.
+
+### OP04 · GNOME Shell search provider for past threads
+
+Novel, delightful, or quirky ideas worth trying — nice-to-have
+
+Typing in the GNOME overview could list matching saved threads and "Ask Vervellum: …".
+It reaches the app without a shortcut, which also helps where none can be installed.
+
+Suggested fix: implement `org.gnome.Shell.SearchProvider2` on the existing bus name and
+install its `.ini` in the `.deb` and `.rpm`. Match with `ThreadLibrary.search`. Activating
+"Ask" opens the panel with the text in the composer and does not send it.
+
+Accept: nothing is sent to a provider while typing in the overview; history off returns
+no threads; titles can be kept out of the overview by GNOME's own search setting.
+
+Effort: 1–2 days.
+
+### OP05 · Read the question from standard input
+
+Missing features — nice-to-have
+
+`git diff | vervellum --ask -` and heredocs do not work: a question must fit an argument.
+
+Suggested fix: treat a lone `-` as "read stdin", cap it at the attachment text limit, and
+refuse an empty or oversized input with exit code 2. Pairs with A44's JSON output.
+
+Accept: `--ask -` works with pipes and files, a terminal on stdin gets a one-line hint,
+and other arguments keep their meaning.
+
+Where: LinuxApp.ask, CLIQuestion. Effort: 2 hours.
+
+### OP06 · Install the shortcut on KDE Plasma
+
+Missing features — nice-to-have
+
+Only GNOME gets the shortcut; elsewhere the app prints a command to bind by hand. Plasma
+reads `X-KDE-Shortcuts` from a desktop action and lists it in System Settings.
+
+Suggested fix: add `X-KDE-Shortcuts=Meta+Ctrl+Alt+Space` to the `toggle` action and check
+on Plasma 6 that it is registered on install and can be changed there.
+
+Accept: a user's own binding wins; GNOME ignores the key; `desktop-file-validate` passes.
+
+Unverified: whether Plasma 6 picks it up without a new login. Effort: 2 hours plus a test
+machine.
