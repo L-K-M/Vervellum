@@ -734,6 +734,11 @@ Bugs — nice-to-have
 
 The Pango parser tries `**` before `*`, so `***bold italic***` can pair the wrong run, producing bold literal stars and a trailing asterisk. Native macOS inline Markdown is unaffected.
 
+Step-5-2 implementation is open in #297. Linux CI confirmed the test-only
+baseline produced `<b>*bold italic</b>*`; the fix considers `***` before `**`
+and keeps incomplete runs literal. Final CI and rendered GTK inspection remain
+pending, so this item stays until the PR lands.
+
 Suggested fix: Count delimiter runs or prefer the longest delimiter at a shared position. Verify other nested Linux emphasis, not merely emphasis across citations.
 
 Accept: Keep untrusted text escaped and incomplete streaming constructs readable.
@@ -1751,6 +1756,10 @@ and a `[Desktop Action quit]` whose identifier matches the GApplication action n
 platform until Linux has them (B56, with A40). The double synchronous `secret-tool`
 spawn on empty renders is resolved by #132's cached probe; B108's backend recording
 is carried by A17.
+
+Step-5-2's #295 implements the CLI/desktop quit slice with plain GApplication so
+quitting needs no display, plus isolated D-Bus/Xvfb integration checks. Final CI
+is pending; the visible native Quit command and README platform scoping remain.
 
 Suggested fix: CLI flag plus desktop action wired to the existing GAction; README
 platform scoping.
@@ -3819,6 +3828,20 @@ composed characters. Test duplicates across threads, edited follow-ups, a
 deleted match, and cancellation during a run. Prefer this bounded local check
 over another model call. Where: ThreadLibrary.search and LinuxPanel.submit.
 Effort: M.
+
+### L09 · Define attachment erasure when a Linux thread is deleted
+
+Privacy and data lifecycle — nice-to-have
+
+Linux history deletion removes the archive entry and session but does not sweep
+the thread's attachment files. The launch sweep can remove them later once no
+thread references them. The confirmation copy must not promise immediate
+attachment erasure until this policy is explicit.
+
+If Delete thread should erase the files, sweep only after the archive deletion
+is durable, preserving F01's failure ordering. Test read-only storage, a failed
+save, active and detached sessions, and history-off. Where: LinuxPanel.deleteThread,
+LinuxEnvironment, AttachmentStore. Effort: M.
 
 ## Linux-only pass 2027-01-02
 
