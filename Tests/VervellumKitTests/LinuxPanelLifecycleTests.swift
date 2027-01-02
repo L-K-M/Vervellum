@@ -19,6 +19,32 @@ final class LinuxPanelLifecycleTests: XCTestCase {
                        "the ✕ button should announce which file it removes")
     }
 
+    func testCompletionRowNamesItsCommandAndSelectedState() throws {
+        guard try requireDisplay() else { return }
+
+        let entry = ComposerCommand.Entry(name: "deep-rounds", summary: "Multi-round research")
+        let button = LinuxPanel.completionButton(for: entry, selected: true) {}
+        _ = g_object_ref_sink(button)
+        defer { g_object_unref(button) }
+
+        XCTAssertNotNil(gtk_button_get_child(vv_button(button)))
+        XCTAssertEqual(
+            vv_test_accessible_label_matches(
+                button, "Command /deep-rounds: Multi-round research, selected"), 1)
+    }
+
+    func testTextChangesAreObservedByTheCompletionPath() throws {
+        guard try requireDisplay() else { return }
+
+        let view = GTK.textView()
+        _ = g_object_ref_sink(view)
+        defer { g_object_unref(view) }
+        var changes = 0
+        GTK.observeTextChanges(view) { changes += 1 }
+        GTK.setText(view, "/")
+        XCTAssertEqual(changes, 1)
+    }
+
     func testNativeCloseKeepsThePanelAvailableForTheShortcut() throws {
         guard try requireDisplay() else { return }
 

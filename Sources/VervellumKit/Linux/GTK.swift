@@ -342,6 +342,30 @@ enum GTK {
         gtk_box_append(vv_box(parent), child)
     }
 
+    /// Keeps a keyboard-selected row in view using the scroller's measured content
+    /// height as the average row size. Rows can wrap to different heights, so centering
+    /// the estimated row is more stable than summing partially allocated children.
+    static func scrollToRow(_ index: Int,
+                            count: Int,
+                            spacing: Int32,
+                            in scroller: Widget) {
+        guard count > 0, (0..<count).contains(index),
+              let adjustment = gtk_scrolled_window_get_vadjustment(vv_scrolled(scroller))
+        else { return }
+        let lower = gtk_adjustment_get_lower(adjustment)
+        let upper = gtk_adjustment_get_upper(adjustment)
+        let page = gtk_adjustment_get_page_size(adjustment)
+        let maximum = max(lower, upper - page)
+        let totalSpacing = Double(spacing) * Double(max(0, count - 1))
+        let contentHeight = max(0, upper - lower)
+        let averageRow = contentHeight > totalSpacing
+            ? (contentHeight - totalSpacing) / Double(count) : 0
+        guard averageRow > 0 else { return }
+        let center = Double(index) * (averageRow + Double(spacing)) + averageRow / 2
+        let desired = center - page / 2
+        gtk_adjustment_set_value(adjustment, min(maximum, max(lower, desired)))
+    }
+
     static func removeAllChildren(of parent: Widget) {
         while let child = gtk_widget_get_first_child(parent) {
             gtk_box_remove(vv_box(parent), child)
@@ -453,6 +477,17 @@ enum GTK {
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(vv_text_view(view)), value, -1)
     }
 
+    /// Replaces a composer command and puts the insertion point after its trailing
+    /// space, ready for an argument.
+    static func setTextAndPlaceCursorAtEnd(_ view: Widget, _ value: String) {
+        guard let buffer = gtk_text_view_get_buffer(vv_text_view(view)) else { return }
+        gtk_text_buffer_set_text(buffer, value, -1)
+        var end = GtkTextIter()
+        gtk_text_buffer_get_end_iter(buffer, &end)
+        gtk_text_buffer_place_cursor(buffer, &end)
+        gtk_widget_grab_focus(view)
+    }
+
     static func button(_ title: String, _ action: @escaping () -> Void) -> Widget {
         let button = gtk_button_new_with_label(title)!
         onSignal(UnsafeMutableRawPointer(button), "clicked", action)
@@ -480,6 +515,12 @@ enum GTK {
         gtk_widget_add_controller(widget, controller)
     }
 
+    /// Connects a `GtkTextBuffer`'s two-argument "changed" signal.
+    static func observeTextChanges(_ view: Widget, _ handler: @escaping () -> Void) {
+        guard let buffer = gtk_text_view_get_buffer(vv_text_view(view)) else { return }
+        onSignal(UnsafeMutableRawPointer(buffer), "changed", handler)
+    }
+
     // MARK: Keys
 
     /// Numpad and ISO Enter as well as the main one — otherwise a numpad Enter inserts
@@ -489,6 +530,9 @@ enum GTK {
     }
 
     static func isEscape(_ keyval: UInt32) -> Bool { keyval == vv_key_escape() }
+    static func isUp(_ keyval: UInt32) -> Bool { keyval == vv_key_up() }
+    static func isDown(_ keyval: UInt32) -> Bool { keyval == vv_key_down() }
+    static func isTab(_ keyval: UInt32) -> Bool { keyval == vv_key_tab() }
     /// Intercepts plain Control-V only. `shortcutMatches` comes from GDK's event matcher,
     /// which understands keyboard groups; the explicit modifier checks preserve
     /// Control-Shift-V as a distinct gesture even when Caps Lock changes the keyval.

@@ -50,6 +50,10 @@ final class LinuxPanel {
     /// and no Settings window, so a tooltip would put the only explanation of the only
     /// research control behind a hover a keyboard never performs.
     private let levelSummary: GTK.Widget
+    /// A bounded, scrollable command list directly above the composer. The rows use the
+    /// shared `ComposerCommand` catalogue so Linux cannot drift from macOS.
+    private let completionBox: GTK.Widget
+    private let completionRows: GTK.Widget
 
     /// Every open thread's session, keyed by thread id. `/clear` detaches the current
     /// one rather than cancelling its run: the session keeps working in the map —
@@ -68,6 +72,12 @@ final class LinuxPanel {
     /// turn to refer to it, and the store is swept by reachability — see
     /// `PendingAttachment`. `ask` writes them at the moment a turn exists.
     private var pendingAttachments: [PendingAttachment] = []
+    private var completionEntries: [ComposerCommand.Entry] = []
+    private var completionButtons: [GTK.Widget] = []
+    private var completionLabels: [GTK.Widget] = []
+    private var completionIndex: Int?
+    private var completionDismissed = false
+    private static let completionRowSpacing: Int32 = 2
     /// Set when a turn is appended, so the next render scrolls to it even if the reader
     /// had scrolled up: a question just asked is always the thing to look at.
     private var scrollToNewest = false
@@ -112,6 +122,9 @@ final class LinuxPanel {
         queueBox = GTK.verticalBox(spacing: 4)
         levelBox = GTK.horizontalBox(spacing: 4)
         levelSummary = GTK.markupLabel("")
+        let completions = GTK.verticalBox(spacing: Self.completionRowSpacing)
+        completionRows = completions
+        completionBox = GTK.scrolled(completions, maxHeight: 240)
         // Created without a handler: `wireComposer` attaches the real one once `self`
         // is fully initialised. Connecting a placeholder here and another later would
         // leave *both* attached, and the placeholder would still fire.
@@ -124,6 +137,8 @@ final class LinuxPanel {
         GTK.margins(threadBox, 16)
         GTK.append(root, threadScroller)
         GTK.append(root, footer())
+        gtk_widget_set_visible(completionBox, 0)
+        GTK.addStyle(completionBox, "completion-list")
 
         GTK.addStyle(threadBox, "thread")
         GTK.applyStylesheet(Self.stylesheet(textScale: environment.preferences.textScale))
@@ -209,6 +224,7 @@ final class LinuxPanel {
         GTK.append(footer, levelBox)
         GTK.addStyle(levelSummary, "status")
         GTK.append(footer, levelSummary)
+        GTK.append(footer, completionBox)
 
         let row = GTK.horizontalBox(spacing: 8)
         // The composer grows with its content and then scrolls. Those two scrolled-window
@@ -298,9 +314,20 @@ final class LinuxPanel {
             // should not have said otherwise on the way in.
             return self.receive(dropped)
         }
+        GTK.observeTextChanges(composer) { [weak self] in self?.refreshCompletions() }
         GTK.observeKeys(composer) { [weak self] keyval, modifiers, pasteShortcutMatches in
             guard let self else { return false }
+            if GTK.isUp(keyval) || GTK.isDown(keyval) {
+                guard self.completionIsPresented else { return false }
+                self.moveCompletionSelection(up: GTK.isUp(keyval))
+                return true
+            }
+            if GTK.isTab(keyval), self.completionIsPresented {
+                self.acceptCompletion()
+                return true
+            }
             if GTK.isEscape(keyval) {
+                if self.dismissCompletions() { return true }
                 // The order a user expects to be able to undo things: leave the
                 // history list, then clear a draft and whatever is attached to it,
                 // then close. Closing on the first press would throw away both a
@@ -364,6 +391,15 @@ final class LinuxPanel {
             let submitting = GTK.hasControl(modifiers)
                 || self.environment.preferences.submitOnReturn
             guard submitting else { return false }   // let the text view insert a newline
+            if let index = ComposerCommand.offeredRowIndex(
+                explicit: self.completionIndex,
+                isDismissed: self.completionDismissed,
+                draft: GTK.text(of: self.composer),
+                completions: self.completionEntries.isEmpty ? nil : self.completionEntries),
+               self.completionEntries.indices.contains(index) {
+                self.acceptCompletion(index: index)
+                return true
+            }
             // Return never stops a run. A follow-up typed while the answer streams
             // is queued by `ask`, the way the macOS composer is live during a run;
             // a full queue keeps the text rather than swallowing it. Only the Stop
@@ -371,6 +407,161 @@ final class LinuxPanel {
             self.submit()
             return true
         }
+    }
+
+    // MARK: Command completion
+
+    private var completionIsPresented: Bool {
+        !completionEntries.isEmpty && !completionDismissed
+    }
+
+    /// Refresh after every buffer edit. A new character reopens a dismissed list and
+    /// resets the explicit choice; the shared offered-row rule decides whether row zero
+    /// is highlighted or merely visible under a complete command.
+    private func refreshCompletions() {
+        let draft = GTK.text(of: composer)
+        let entries = ComposerCommand.completions(for: draft) ?? []
+        let changed = entries != completionEntries
+        completionEntries = entries
+        completionDismissed = false
+        completionIndex = ComposerCommand.offeredRowIndex(
+            explicit: nil,
+            isDismissed: false,
+            draft: draft,
+            completions: completionEntries.isEmpty ? nil : completionEntries)
+        if changed { rebuildCompletionRows() }
+        renderCompletions()
+    }
+
+    private func dismissCompletions() -> Bool {
+        guard completionIsPresented else { return false }
+        completionDismissed = true
+        completionIndex = nil
+        renderCompletions()
+        return true
+    }
+
+    private func moveCompletionSelection(up: Bool) {
+        let moved = ComposerCommand.moveSelection(completionIndex,
+                                                  up: up,
+                                                  count: completionEntries.count)
+        completionIndex = moved
+        completionDismissed = moved == nil
+        renderCompletions(revealSelection: true)
+    }
+
+    private func acceptCompletion(index: Int? = nil) {
+        let selected = index ?? completionIndex ?? 0
+        guard completionEntries.indices.contains(selected) else { return }
+        applyCompletion(completionEntries[selected])
+    }
+
+    private func applyCompletion(_ entry: ComposerCommand.Entry) {
+        GTK.setTextAndPlaceCursorAtEnd(composer, Self.completedCommandText(for: entry))
+        // The completed word has a trailing space ready for an argument. `commandWord`
+        // trims trailing whitespace, so the buffer-change refresh would otherwise show
+        // the same single row again; accepting a completion explicitly closes the list.
+        completionDismissed = true
+        completionIndex = nil
+        renderCompletions()
+    }
+
+    /// Rebuild the row widgets only when the matching entries change. Arrow-key
+    /// selection updates existing labels in place, keeping row measurements and scroll
+    /// position stable while the reader moves through the list.
+    private func rebuildCompletionRows() {
+        GTK.removeAllChildren(of: completionRows)
+        completionButtons.removeAll()
+        completionLabels.removeAll()
+        guard !completionEntries.isEmpty else { return }
+
+        for entry in completionEntries {
+            let label = Self.makeCompletionLabel(for: entry, selected: false)
+            let button = GTK.button(content: label) { [weak self] in
+                self?.applyCompletion(entry)
+            }
+            GTK.addStyle(button, "completion-row")
+            GTK.append(completionRows, button)
+            completionLabels.append(label)
+            completionButtons.append(button)
+        }
+    }
+
+    private func renderCompletions(revealSelection: Bool = false) {
+        let visible = completionIsPresented
+        gtk_widget_set_visible(completionBox, visible ? 1 : 0)
+        guard visible else { return }
+
+        if completionButtons.count != completionEntries.count {
+            rebuildCompletionRows()
+        }
+        for (index, entry) in completionEntries.enumerated() {
+            let selected = completionIndex == index
+            guard completionButtons.indices.contains(index),
+                  completionLabels.indices.contains(index) else { continue }
+            let button = completionButtons[index]
+            gtk_label_set_markup(vv_label(completionLabels[index]),
+                                 Self.completionMarkup(for: entry, selected: selected))
+            if selected {
+                GTK.addStyle(button, "completion-selected")
+            } else {
+                GTK.removeStyle(button, "completion-selected")
+            }
+            GTK.setAccessibleLabel(Self.completionAccessibleLabel(for: entry, selected: selected),
+                                   on: button)
+        }
+        if revealSelection, let selectedIndex = completionIndex {
+            // Measure after the label change has been laid out. The row widgets stay
+            // alive across selection changes, so the heights and index cannot go stale.
+            // A short timeout lets GTK finish measuring the updated row labels before
+            // the scroller reads their heights. Rapid key repeats coalesce here because
+            // only the callback matching the current selection does any work.
+            GTK.after(0.02) { [weak self] in
+                guard let self, self.completionIsPresented,
+                      self.completionIndex == selectedIndex
+                else { return }
+                GTK.scrollToRow(selectedIndex,
+                                count: self.completionButtons.count,
+                                spacing: Self.completionRowSpacing,
+                                in: self.completionBox)
+            }
+        }
+    }
+
+    static func completedCommandText(for entry: ComposerCommand.Entry) -> String {
+        "/\(entry.name) "
+    }
+
+    static func completionAccessibleLabel(for entry: ComposerCommand.Entry,
+                                          selected: Bool) -> String {
+        "Command /\(entry.name): \(entry.summary)" + (selected ? ", selected" : "")
+    }
+
+    private static func completionMarkup(for entry: ComposerCommand.Entry,
+                                         selected: Bool) -> String {
+        let marker = selected ? "• " : "  "
+        return "<span font_family=\"monospace\">\(marker)/\(GTK.escape(entry.name))</span>"
+            + "  <span size=\"small\" alpha=\"65%\">\(GTK.escape(entry.summary))</span>"
+    }
+
+    private static func makeCompletionLabel(for entry: ComposerCommand.Entry,
+                                            selected: Bool) -> GTK.Widget {
+        let label = GTK.markupLabel(completionMarkup(for: entry, selected: selected))
+        gtk_label_set_selectable(vv_label(label), 0)
+        return label
+    }
+
+    /// Internal so the Linux GTK smoke test exercises the exact row the palette uses.
+    static func completionButton(for entry: ComposerCommand.Entry,
+                                 selected: Bool,
+                                 action: @escaping () -> Void) -> GTK.Widget {
+        let label = makeCompletionLabel(for: entry, selected: selected)
+        let button = GTK.button(content: label, action)
+        GTK.addStyle(button, "completion-row")
+        if selected { GTK.addStyle(button, "completion-selected") }
+        GTK.setAccessibleLabel(Self.completionAccessibleLabel(for: entry, selected: selected),
+                               on: button)
+        return button
     }
 
     // MARK: Actions
@@ -1104,6 +1295,9 @@ final class LinuxPanel {
             .status { opacity: 0.7; }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
+            .completion-list { border: 1px solid alpha(currentColor, 0.15); border-radius: 6px; }
+            .completion-row { padding: 3px 8px; }
+            .completion-selected { font-weight: bold; background-color: alpha(currentColor, 0.10); }
             """
     }
 }

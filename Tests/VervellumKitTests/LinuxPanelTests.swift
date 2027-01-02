@@ -10,6 +10,7 @@ final class LinuxPanelTests: XCTestCase {
         XCTAssertTrue(LinuxPanel.stylesheet(textScale: 1.25).contains(".thread { font-size: 1.25em; }"))
         // The rest of the sheet survives the scaling rule.
         XCTAssertTrue(LinuxPanel.stylesheet(textScale: 1.0).contains(".composer {"))
+        XCTAssertTrue(LinuxPanel.stylesheet(textScale: 1.0).contains(".completion-selected {"))
     }
 
     /// `/copy` copies the last real question's transcript, never the notice a
@@ -71,6 +72,16 @@ final class LinuxPanelTests: XCTestCase {
         // A render with nothing changed (the run ending, a panel-only toggle) must not
         // take the in-place path, which would leave the status line and button stale.
         XCTAssertFalse(LinuxPanel.isAnswerGrowth(live, live), "an unchanged turn rebuilds")
+    }
+
+    func testCommandCompletionLeavesRoomForArguments() {
+        let entry = ComposerCommand.Entry(
+            name: "model", summary: "List the configured models, or switch to one by name")
+        XCTAssertEqual(LinuxPanel.completedCommandText(for: entry), "/model ")
+        XCTAssertEqual(LinuxPanel.completionAccessibleLabel(for: entry, selected: false),
+                       "Command /model: List the configured models, or switch to one by name")
+        XCTAssertEqual(LinuxPanel.completionAccessibleLabel(for: entry, selected: true),
+                       "Command /model: List the configured models, or switch to one by name, selected")
     }
 }
 #endif
