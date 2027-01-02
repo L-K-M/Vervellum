@@ -48,7 +48,7 @@ jobs:
           apt-get update
           # python3 runs the license notice generator in build-deb.sh.
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils python3
+            libgtk-4-dev pkg-config dpkg-dev binutils desktop-file-utils xvfb xauth python3
 
       - name: Version from tag
         # DEB_VERSION is what build-deb.sh names the package: a pre-release's hyphen
@@ -58,10 +58,41 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           printf 'DEB_VERSION=%s\n' "$VERSION" | sed 's/-/~/' >> "$GITHUB_ENV"
 
+      # A tag is the worst place to learn that release compilation, a provider protocol,
+      # the GTK lifecycle or the desktop entry broke: the release job publishes the
+      # result to every updater client. These are the same checks linux.yml runs for a
+      # pull request, kept next to the package they gate rather than assumed from a
+      # branch run that may be dozens of pushes old.
+      - name: Build
+        run: swift build -c release --product vervellum
+
       # The same gate the macOS job applies: with no signing downstream, the suite is
       # the only automated quality check, and these are the shared rules.
       - name: Test the shared core
         run: swift test --parallel
+
+      - name: Test provider protocols over loopback
+        run: python3 Tests/Integration/provider_fixtures.py .build/release/vervellum
+
+      - name: Test package dependency discovery
+        run: python3 Tests/Integration/deb_dependencies.py
+
+      # Native close must retain the window that the next shortcut will reuse, and the
+      # test accessibility backend exposes widget semantics without a desktop reader.
+      - name: Test the GTK window lifecycle and accessibility
+        env:
+          VERVELLUM_REQUIRE_DISPLAY: '1'
+          GSETTINGS_BACKEND: memory
+          GTK_A11Y: test
+          GSK_RENDERER: cairo
+        run: xvfb-run --auto-servernum swift test --skip-build --filter LinuxPanelLifecycleTests
+
+      # D-Bus validation checks the filename as well as the contents.
+      - name: Validate the desktop entry
+        run: |
+          mkdir -p /tmp/desktop
+          sed 's/@VERSION@/0.0.0/g' packaging/debian/ch.lkmc.Vervellum.desktop > /tmp/desktop/ch.lkmc.Vervellum.desktop
+          desktop-file-validate /tmp/desktop/ch.lkmc.Vervellum.desktop
 
       - name: Package
         run: packaging/build-deb.sh "$VERSION"
@@ -83,6 +114,8 @@ jobs:
       - name: Install the package
         run: |
           dpkg --install --force-depends build/vervellum_"${DEB_VERSION}"_*.deb
+          test -x /usr/bin/vervellum
+          test -f /usr/share/applications/ch.lkmc.Vervellum.desktop
           /usr/bin/vervellum --version
 
       - name: Upload the package
@@ -116,7 +149,8 @@ jobs:
       - name: Build the bundle
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils \
+            xvfb xauth xdotool dbus
           # Ubuntu 24.04 denies the unprivileged user namespaces bubblewrap
           # (flatpak's sandbox helper) builds in.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true   # absent on kernels without the knob
@@ -134,6 +168,9 @@ jobs:
           flatpak run --command=sh ch.lkmc.Vervellum -c 'command -v secret-tool'
           # The repack must carry the .deb's notices under /app.
           flatpak run --command=sh ch.lkmc.Vervellum -c 'test -s /app/share/doc/vervellum/copyright && test -s /app/share/doc/vervellum/Third-Party-Notices.txt && grep -q "Unicode, Inc" /app/share/doc/vervellum/Third-Party-Notices.txt'
+
+      - name: Start it
+        run: scripts/test-flatpak.sh dist/vervellum-linux-amd64.flatpak ch.lkmc.Vervellum
 
       - name: Upload the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
