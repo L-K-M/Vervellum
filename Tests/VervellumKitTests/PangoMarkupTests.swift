@@ -261,20 +261,56 @@ final class PangoMarkupTests: XCTestCase {
         XCTAssertEqual(href.removingPercentEncoding, "What <next>?")
     }
 
-    /// The tone mapping is shared with macOS, so a status change is not drawn in the
-    /// warning colour and an unchecked answer is.
-    func testNoticesUseTheirToneColourAndGlyph() {
+    /// Tone stays readable under any GTK theme: the glyph distinguishes it and the
+    /// message uses the theme's own foreground instead of a fixed hex.
+    func testNoticesUseDistinctGlyphsWithoutFixedTextColours() {
         let status = PangoMarkup.notices([.answerRevised])!
-        XCTAssertTrue(status.contains(PangoMarkup.Colour.secondary), status)
         XCTAssertTrue(status.contains("ℹ"), status)
+        XCTAssertFalse(status.contains("foreground=\"#"), status)
 
         let caveat = PangoMarkup.notices([.contextTrimmed])!
-        XCTAssertTrue(caveat.contains(PangoMarkup.Colour.mixed), caveat)
         XCTAssertTrue(caveat.contains("⚠"), caveat)
+        XCTAssertFalse(caveat.contains("foreground=\"#"), caveat)
 
         let critical = PangoMarkup.notices([.assessmentUnavailable])!
-        XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
-        XCTAssertTrue(critical.contains("✗"), critical)
+        XCTAssertTrue(critical.contains("‼"), critical)
+        XCTAssertFalse(critical.contains("✗"), critical)
+        XCTAssertFalse(critical.contains("foreground=\"#"), critical)
+    }
+
+    func testEvidenceMarkupUsesThemeForegroundAndSentenceCaseHeadings() {
+        var turn = ResearchTurn(question: "Does it work?")
+        turn.stage = .complete
+        turn.answer = "It works [1]."
+        turn.findings = [
+            Finding(claim: "It works.", verdict: .supported,
+                    reasoning: "The page says so.", sourceNumbers: [1])
+        ]
+        turn.limitations = "One page was available."
+        turn.followups = ["What changes next year?"]
+        turn.sources = sources
+        turn.searches = [PlannedSearch(purpose: "Find evidence",
+                                       argumentsJSON: #"{"query":"evidence"}"#)]
+
+        let markup = [
+            PangoMarkup.answer(turn.answer, sources: turn.sources),
+            PangoMarkup.trail(turn),
+            PangoMarkup.notices([.contextTrimmed])!,
+            PangoMarkup.findings(turn.findings)!,
+            PangoMarkup.limitations(turn.limitations)!,
+            PangoMarkup.sources(turn.sources, cited: [1])!,
+            PangoMarkup.followups(turn.followups)!,
+            PangoMarkup.failure("The request failed."),
+        ].joined(separator: "\n")
+
+        XCTAssertFalse(markup.contains("foreground=\"#"), markup)
+        XCTAssertTrue(markup.contains(">Claims</span>"), markup)
+        XCTAssertFalse(markup.contains("CLAIMS"), markup)
+        XCTAssertTrue(markup.contains("✓ Supported"), markup)
+        XCTAssertFalse(markup.contains("SUPPORTED"), markup)
+        XCTAssertTrue(markup.contains("Sources — 1 of 2 cited"), markup)
+        XCTAssertTrue(markup.contains("Limitations"), markup)
+        XCTAssertTrue(markup.contains("Next"), markup)
     }
 }
 #endif

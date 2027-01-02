@@ -665,7 +665,7 @@ final class LinuxPanel {
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\"><b>Queue full:</b> Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove one below.</span>"))
         }
