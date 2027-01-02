@@ -344,19 +344,22 @@ final class LinuxPanel {
         GTK.onSignal(UnsafeMutableRawPointer(sendButton), "clicked") { [weak self] in
             self?.submitOrStop()
         }
-        // A file or an image dropped on the composer is an attachment. A drag carrying
-        // only text never reaches here — the target asks for files and images alone — so
-        // dragging a selection into the field still inserts it.
-        GTK.onDrop(composer) { [weak self] dropped in
-            guard let self else { return false }
-            // What was actually taken, not an unconditional yes. The return value is the
-            // drag's answer to its *source*, and a source offering a move reads a yes as
-            // permission to delete the original — so claiming a drop this panel refused
-            // in full could take the user's only copy of a file it would not attach. It
-            // is also what decides whether GTK shows the drop-failed feedback, which a
-            // refusal has earned: the notice in the thread says why, and the cursor
-            // should not have said otherwise on the way in.
-            return self.receive(dropped)
+        // A file or an image dropped on the window is an attachment: on the composer,
+        // and anywhere else in it too. A drag carrying only text never reaches here —
+        // the target asks for files and images alone — so dragging a selection into
+        // the field still inserts it.
+        for target in [composer, window] {
+            GTK.onDrop(target) { [weak self] dropped in
+                guard let self else { return false }
+                // What was actually taken, not an unconditional yes. The return value is the
+                // drag's answer to its *source*, and a source offering a move reads a yes as
+                // permission to delete the original — so claiming a drop this panel refused
+                // in full could take the user's only copy of a file it would not attach. It
+                // is also what decides whether GTK shows the drop-failed feedback, which a
+                // refusal has earned: the notice in the thread says why, and the cursor
+                // should not have said otherwise on the way in.
+                return self.receive(dropped)
+            }
         }
         // The text view's keybinding signal is the paste boundary, not Ctrl-V itself:
         // it also covers Shift-Insert, a context-menu paste and a programmatic emission,
@@ -1173,8 +1176,8 @@ final class LinuxPanel {
                 GTK.append(threadBox, GTK.markupLabel(markup))
             }
 
-            for turn in active.thread.turns {
-                GTK.append(threadBox, turnView(turn))
+            for (index, turn) in active.thread.turns.enumerated() {
+                GTK.append(threadBox, turnView(turn, ruled: index > 0))
             }
         }
         lastRenderedTurns = active.thread.turns
@@ -1320,8 +1323,14 @@ final class LinuxPanel {
         }
     }
 
-    private func turnView(_ turn: ResearchTurn) -> GTK.Widget {
+    /// `ruled` puts a hairline above the turn. Turns used to be separated by
+    /// spacing alone, and a source list followed by a bold question read as one
+    /// run of text with a louder line in it.
+    private func turnView(_ turn: ResearchTurn, ruled: Bool) -> GTK.Widget {
         let box = GTK.verticalBox(spacing: 8)
+        if ruled {
+            GTK.append(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL))
+        }
 
         if !turn.question.isEmpty {
             let question = GTK.markupLabel(PangoMarkup.question(turn.question))
