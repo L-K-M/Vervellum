@@ -442,7 +442,7 @@ enum GTK {
     /// Runs `handler` whenever the text buffer changes. GtkTextBuffer's "changed"
     /// signal has the same `(instance, user_data)` arity as a button's "clicked".
     static func onTextChanged(_ view: Widget, _ handler: @escaping () -> Void) {
-        let buffer = gtk_text_view_get_buffer(vv_text_view(view))
+        guard let buffer = gtk_text_view_get_buffer(vv_text_view(view)) else { return }
         onSignal(UnsafeMutableRawPointer(buffer), "changed", handler)
     }
 
