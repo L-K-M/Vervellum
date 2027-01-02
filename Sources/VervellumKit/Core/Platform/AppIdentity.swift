@@ -20,7 +20,7 @@ enum AppIdentity {
     static let bundleIdentifier = "ch.lkmc.Vervellum"
 
     /// The fallback version, kept in step with `MARKETING_VERSION` and the `.deb`.
-    static let fallbackVersion = "0.5.0"
+    static let fallbackVersion = "0.6.0"
 
     static let version: String = {
         let fromBundle = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
