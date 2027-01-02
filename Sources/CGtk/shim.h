@@ -136,6 +136,27 @@ static inline GApplicationFlags vv_app_default_flags(void) {
 #endif
 }
 
+/*
+ * The colour a widget's text is drawn in, which is the one fact the panel needs
+ * about the theme to pick a colour set: whether it writes in dark ink or light.
+ * gtk_widget_get_color() answered through an out-parameter up to GTK 4.16 and
+ * returns the value from 4.18 on, so the call is forked here rather than in Swift,
+ * where #if cannot see the GTK version.
+ */
+static inline void vv_widget_text_color(GtkWidget *widget,
+                                        double *red, double *green, double *blue, double *alpha) {
+#if GTK_CHECK_VERSION(4, 18, 0)
+    GdkRGBA color = gtk_widget_get_color(widget);
+#else
+    GdkRGBA color;
+    gtk_widget_get_color(widget, &color);
+#endif
+    *red = color.red;
+    *green = color.green;
+    *blue = color.blue;
+    *alpha = color.alpha;
+}
+
 /* ---- Attachments: drops and clipboard reads -------------------------------- */
 
 /*

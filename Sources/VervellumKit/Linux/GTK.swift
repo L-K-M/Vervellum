@@ -504,6 +504,23 @@ enum GTK {
 
     // MARK: Styling
 
+    /// How light the theme's text colour is on `widget`, from 0 (black) to 1
+    /// (white), by the usual luma weights.
+    ///
+    /// The one fact the panel needs about the theme to choose a colour set. It
+    /// cannot ask which theme is in use, and a theme's name would not answer the
+    /// question anyway: what matters is whether the theme writes in dark ink or
+    /// light. `gtk_widget_get_color` reads the style context, so it answers
+    /// before the widget is realized and tracks a theme change on the next call.
+    static func textLuminance(of widget: Widget) -> Double {
+        var red: Double = 0, green: Double = 0, blue: Double = 0, alpha: Double = 0
+        vv_widget_text_color(widget, &red, &green, &blue, &alpha)
+        func linear(_ component: Double) -> Double {
+            component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
     static func applyStylesheet(_ css: String) {
         guard let display = gdk_display_get_default() else { return }
         let provider = gtk_css_provider_new()!

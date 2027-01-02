@@ -17,19 +17,60 @@ import Foundation
 /// paragraph renders as an error message.
 enum PangoMarkup {
 
-    /// Colours, as hex, mirroring the macOS palette's meaning rather than its exact
-    /// values — GTK draws on a themed background, so these are chosen to read on both
-    /// the light and dark Adwaita palettes.
-    enum Colour {
-        static let accent = "#c4630f"
-        static let secondary = "#7a7a7a"
-        static let supported = "#217a4a"
-        static let contradicted = "#b32d2d"
-        static let mixed = "#9a6a10"
-        static let insufficient = "#5a6a80"
-        static let opinion = "#6a54a8"
+    /// The thread's colours for one appearance scheme.
+    ///
+    /// Two sets rather than one, because every hex here is drawn over whatever
+    /// the theme paints behind the window, and the light and dark grounds sit on
+    /// opposite sides of the midpoint. Measured against GTK's Default theme (light
+    /// `#f6f5f4`, dark `#353535`; Adwaita's grounds are lighter and darker still,
+    /// so they are easier), the single set this file used to draw on both put
+    /// every verdict colour between 1.95:1 and 3.00:1 on the dark ground and left
+    /// the accent at 3.75:1 on the light one, where WCAG asks 4.5:1 of normal
+    /// text. Each set below measures at least 4.8:1 on its own ground, and
+    /// `PangoMarkupTests` holds that line. Meaning was never carried by colour
+    /// alone (each verdict keeps its glyph and its word), so nothing was lost on
+    /// the way; what changes is that the words can be read.
+    ///
+    /// Secondary text is deliberately not in here. It is the theme's own text
+    /// colour at reduced alpha (`dim`), which follows any theme and both schemes
+    /// without a hex to maintain, and which measured 5.5:1 and up where the old
+    /// fixed grey measured 2.86:1 and 3.94:1.
+    struct Palette: Equatable {
+        let accent: String
+        let supported: String
+        let contradicted: String
+        let mixed: String
+        let insufficient: String
+        let opinion: String
+        /// Behind code: one step off the window background, in the direction the
+        /// scheme has room for, so a block reads as a block without a border.
+        let codeBackground: String
 
-        static func verdict(_ verdict: Verdict) -> String {
+        static let light = Palette(accent: "#a04c07",
+                                    supported: "#1d6b41",
+                                    contradicted: "#a32626",
+                                    mixed: "#8a5d0b",
+                                    insufficient: "#4d5c73",
+                                    opinion: "#5b4790",
+                                    codeBackground: "#e9e7e5")
+
+        static let dark = Palette(accent: "#ffa469",
+                                   supported: "#57d990",
+                                   contradicted: "#ff7b74",
+                                   mixed: "#ffc857",
+                                   insufficient: "#a3b8d6",
+                                   opinion: "#c3adff",
+                                   codeBackground: "#424242")
+
+        /// The set to draw with when the theme's text colour has `textLuminance`
+        /// (0 black, 1 white): a theme that writes in light ink is a dark theme,
+        /// whatever it calls itself. The midpoint rather than a name, because the
+        /// panel cannot see which theme is in use, only what it writes with.
+        static func matching(textLuminance: Double) -> Palette {
+            textLuminance > 0.5 ? dark : light
+        }
+
+        func verdict(_ verdict: Verdict) -> String {
             switch verdict {
             case .supported: return supported
             case .contradicted: return contradicted
@@ -38,6 +79,20 @@ enum PangoMarkup {
             case .opinion: return opinion
             }
         }
+    }
+
+    /// How opaque secondary text is, relative to the theme's text colour.
+    ///
+    /// 72% measures 9.1:1 on the light Default ground and 7.5:1 on the dark one;
+    /// the fixed grey it replaces measured under 4:1 on both.
+    static let secondaryAlpha = "72%"
+    /// And the detail line under a source title, one step quieter again (5.5:1).
+    private static let detailAlpha = "60%"
+
+    /// Secondary text in the theme's own colour, so it follows light, dark and
+    /// every theme the reader picks without a hex to keep in step.
+    private static func dim(_ markup: String, alpha: String = secondaryAlpha) -> String {
+        "<span alpha=\"\(alpha)\">\(markup)</span>"
     }
 
     /// A glyph per verdict, so meaning is never carried by colour alone — the same rule
@@ -55,32 +110,37 @@ enum PangoMarkup {
     // MARK: Answer
 
     /// The answer's markdown as markup, with `[n]` citations turned into links.
-    static func answer(_ markdown: String, sources: [Source]) -> String {
+    ///
+    /// `palette` is the scheme's colour set; see `Palette`.
+    static func answer(_ markdown: String, sources: [Source], palette: Palette = .light) -> String {
         MarkdownParser.parse(markdown).map { block in
             switch block.kind {
             case .paragraph:
-                return inline(block.text, sources: sources)
+                return inline(block.text, sources: sources, palette: palette)
             case .heading(let level):
-                let size = level == 1 ? "large" : (level == 2 ? "medium" : "small")
+                // Three steps up from the body, none below it. Pango's "small" is
+                // 83% of the body size, and mapping level three to it drew a
+                // heading smaller than the paragraph under it, with only its
+                // weight to say what it was.
+                let size = level == 1 ? "x-large" : (level == 2 ? "large" : "medium")
                 return "<span size=\"\(size)\" weight=\"bold\">"
-                    + inline(block.text, sources: sources) + "</span>"
+                    + inline(block.text, sources: sources, palette: palette) + "</span>"
             case .bullet(let depth):
                 return String(repeating: "    ", count: depth) + "• "
-                    + inline(block.text, sources: sources)
+                    + inline(block.text, sources: sources, palette: palette)
             case .ordered(let number, let depth):
                 return String(repeating: "    ", count: depth) + "\(number). "
-                    + inline(block.text, sources: sources)
+                    + inline(block.text, sources: sources, palette: palette)
             case .quote:
-                return "<span foreground=\"\(Colour.secondary)\">"
-                    + inline(block.text, sources: sources) + "</span>"
+                return dim(inline(block.text, sources: sources, palette: palette))
             case .code:
                 // Not run through `inline`: inside a code block, markdown emphasis
                 // markers and bracketed numbers are literal text.
-                return "<tt>" + GTK.escape(block.text) + "</tt>"
+                return code(block.text, palette: palette)
             case .table(let headers, let rows):
-                return table(headers, rows: rows, sources: sources)
+                return table(headers, rows: rows, sources: sources, palette: palette)
             case .rule:
-                return "<span foreground=\"\(Colour.secondary)\">──────────</span>"
+                return dim("──────────", alpha: "40%")
             }
         }.joined(separator: "\n\n")
     }
@@ -94,7 +154,7 @@ enum PangoMarkup {
     /// run that contains a citation — `**Cost [2]:**`, the commonest shape a model
     /// writes — with its opening marker in one piece and its closing marker in
     /// another, and both would be printed as literal asterisks.
-    static func inline(_ text: String, sources: [Source]) -> String {
+    static func inline(_ text: String, sources: [Source], palette: Palette = .light) -> String {
         let mask = CitationMask(text, sourceCount: sources.count)
         let citations = mask.sourceIndices.map { indices -> String in
             let cited = indices.map { sources[$0] }
@@ -106,13 +166,17 @@ enum PangoMarkup {
             // only one was.
             guard let first = cited.first else { return "" }
             let label = cited.map { String($0.number) }.joined(separator: ",")
-            return "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
-                + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a>"
+            // In the palette's accent, like every other link in the thread: the
+            // theme's own link blue was a third colour in a panel whose links
+            // were already orange (follow-ups) and amber (finding chips).
+            return "<span foreground=\"\(palette.accent)\">"
+                + "<a href=\"\(GTK.escape(first.url))\" title=\"\(GTK.escape(preview(of: first)))\">"
+                + "<span size=\"small\" font_family=\"monospace\">[\(label)]</span></a></span>"
         }
 
         var result = ""
         var pending = citations.makeIterator()
-        for piece in emphasis(mask.text).split(separator: CitationMask.placeholder, omittingEmptySubsequences: false) {
+        for piece in emphasis(mask.text, palette: palette).split(separator: CitationMask.placeholder, omittingEmptySubsequences: false) {
             result += piece
             if let citation = pending.next() { result += citation }
         }
@@ -219,11 +283,11 @@ enum PangoMarkup {
     /// Deliberately small. Pango markup is not markdown, and a half-implemented
     /// converter that mangles an unmatched marker is worse than one that leaves it
     /// visible — which is the streaming case, where every answer is briefly malformed.
-    static func emphasis(_ text: String) -> String {
+    static func emphasis(_ text: String, palette: Palette = .light) -> String {
         var result = ""
         var rest = Substring(text)
 
-        while let marker = nextMarker(in: rest) {
+        while let marker = nextMarker(in: rest, palette: palette) {
             result += GTK.escape(String(rest[rest.startIndex..<marker.start]))
             result += marker.open + GTK.escape(String(marker.content)) + marker.close
             rest = rest[marker.end...]
@@ -244,10 +308,10 @@ enum PangoMarkup {
     ///
     /// Only *complete* pairs match, so a marker whose partner has not streamed in yet
     /// stays literal and settles into place when it arrives.
-    private static func nextMarker(in text: Substring) -> Marker? {
+    private static func nextMarker(in text: Substring, palette: Palette) -> Marker? {
         let candidates: [(String, String, String)] = [
             ("**", "<b>", "</b>"),
-            ("`", "<tt>", "</tt>"),
+            ("`", codeOpening(palette), "</span>"),
             ("*", "<i>", "</i>"),
         ]
         var best: Marker?
@@ -270,15 +334,16 @@ enum PangoMarkup {
     // MARK: Tables
 
     /// Labeled rows wrap without truncating evidence or disabling cell citations.
-    private static func table(_ headers: [String], rows: [[String]], sources: [Source]) -> String {
+    private static func table(_ headers: [String], rows: [[String]], sources: [Source],
+                              palette: Palette) -> String {
         guard !rows.isEmpty else {
-            return headers.map { inline($0, sources: sources) }.joined(separator: " · ")
+            return headers.map { inline($0, sources: sources, palette: palette) }.joined(separator: " · ")
         }
         return rows.map { row in
             headers.indices.map { column in
                 let value = row.indices.contains(column) ? row[column] : ""
-                return "<b>" + inline(headers[column], sources: sources) + ":</b> "
-                    + inline(value, sources: sources)
+                return "<b>" + inline(headers[column], sources: sources, palette: palette) + ":</b> "
+                    + inline(value, sources: sources, palette: palette)
             }.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
@@ -305,7 +370,11 @@ enum PangoMarkup {
             if !turn.findings.isEmpty {
                 parts.append("\(turn.findings.count) claim\(turn.findings.count == 1 ? "" : "s") checked")
             }
-            if let duration = turn.duration { parts.append(Formatting.duration(duration)) }
+            // A run that failed before it started did not take "0.0s"; the figure is
+            // noise beside a failure that says the same thing in words.
+            if let duration = turn.duration, duration >= minimumShownDuration {
+                parts.append(Formatting.duration(duration))
+            }
             var line = small(parts.joined(separator: " · "))
             // When nothing was searched, the planner's reading is the explanation of
             // why — and, on this platform, the only place it is shown.
@@ -317,22 +386,24 @@ enum PangoMarkup {
         return small(turn.runningProgressLabel + "…")
     }
 
-    static func notices(_ notices: [TurnNotice]) -> String? {
+    /// Below this many seconds a finished turn does not print its duration.
+    private static let minimumShownDuration: TimeInterval = 0.05
+
+    static func notices(_ notices: [TurnNotice], palette: Palette = .light) -> String? {
         guard !notices.isEmpty else { return nil }
         return notices
-            .map { "<span foreground=\"\(colour(for: $0.tone))\">"
-                + glyph(for: $0.tone) + " " + GTK.escape($0.message) + "</span>" }
+            .map { span(for: $0.tone, palette: palette) + glyph(for: $0.tone) + " " + GTK.escape($0.message) + "</span>" }
             .joined(separator: "\n")
     }
 
-    /// A colour per notice tone, mirroring the macOS palette's meaning. Informational
-    /// notices are secondary rather than a verdict colour, so a status change does not
-    /// borrow the findings table's vocabulary.
-    private static func colour(for tone: NoticeTone) -> String {
+    /// The opening span for a notice tone. Informational notices are secondary text
+    /// rather than a verdict colour, so a status change does not borrow the findings
+    /// table's vocabulary.
+    private static func span(for tone: NoticeTone, palette: Palette) -> String {
         switch tone {
-        case .informational: return Colour.secondary
-        case .caution: return Colour.mixed
-        case .critical: return Colour.contradicted
+        case .informational: return "<span alpha=\"\(secondaryAlpha)\">"
+        case .caution: return "<span foreground=\"\(palette.mixed)\">"
+        case .critical: return "<span foreground=\"\(palette.contradicted)\">"
         }
     }
 
@@ -346,15 +417,15 @@ enum PangoMarkup {
         }
     }
 
-    static func findings(_ findings: [Finding]) -> String? {
+    static func findings(_ findings: [Finding], palette: Palette = .light) -> String? {
         guard !findings.isEmpty else { return nil }
         let rows = findings.map { finding -> String in
-            let colour = Colour.verdict(finding.verdict)
+            let colour = palette.verdict(finding.verdict)
             var row = "<span foreground=\"\(colour)\" weight=\"bold\">"
                 + "\(glyph(finding.verdict)) \(GTK.escape(finding.verdict.label.uppercased()))</span>"
             if !finding.sourceNumbers.isEmpty {
                 let numbers = finding.sourceNumbers.map(String.init).joined(separator: ",")
-                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(Colour.accent)\">"
+                row += " <span size=\"small\" font_family=\"monospace\" foreground=\"\(palette.accent)\">"
                     + "[\(numbers)]</span>"
             }
             row += "\n" + GTK.escape(finding.claim)
@@ -369,14 +440,23 @@ enum PangoMarkup {
         return sectionLabel("Limitations") + "\n" + small(GTK.escape(text))
     }
 
-    static func sources(_ sources: [Source], cited: Set<Int>) -> String? {
+    /// The numbered source list, one row per source.
+    ///
+    /// The domain and the read-versus-summary fact share the title's line: a
+    /// domain on a line of its own doubled the height of the list, and whether
+    /// the page was read is the one fact a citation's number cannot carry. The
+    /// transcript has always said it; the panel now does too.
+    static func sources(_ sources: [Source], cited: Set<Int>, palette: Palette = .light) -> String? {
         guard !sources.isEmpty else { return nil }
         let rows = sources.map { source -> String in
             let isCited = cited.contains(source.number)
-            let number = "<span font_family=\"monospace\" foreground=\""
-                + (isCited ? Colour.accent : Colour.secondary) + "\">[\(source.number)]</span>"
-            let title = "<a href=\"\(GTK.escape(source.url))\">" + GTK.escape(source.title) + "</a>"
-            return "\(number) \(title)\n" + small(GTK.escape(source.domain))
+            let number = "<span font_family=\"monospace\" "
+                + (isCited ? "foreground=\"\(palette.accent)\"" : "alpha=\"\(secondaryAlpha)\"")
+                + ">[\(source.number)]</span>"
+            let title = "<span foreground=\"\(palette.accent)\"><a href=\"\(GTK.escape(source.url))\" "
+                + "title=\"\(GTK.escape(preview(of: source)))\">" + GTK.escape(source.title) + "</a></span>"
+            return "\(number) \(title)" + dim(GTK.escape(" · " + source.domain
+                + " · " + (source.wasRead ? "page read" : "search summary")), alpha: detailAlpha)
         }
         let heading = sectionLabel("Sources — \(cited.count) of \(sources.count) cited")
         return heading + "\n" + rows.joined(separator: "\n")
@@ -394,27 +474,41 @@ enum PangoMarkup {
         askScheme + (question.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
     }
 
-    static func followups(_ followups: [String]) -> String? {
+    static func followups(_ followups: [String], palette: Palette = .light) -> String? {
         guard !followups.isEmpty else { return nil }
         let rows = followups.map { followup in
             "<a href=\"" + askLink(followup) + "\">↳ " + GTK.escape(followup) + "</a>"
         }.joined(separator: "\n")
-        return sectionLabel("Next") + "\n<span foreground=\"\(Colour.accent)\">\(rows)</span>"
+        return sectionLabel("Next") + "\n<span foreground=\"\(palette.accent)\">\(rows)</span>"
     }
 
-    static func failure(_ message: String) -> String {
-        "<span foreground=\"\(Colour.contradicted)\">⚠ " + GTK.escape(message) + "</span>"
+    static func failure(_ message: String, palette: Palette = .light) -> String {
+        "<span foreground=\"\(palette.contradicted)\">⚠ " + GTK.escape(message) + "</span>"
     }
 
     // MARK: Helpers
 
     private static func sectionLabel(_ text: String) -> String {
-        "<span size=\"x-small\" weight=\"bold\" foreground=\"\(Colour.secondary)\">"
+        "<span size=\"x-small\" weight=\"bold\" alpha=\"\(secondaryAlpha)\">"
             + GTK.escape(text.uppercased()) + "</span>"
     }
 
     private static func small(_ markup: String) -> String {
-        "<span size=\"small\" foreground=\"\(Colour.secondary)\">\(markup)</span>"
+        dim("<span size=\"small\">\(markup)</span>")
+    }
+
+    /// A code run: monospace, on the palette's code background.
+    private static func code(_ text: String, palette: Palette) -> String {
+        codeOpening(palette) + text + "</span>"
+    }
+
+    /// The opening tag of a code run, for the emphasis scanner.
+    ///
+    /// A `span` rather than the `tt` shorthand, which Pango allows no
+    /// attributes on beyond its own meaning: `background` on a `tt` is a parse
+    /// error, and a failed parse takes the whole label's text with it.
+    private static func codeOpening(_ palette: Palette) -> String {
+        "<span font_family=\"monospace\" background=\"\(palette.codeBackground)\">"
     }
 }
 #endif

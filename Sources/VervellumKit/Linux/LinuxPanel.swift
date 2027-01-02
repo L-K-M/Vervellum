@@ -659,13 +659,13 @@ final class LinuxPanel {
     /// cannot call off. Each names the level it will run at (the queue can hold
     /// questions asked at different levels) and its attachments (whose bytes are
     /// invisible once the ask clears the chip row above).
-    private func renderQueue() {
+    private func renderQueue(palette: PangoMarkup.Palette) {
         GTK.removeAllChildren(of: queueBox)
         let queued = active.queue
         gtk_widget_set_visible(queueBox, queued.isEmpty ? 0 : 1)
         if queued.count >= ResearchSession.maxQueued {
             GTK.append(queueBox, GTK.markupLabel(
-                "<span size=\"small\" foreground=\"#9a6a10\">⚠ Up to "
+                "<span size=\"small\" foreground=\"\(palette.mixed)\">⚠ Up to "
                 + "\(ResearchSession.maxQueued) questions can wait at once. "
                 + "Stop the run, or remove one below.</span>"))
         }
@@ -724,23 +724,28 @@ final class LinuxPanel {
     /// to implement by hand — so each `onChange` is worth a render.
     private func render() {
         let turns = active.thread.turns
+        // Resolved per render, from what the theme is writing with right now, so
+        // a scheme switch is picked up by the next repaint rather than the next
+        // launch. One style-context read; see `GTK.textLuminance`.
+        let palette = currentPalette
         // The in-place path. Streaming growth of the live answer is the change that
         // arrives at snapshot pace — ten times a second on a long answer — and a full
         // rebuild for it re-parses the markup of every turn the reader is not looking
         // at, on a thread long enough to feel it. One label is repainted instead.
         if turns.count == lastRenderedTurns.count,
-           let old = lastRenderedTurns.last,
-           let live = turns.last,
-           turns.dropLast().elementsEqual(lastRenderedTurns.dropLast()),
-           Self.isAnswerGrowth(old, live),
-           let label = turnAnswerLabels[live.id] {
+            let old = lastRenderedTurns.last,
+            let live = turns.last,
+            turns.dropLast().elementsEqual(lastRenderedTurns.dropLast()),
+            Self.isAnswerGrowth(old, live),
+            let label = turnAnswerLabels[live.id] {
             lastRenderedTurns = turns
             // The same scroll contract as a full render, sampled before the label's
             // height changes: follow the growth only from the bottom.
             let follow = scrollToNewest || GTK.isScrolledToBottom(threadScroller)
             scrollToNewest = false
             gtk_label_set_markup(vv_label(label),
-                                 PangoMarkup.answer(live.answer, sources: live.sources))
+                                  PangoMarkup.answer(live.answer, sources: live.sources,
+                                                     palette: palette))
             if follow {
                 let scroller = threadScroller
                 GTK.onMainLoop { GTK.scrollToBottom(scroller) }
@@ -772,17 +777,17 @@ final class LinuxPanel {
             }
 
             for turn in active.thread.turns {
-                GTK.append(threadBox, turnView(turn))
+                GTK.append(threadBox, turnView(turn, palette: palette))
             }
         }
         lastRenderedTurns = active.thread.turns
 
         gtk_label_set_markup(vv_label(statusLabel),
-                             showsHistory
-                                ? "<span size=\"small\">Escape goes back to the thread</span>"
-                                : (runningStatusMarkup() ?? ""))
+                              showsHistory
+                                 ? "<span size=\"small\">Escape goes back to the thread</span>"
+                                 : (runningStatusMarkup() ?? ""))
         gtk_button_set_label(vv_button(sendButton), active.isRunning ? "Stop" : "Ask")
-        renderQueue()
+        renderQueue(palette: palette)
 
         if follow, !showsHistory {
             // One idle hop later, after the new children have been laid out and the
@@ -790,6 +795,12 @@ final class LinuxPanel {
             let scroller = threadScroller
             GTK.onMainLoop { GTK.scrollToBottom(scroller) }
         }
+    }
+
+    /// The colour set the thread is drawn in: the one for the scheme the theme is
+    /// writing with. See `PangoMarkup.Palette`.
+    private var currentPalette: PangoMarkup.Palette {
+        PangoMarkup.Palette.matching(textLuminance: GTK.textLuminance(of: threadBox))
     }
 
     /// The running status line: progress from the live turn, a clock beside it, and
@@ -912,7 +923,7 @@ final class LinuxPanel {
         }
     }
 
-    private func turnView(_ turn: ResearchTurn) -> GTK.Widget {
+    private func turnView(_ turn: ResearchTurn, palette: PangoMarkup.Palette) -> GTK.Widget {
         let box = GTK.verticalBox(spacing: 8)
 
         if !turn.question.isEmpty {
@@ -927,11 +938,11 @@ final class LinuxPanel {
             }
         }
 
-        if let notices = PangoMarkup.notices(turn.notices) {
+        if let notices = PangoMarkup.notices(turn.notices, palette: palette) {
             GTK.append(box, GTK.markupLabel(notices))
         }
         if let failure = turn.failure {
-            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure)))
+            GTK.append(box, GTK.markupLabel(PangoMarkup.failure(failure, palette: palette)))
         }
         // One click re-asks, as on macOS. Retyping the question was the only recourse
         // before, and the composer had been cleared on submit.
@@ -952,13 +963,17 @@ final class LinuxPanel {
             GTK.append(box, retry)
         }
         if !turn.answer.isEmpty {
-            let answer = GTK.markupLabel(PangoMarkup.answer(turn.answer, sources: turn.sources))
+            let answer = GTK.markupLabel(PangoMarkup.answer(turn.answer, sources: turn.sources,
+                                                            palette: palette))
+            // The class the stylesheet uses to quiet the citations in running prose;
+            // the source list and the follow-ups keep their underlines.
+            GTK.addStyle(answer, "prose")
             GTK.onLinkActivated(answer) { [weak self] in self?.handleLink($0) ?? true }
             // Registered for the in-place streaming update; see `turnAnswerLabels`.
             turnAnswerLabels[turn.id] = answer
             GTK.append(box, answer)
             if DraftComparison.isOffered(draft: turn.draftAnswer, answer: turn.answer),
-               let draft = turn.draftAnswer {
+                let draft = turn.draftAnswer {
                 let open = expandedDrafts.contains(turn.id)
                 let toggle = GTK.button(DraftComparison.toggleLabel(expanded: open)) { [weak self] in
                     guard let self else { return }
@@ -977,13 +992,15 @@ final class LinuxPanel {
                     DraftComparison.description(for: turn).hint)
                 GTK.append(box, toggle)
                 if open {
-                    let shown = GTK.markupLabel(PangoMarkup.answer(draft, sources: turn.sources))
+                    let shown = GTK.markupLabel(PangoMarkup.answer(draft, sources: turn.sources,
+                                                                   palette: palette))
+                    GTK.addStyle(shown, "prose")
                     GTK.onLinkActivated(shown) { [weak self] in self?.handleLink($0) ?? true }
                     GTK.append(box, shown)
                 }
             }
         }
-        if let findings = PangoMarkup.findings(turn.findings) {
+        if let findings = PangoMarkup.findings(turn.findings, palette: palette) {
             GTK.append(box, GTK.markupLabel(findings))
         }
         if let limitations = PangoMarkup.limitations(turn.limitations) {
@@ -993,13 +1010,13 @@ final class LinuxPanel {
             let validation = CitationValidator.validate(answer: turn.answer,
                                                         sourceCount: turn.sources.count)
             let cited = Set(turn.citedSources(using: validation).map(\.number))
-            if let markup = PangoMarkup.sources(turn.sources, cited: cited) {
+            if let markup = PangoMarkup.sources(turn.sources, cited: cited, palette: palette) {
                 let label = GTK.markupLabel(markup)
                 GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
                 GTK.append(box, label)
             }
         }
-        if let followups = PangoMarkup.followups(turn.followups) {
+        if let followups = PangoMarkup.followups(turn.followups, palette: palette) {
             let label = GTK.markupLabel(followups)
             GTK.onLinkActivated(label) { [weak self] in self?.handleLink($0) ?? true }
             GTK.append(box, label)
@@ -1096,6 +1113,12 @@ final class LinuxPanel {
     /// header keep the system size, as on macOS. The preference arrives clamped;
     /// `String(format:)` writes the decimal point the CSS parser expects whatever the
     /// user's locale.
+    ///
+    /// The `link` rule takes the underline off citations in running prose only: a
+    /// marker on almost every sentence, underlined, made a paragraph read as a row
+    /// of buttons. The source list and the follow-ups are lists of links and keep
+    /// the theme's underline, which stays their non-colour cue. Citations keep
+    /// their own: brackets, a monospace face and a smaller size.
     static func stylesheet(textScale: Double) -> String {
         return """
             .thread { font-size: \(String(format: "%.2fem", textScale)); }
@@ -1104,6 +1127,7 @@ final class LinuxPanel {
             .status { opacity: 0.7; }
             .level { padding: 2px 8px; font-size: 0.9em; }
             .level-selected { font-weight: bold; }
+            .prose link { text-decoration: none; }
             """
     }
 }

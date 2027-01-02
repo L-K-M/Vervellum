@@ -34,7 +34,7 @@ final class PangoMarkupTests: XCTestCase {
     func testRendersACitationAsALink() {
         let markup = PangoMarkup.inline("As shown [1].", sources: sources)
         XCTAssertTrue(markup.contains("<a href=\"https://one.example.com\" title="))
-        XCTAssertTrue(markup.contains("[1]</span></a>."))
+        XCTAssertTrue(markup.contains("[1]</span></a></span>."))
         XCTAssertTrue(markup.hasPrefix("As shown "))
     }
 
@@ -214,22 +214,26 @@ final class PangoMarkupTests: XCTestCase {
     func testEmphasisSpanningACitationStillRenders() {
         let markup = PangoMarkup.inline("The **Swift 6 toolchain [1]** is required.", sources: sources)
         XCTAssertFalse(markup.contains("**"), markup)
-        XCTAssertTrue(markup.hasPrefix("The <b>Swift 6 toolchain <a href="), markup)
-        XCTAssertTrue(markup.hasSuffix("</a></b> is required."), markup)
+        // Each link sits inside the palette's accent span; see `inline`.
+        let accent = PangoMarkup.Palette.light.accent
+        XCTAssertTrue(markup.hasPrefix("The <b>Swift 6 toolchain <span foreground=\"\(accent)\"><a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a></span></b> is required."), markup)
     }
 
     func testItalicAndCodeAcrossACitation() {
         let italic = PangoMarkup.inline("*see [1] and [2]* now", sources: sources)
-        XCTAssertTrue(italic.hasPrefix("<i>see <a href="), italic)
-        XCTAssertTrue(italic.contains("</a> and <a href="), italic)
-        XCTAssertTrue(italic.hasSuffix("</a></i> now"), italic)
+        let accent = PangoMarkup.Palette.light.accent
+        XCTAssertTrue(italic.hasPrefix("<i>see <span foreground=\"\(accent)\"><a href="), italic)
+        XCTAssertTrue(italic.contains("</a></span> and <span foreground=\"\(accent)\"><a href="), italic)
+        XCTAssertTrue(italic.hasSuffix("</a></span></i> now"), italic)
     }
 
     /// Markup characters in the prose are escaped, on both sides of a citation.
     func testEscapesTheProse() {
         let markup = PangoMarkup.inline("a < b [1] & c > d", sources: sources)
-        XCTAssertTrue(markup.hasPrefix("a &lt; b <a href="), markup)
-        XCTAssertTrue(markup.hasSuffix("</a> &amp; c &gt; d"), markup)
+        let accent = PangoMarkup.Palette.light.accent
+        XCTAssertTrue(markup.hasPrefix("a &lt; b <span foreground=\"\(accent)\"><a href="), markup)
+        XCTAssertTrue(markup.hasSuffix("</a></span> &amp; c &gt; d"), markup)
     }
 
     /// The placeholder is a private-use character; one that arrives in the answer
@@ -264,17 +268,118 @@ final class PangoMarkupTests: XCTestCase {
     /// The tone mapping is shared with macOS, so a status change is not drawn in the
     /// warning colour and an unchecked answer is.
     func testNoticesUseTheirToneColourAndGlyph() {
-        let status = PangoMarkup.notices([.answerRevised])!
-        XCTAssertTrue(status.contains(PangoMarkup.Colour.secondary), status)
+        let palette = PangoMarkup.Palette.dark
+        let status = PangoMarkup.notices([.answerRevised], palette: palette)!
+        XCTAssertTrue(status.contains("alpha=\"\(PangoMarkup.secondaryAlpha)\""), status)
+        XCTAssertFalse(status.contains("foreground="), "an informational notice is secondary text: \(status)")
         XCTAssertTrue(status.contains("ℹ"), status)
 
-        let caveat = PangoMarkup.notices([.contextTrimmed])!
-        XCTAssertTrue(caveat.contains(PangoMarkup.Colour.mixed), caveat)
+        let caveat = PangoMarkup.notices([.contextTrimmed], palette: palette)!
+        XCTAssertTrue(caveat.contains(palette.mixed), caveat)
         XCTAssertTrue(caveat.contains("⚠"), caveat)
 
-        let critical = PangoMarkup.notices([.assessmentUnavailable])!
-        XCTAssertTrue(critical.contains(PangoMarkup.Colour.contradicted), critical)
+        let critical = PangoMarkup.notices([.assessmentUnavailable], palette: palette)!
+        XCTAssertTrue(critical.contains(palette.contradicted), critical)
         XCTAssertTrue(critical.contains("✗"), critical)
+    }
+
+    // MARK: Contrast
+
+    /// WCAG relative luminance of `#rrggbb`.
+    private func luminance(_ hex: String) -> Double {
+        let value = UInt64(hex.dropFirst(), radix: 16)!
+        func linear(_ component: UInt64) -> Double {
+            let component = Double(component) / 255
+            return component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear((value >> 16) & 0xFF) + 0.7152 * linear((value >> 8) & 0xFF)
+            + 0.0722 * linear(value & 0xFF)
+    }
+
+    private func contrast(_ foreground: String, _ background: String) -> Double {
+        let lighter = max(luminance(foreground), luminance(background))
+        let darker = min(luminance(foreground), luminance(background))
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// The window backgrounds the two sets are drawn over: GTK's Default theme, and
+    /// Adwaita's, which is lighter on the light side and darker on the dark side.
+    private let lightGrounds = ["#f6f5f4", "#fafafa"]
+    private let darkGrounds = ["#353535", "#1e1e1e"]
+
+    /// Every coloured word in the thread meets WCAG AA for normal text on the ground
+    /// it is drawn over. The single set this file used for both schemes measured
+    /// 1.95:1 to 3.00:1 on the dark ground, and under 4:1 on the light one for the
+    /// accent; the glyphs and labels beside them carried the meaning, but the words
+    /// could not be read comfortably.
+    func testEveryPaletteColourMeetsAAOnItsOwnGround() {
+        let palette = PangoMarkup.Palette.light
+        for ground in lightGrounds {
+            for colour in [palette.accent, palette.supported, palette.contradicted, palette.mixed,
+                           palette.insufficient, palette.opinion] {
+                XCTAssertGreaterThanOrEqual(contrast(colour, ground), 4.5, "\(colour) on \(ground)")
+            }
+        }
+        let dark = PangoMarkup.Palette.dark
+        for ground in darkGrounds {
+            for colour in [dark.accent, dark.supported, dark.contradicted, dark.mixed,
+                           dark.insufficient, dark.opinion] {
+                XCTAssertGreaterThanOrEqual(contrast(colour, ground), 4.5, "\(colour) on \(ground)")
+            }
+        }
+    }
+
+    /// Each set is meant for one scheme only, which is why there are two.
+    func testAPaletteIsChosenByTheInkItWritesWith() {
+        XCTAssertEqual(PangoMarkup.Palette.matching(textLuminance: 0), .light)
+        XCTAssertEqual(PangoMarkup.Palette.matching(textLuminance: 0.5), .light)
+        XCTAssertEqual(PangoMarkup.Palette.matching(textLuminance: 0.51), .dark)
+        XCTAssertEqual(PangoMarkup.Palette.matching(textLuminance: 1), .dark)
+    }
+
+    // MARK: Structure
+
+    /// A level-three heading is a step up from the body, not down: Pango's "small"
+    /// is 83% of the body size, and it used to be the level-three size.
+    func testEveryHeadingIsAtLeastBodySize() {
+        let markup = PangoMarkup.answer("# One\n\n## Two\n\n### Three", sources: [])
+        XCTAssertTrue(markup.contains("size=\"x-large\""), markup)
+        XCTAssertTrue(markup.contains("size=\"large\""), markup)
+        XCTAssertTrue(markup.contains("size=\"medium\""), markup)
+        XCTAssertFalse(markup.contains("size=\"small\" weight=\"bold\""), markup)
+    }
+
+    /// A source row says whether the page was read, on the title's own line, where
+    /// the citation's number cannot.
+    func testASourceRowSaysWhetherThePageWasRead() {
+        let read = Source(number: 1, url: "https://one.example.com", title: "One", snippet: "",
+                          fullText: "The page.")
+        let summary = Source(number: 2, url: "https://two.example.com", title: "Two", snippet: "")
+        let markup = PangoMarkup.sources([read, summary], cited: [1], palette: .light)!
+
+        XCTAssertTrue(markup.contains(">One</a></span><span alpha=\"60%\"> · one.example.com · page read</span>"), markup)
+        XCTAssertTrue(markup.contains("two.example.com · search summary"), markup)
+        // One row per source: the domain no longer starts a line of its own.
+        XCTAssertEqual(markup.components(separatedBy: "\n").count, 3, markup)
+    }
+
+    /// A run that failed before it started prints no duration: "no search · 0.0s"
+    /// is noise beside a failure that says the same thing in words.
+    func testAFinishedTurnHidesADurationThatMeasuresNothing() {
+        var turn = ResearchTurn(question: "q")
+        turn.stage = .failed
+        turn.duration = 0.0
+        XCTAssertFalse(PangoMarkup.trail(turn).contains("0.0s"), PangoMarkup.trail(turn))
+        turn.duration = 0.3
+        XCTAssertTrue(PangoMarkup.trail(turn).contains("0.3s"), PangoMarkup.trail(turn))
+    }
+
+    /// Code carries its own background so a block reads as a block.
+    func testCodeSitsOnThePaletteBackground() {
+        let palette = PangoMarkup.Palette.dark
+        let opening = "<span font_family=\"monospace\" background=\"\(palette.codeBackground)\">"
+        XCTAssertEqual(PangoMarkup.answer("```\nlet x = 1\n```", sources: [], palette: palette), opening + "let x = 1</span>")
+        XCTAssertEqual(PangoMarkup.inline("run `this` now", sources: [], palette: palette), "run " + opening + "this</span> now")
     }
 }
 #endif
