@@ -448,6 +448,10 @@ final class LinuxPanel {
             GTK.setText(composer, "")
             selectModel(named: name)
         case .ask(let question, let level):
+            if let message = AttachmentIntake.submissionNotice(for: pendingAttachments) {
+                appendNotice(message)
+                return
+            }
             // A typed level is this question's alone; the selector keeps whatever it was
             // set to, and nil means "whatever it says" — resolved inside `ask`. See
             // `ComposerCommand.ask`.
