@@ -20,7 +20,7 @@ extension LinuxPanelLifecycleTests {
         let box = GTK.verticalBox()
         let scroller = GTK.scrolled(box)
         gtk_window_set_child(vv_window(window), scroller)
-        let follower = ScrollFollower(scroller)
+        let follower = ScrollFollower(scroller, turns: box)
         gtk_window_present(vv_window(window))
 
         for _ in 1...3 {
@@ -37,6 +37,13 @@ extension LinuxPanelLifecycleTests {
 
         GTK.scrollToBottom(scroller)
         XCTAssertTrue(follower.isFollowing, "returning to the end follows again")
+
+        follower.openAtLastTurn()
+        try grow(box, in: scroller)
+        while g_main_context_iteration(nil, 0) != 0 {}
+        let last = try XCTUnwrap(gtk_widget_get_last_child(box))
+        XCTAssertEqual(gtk_adjustment_get_value(adjustment), GTK.top(of: last, in: box), accuracy: 1)
+        GTK.scrollToBottom(scroller)
 
         follower.isPaused = true
         gtk_adjustment_set_value(adjustment, 10)

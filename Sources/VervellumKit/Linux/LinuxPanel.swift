@@ -120,7 +120,7 @@ final class LinuxPanel {
         sendButton = gtk_button_new_with_label("Ask")!
 
         threadScroller = GTK.scrolled(threadBox)
-        follower = ScrollFollower(threadScroller)
+        follower = ScrollFollower(threadScroller, turns: threadBox)
 
         gtk_window_set_child(vv_window(window), root)
         GTK.append(root, header())
@@ -892,6 +892,12 @@ final class LinuxPanel {
             activate(existing)
         } else {
             activate(makeSession(thread: thread))
+        }
+        // After `activate`, which draws it. One still being answered is followed instead.
+        if active.isRunning {
+            follower.isFollowing = true
+        } else {
+            follower.openAtLastTurn()
         }
     }
 
